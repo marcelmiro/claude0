@@ -5,7 +5,7 @@ import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
 import { HOOK_FILES } from "../core/config";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
-import { has, isOneOf, isRecord, str } from "../core/parse";
+import { has, hasOneOf, isRecord, str } from "../core/parse";
 import { findClaudeProcesses } from "../core/process";
 import { inputBox } from "../core/session-api";
 import { loadPaneSessions } from "../core/state";
@@ -92,21 +92,19 @@ export interface Dev {
 
 const LABEL: Record<Mode, string> = { fixtures: "fixtures", sandbox: "sandbox Claude", live: "LIVE sessions" };
 
-// A dev.json from a branch older than `mode` lacks it.
-type DevFile = Omit<Dev, "mode"> & { mode?: Mode };
-
-const MODES: Record<Mode, true> = { fixtures: true, sandbox: true, live: true };
-
-function parseDev(v: unknown): DevFile | null {
-  return isRecord(v) && has(v, "root", "string") && has(v, "branch", "string") && has(v, "local", "string") && has(v, "phone", "string")
-    ? { root: v.root, branch: v.branch, mode: isOneOf(v.mode, MODES) ? v.mode : undefined, local: v.local, phone: v.phone }
+function parseDev(v: unknown): Dev | null {
+  return isRecord(v) &&
+    has(v, "root", "string") &&
+    has(v, "branch", "string") &&
+    hasOneOf(v, "mode", LABEL) &&
+    has(v, "local", "string") &&
+    has(v, "phone", "string")
+    ? { root: v.root, branch: v.branch, mode: v.mode, local: v.local, phone: v.phone }
     : null;
 }
 
-function print(dev: DevFile) {
-  console.log(
-    `${dev.branch} · ${dev.mode ? LABEL[dev.mode] : "older checkout, mode unknown"} · ${dev.root}\n  Local  ${dev.local}\n  Phone  ${dev.phone}`,
-  );
+function print(dev: Dev) {
+  console.log(`${dev.branch} · ${LABEL[dev.mode]} · ${dev.root}\n  Local  ${dev.local}\n  Phone  ${dev.phone}`);
   if (dev.mode === "sandbox") console.log('  Drive  c0 dev say TEXT · c0 dev tmux capture-pane -p -t "$(c0 dev pane)"');
 }
 
@@ -160,8 +158,6 @@ export async function dev(args: string[]) {
   const info = Bun.file(`${runtime}/${unit}/dev.json`);
   const current = (await info.exists()) ? parseDev(await info.json()) : null;
   if (current && current.root !== root) throw new Error("This dev bridge belongs to another checkout.");
-  if (current && !current.mode && command === "up")
-    throw new Error("This dev bridge predates c0 dev modes. Run c0 dev down, then update the branch.");
 
   if (command === "say" || command === "pane" || command === "tmux" || command === "env") {
     if (current?.mode !== "sandbox") throw new Error("No sandbox here. Run c0 dev up --sandbox first.");

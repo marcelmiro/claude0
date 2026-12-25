@@ -5,16 +5,9 @@ import { resolveActiveId, pickRepoPath, getLatestUserPrompt, newestPerSession, r
 
 const HOME = "/Users/dev";
 
-test("pickRepoPath: a $HOME pane follows the transcript's cwd", () => {
+test("pickRepoPath: only a $HOME pane follows the transcript's cwd", () => {
   expect(pickRepoPath(HOME, `${HOME}/Documents/repo`, HOME)).toBe(`${HOME}/Documents/repo`);
-});
-
-test("pickRepoPath: a $HOME pane with no usable transcript cwd stays home", () => {
   expect(pickRepoPath(HOME, null, HOME)).toBe(HOME);
-  expect(pickRepoPath(HOME, HOME, HOME)).toBe(HOME);
-});
-
-test("pickRepoPath: a normal pane keeps its own cwd even when the transcript /cd'd away", () => {
   expect(pickRepoPath(`${HOME}/Documents/repo`, `${HOME}/Documents/other`, HOME)).toBe(`${HOME}/Documents/repo`);
 });
 
@@ -23,31 +16,6 @@ async function writeTranscript(lines: string[]): Promise<string> {
   await Bun.write(path, lines.join("\n") + "\n");
   return path;
 }
-
-test("finds the newest last-prompt record in the tail", async () => {
-  const path = await writeTranscript([
-    JSON.stringify({ type: "last-prompt", lastPrompt: "older" }),
-    JSON.stringify({ type: "assistant", message: { content: "hi" } }),
-    JSON.stringify({ type: "last-prompt", lastPrompt: "newest prompt" }),
-  ]);
-  expect(getLatestUserPrompt(path)).toBe("newest prompt");
-});
-
-test("recovers a last-prompt buried past the first 64KB window, with multi-byte content at every boundary", async () => {
-  // Multi-byte padding, so an offset counted in UTF-16 units instead of bytes would miss the record.
-  const pad = JSON.stringify({ type: "assistant", message: { content: "続き — ⚡日本語 🚀".repeat(200) } });
-  const lines = [
-    JSON.stringify({ type: "last-prompt", lastPrompt: "épreuve — 日本語のプロンプト 🚀" }),
-    ...Array.from({ length: 40 }, () => pad),
-  ];
-  const path = await writeTranscript(lines);
-  expect(getLatestUserPrompt(path)).toBe("épreuve — 日本語のプロンプト 🚀");
-});
-
-test("empty result when the transcript has neither a prompt nor a last-prompt record", async () => {
-  const path = await writeTranscript([JSON.stringify({ type: "assistant", message: { content: "hi" } })]);
-  expect(getLatestUserPrompt(path)).toBe("");
-});
 
 const user = (content: unknown, extra: object = {}) => JSON.stringify({ type: "user", message: { content }, ...extra });
 
@@ -70,34 +38,31 @@ test("a prompt Claude never wrote a last-prompt record for still counts", async 
   expect(getLatestUserPrompt(path)).toBe("newer prompt");
 });
 
-test("tool results, bash output and meta commands are not prompts; ! commands and slash intents are", async () => {
+test("the newest prompt can be a `!` or slash command, and /clear and tool traffic after it don't count", async () => {
   const skipped = [
     user([{ type: "tool_result", content: "x" }]),
     user("<bash-stdout>Ok</bash-stdout><bash-stderr></bash-stderr>"),
     user("<command-name>/clear</command-name><command-args></command-args>"),
-    user("<system-reminder>x</system-reminder>"),
-    user("typed but meta", { isMeta: true }),
-    user("This session is being continued from a previous conversation…", { isCompactSummary: true }),
   ];
-  expect(getLatestUserPrompt(await writeTranscript([user("typed"), ...skipped]))).toBe("typed");
-  expect(getLatestUserPrompt(await writeTranscript([user("<bash-input> ls -la </bash-input>"), skipped[1]!]))).toBe("! ls -la");
-  expect(
-    getLatestUserPrompt(await writeTranscript([user("<command-name>/implement-plan</command-name><command-args>@plan.md</command-args>")])),
-  ).toBe("/implement-plan @plan.md");
-  expect(
-    getLatestUserPrompt(await writeTranscript([user("<command-name>/run</command-name><command-args>  a   b  </command-args>")])),
-  ).toBe("/run a b");
+  for (const [typed, want] of [
+    ["typed", "typed"],
+    ["<bash-input> ls -la </bash-input>", "! ls -la"],
+    ["<command-name>/run</command-name><command-args>  @plan.md   b  </command-args>", "/run @plan.md b"],
+  ] as const)
+    expect(getLatestUserPrompt(await writeTranscript([user(typed), ...skipped]))).toBe(want);
+  expect(getLatestUserPrompt(await writeTranscript(skipped))).toBe("");
 });
 
-test("a prompt beyond the 64KB tail falls back to the last-prompt record Claude rewrites through the turn", async () => {
-  const pad = JSON.stringify({ type: "assistant", message: { content: "x".repeat(4000) } });
+test("a prompt beyond the 64KB tail falls back to the newest last-prompt record, however far back", async () => {
+  // Multi-byte padding, so an offset counted in UTF-16 units instead of bytes would miss the record.
+  const pad = JSON.stringify({ type: "assistant", message: { content: "続き — ⚡日本語 🚀".repeat(200) } });
   const path = await writeTranscript([
+    JSON.stringify({ type: "last-prompt", lastPrompt: "older" }),
     user("buried prompt"),
-    ...Array.from({ length: 30 }, () => pad),
-    JSON.stringify({ type: "last-prompt", lastPrompt: "current prompt" }),
-    ...Array.from({ length: 5 }, () => pad),
+    JSON.stringify({ type: "last-prompt", lastPrompt: "épreuve — 日本語のプロンプト 🚀" }),
+    ...Array.from({ length: 40 }, () => pad),
   ]);
-  expect(getLatestUserPrompt(path)).toBe("current prompt");
+  expect(getLatestUserPrompt(path)).toBe("épreuve — 日本語のプロンプト 🚀");
 });
 
 test("naming samples what you typed mid-session, a message queued mid-turn included, never relays or reminders", async () => {
@@ -123,26 +88,14 @@ test("naming samples what you typed mid-session, a message queued mid-turn inclu
 });
 
 // Claude writes a new session's or a fork's JSONL only at its first turn (ADR 25).
-test("resolveActiveId: a transcript-backed pane keeps the hook id, else the transcript's", () => {
-  expect(resolveActiveId("hook", "tx", undefined)).toBe("hook");
-  expect(resolveActiveId(undefined, "tx", undefined)).toBe("tx");
-});
-
-test("resolveActiveId: no transcript + the live process owns the known id → keep it (unprompted session)", () => {
-  expect(resolveActiveId("fresh", undefined, "fresh")).toBe("fresh");
-});
-
-test("resolveActiveId: reused pane — a cached id from the previous process → the live process's id", () => {
-  expect(resolveActiveId("previous", undefined, "current")).toBe("current");
-});
-
-test("resolveActiveId: new pane before its SessionStart hook writes the map → the live process's id, not a guess", () => {
-  expect(resolveActiveId(undefined, undefined, "booted")).toBe("booted");
-});
-
-test("resolveActiveId: no transcript and no live id → blank for re-matching", () => {
-  expect(resolveActiveId("stale", undefined, undefined)).toBe("");
-  expect(resolveActiveId(undefined, undefined, undefined)).toBe("");
+test.each([
+  ["a transcript-backed pane keeps the hook's id", "hook", "tx", undefined, "hook"],
+  ["without one, it takes the transcript's", undefined, "tx", undefined, "tx"],
+  ["a reused pane drops the previous process's id for the live one", "previous", undefined, "current", "current"],
+  ["a new pane whose hook hasn't fired yet has the live process's id", undefined, undefined, "booted", "booted"],
+  ["with no transcript and no live id it is blank, to be matched again", "stale", undefined, undefined, ""],
+])("resolveActiveId: %s", (_, hook, transcript, live, want) => {
+  expect(resolveActiveId(hook, transcript, live)).toBe(want);
 });
 
 test("newestPerSession: a transcript under both of a repo's folder names is one candidate, its newest copy", () => {

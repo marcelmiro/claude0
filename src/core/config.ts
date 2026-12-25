@@ -372,7 +372,7 @@ export function resolveRole(config: Config | null, platform: NodeJS.Platform = p
   return "local";
 }
 
-export function parseConfigJson(text: string): unknown {
+function parseConfigJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {

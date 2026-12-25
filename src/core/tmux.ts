@@ -32,7 +32,7 @@ export async function getMainSession(): Promise<string | null> {
  * A `-F` parser peels its fixed fields off the front with this, so the free-text field a format
  * ends on can hold `sep` without shifting them. Null when `sep` is absent.
  */
-export function splitOnce(line: string, sep: string): [string, string] | null {
+function splitOnce(line: string, sep: string): [string, string] | null {
   const i = line.indexOf(sep);
   return i < 0 ? null : [line.slice(0, i), line.slice(i + sep.length)];
 }
@@ -326,7 +326,7 @@ export async function atDeskFocus(paneId: string): Promise<boolean> {
  * Whether the picker's "Type something." row has focus: digits then type text instead of picking an
  * option, so no key is safe to send. The `ctrl+g to edit` footer shows only while it does.
  */
-export function freeTextRowFocused(capturedOutput: string): boolean {
+function freeTextRowFocused(capturedOutput: string): boolean {
   const bottom = capturedOutput.trimEnd().split("\n").slice(-20).join("\n");
   return /ctrl\+g to edit/i.test(bottom);
 }
@@ -367,7 +367,7 @@ export function answerKeys(selections: (number | number[])[]): string[] {
  * whatever draft the Mac has there.
  * A multi-select's digits toggle, then `Right` moves to the Submit tab.
  */
-export function questionAnswerKeys(selection: number | number[]): string[] {
+function questionAnswerKeys(selection: number | number[]): string[] {
   if (typeof selection === "number") {
     return [String(selection + 1)];
   }
@@ -389,7 +389,7 @@ function selectionDigits(selection: number | number[]): string[] {
  * digits only toggle, so `Right` moves on, even with none chosen. No question takes an Enter of its
  * own.
  */
-export function multiQuestionKeys(selections: (number | number[])[]): string[] {
+function multiQuestionKeys(selections: (number | number[])[]): string[] {
   const keys: string[] = [];
   for (let i = 0; i < selections.length; i++) keys.push("Left");
   for (const selection of selections) {

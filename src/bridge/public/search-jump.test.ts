@@ -38,15 +38,17 @@ test("first prompt snippets allow substring matches and the clipped metadata suf
   expect(resolveSearchHit([say(prompt), ask(prompt)], query)).toMatchObject({ index: 1, word: "auth" });
 });
 
-test("queued prose matches, while tool calls, interrupted user turns and compact summaries never do", () => {
+test("queued prose matches, while tool calls, commands, interrupted user turns and compact summaries never do", () => {
   const turns: TranscriptTurn[] = [
     { role: "assistant", content: [{ type: "tool_use", id: "a", name: "Bash", input: { command: "deploy" } }] },
     { ...ask("deploy"), compactSummary: true },
+    { ...ask("deploy"), command: "/deploy" },
+    { ...ask("deploy"), bash: { command: "deploy", stdout: "", stderr: "" } },
     ask("[Request interrupted by user for deploy]"),
     { ...ask("deploy"), queued: true },
   ];
-  expect(resolveSearchHit(turns, jump("deploy", "deploy"))?.index).toBe(3);
-  expect(resolveSearchHit(turns.slice(0, 3), jump("deploy", "deploy"))).toBeNull();
+  expect(resolveSearchHit(turns, jump("deploy", "deploy"))?.index).toBe(5);
+  expect(resolveSearchHit(turns.slice(0, 5), jump("deploy", "deploy"))).toBeNull();
 });
 
 test("unavailable snippets, rewound passages and metadata hits don't jump to incidental text", () => {

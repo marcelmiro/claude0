@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderView, type ViewState } from "./rows";
 import { filterRepos, jumpRepo, type RepoRow } from "./modes";
-import { plainLen } from "./ansi";
+import { C, bg, plainLen } from "./ansi";
 import type { InboxSession } from "../core/inbox-model";
 import type { SearchHit } from "./search-protocol";
 
@@ -66,118 +66,119 @@ const SESSIONS: InboxSession[] = [
   },
 ];
 
+const plain = (row: string) => row.replace(/\x1b\[[0-9;]*m/g, "");
+
+/** Every view fills its pane exactly: a longer row wraps, and shifts every row below it. */
+function draw(over: Partial<ViewState>, sessions: InboxSession[] = [], dims = DIMS) {
+  const view = renderView(sessions, vs(over), dims, NOW);
+  expect(view.rows).toHaveLength(dims.height);
+  for (const row of view.rows) expect(plainLen(row)).toBeLessThanOrEqual(dims.width);
+  return { ...view, text: view.rows.map(plain) };
+}
+
 describe("search mode", () => {
-  test("exactly height rows, each within width, query line on top, hints at the bottom", () => {
-    const hits = Array.from({ length: 12 }, (_, i) => hit(`h${i}`, { name: "a very long session name that overflows ".repeat(2) }));
-    const view = renderView([], vs({ query: "auth", hits, hitsTotal: 40 }), DIMS, NOW);
-    expect(view.rows).toHaveLength(DIMS.height);
-    for (const row of view.rows) expect(plainLen(row)).toBeLessThanOrEqual(DIMS.width);
-    expect(view.rows[0]).toContain("/");
-    expect(view.rows[0]).toContain("auth");
-    expect(view.rows[0]).toContain("40");
-    expect(view.rows[DIMS.height - 1]).toContain("↵ preview");
+  const many = Array.from({ length: 12 }, (_, i) => hit(`h${i}`));
+
+  test("the query line shows what was typed and what it found", () => {
+    const cases: [string, Partial<ViewState>, RegExp, string][] = [
+      ["typing", { query: "auth", modeLoading: true }, /^ \/ auth▏ +…$/, " searching…"],
+      ["found", { query: "auth", hits: [hit("a")], hitsTotal: 1 }, /^ \/ auth▏ +1$/, "  session a"],
+      ["nothing found", { query: "zzz" }, /^ \/ zzz▏ +0$/, " no matches"],
+      [
+        "the index's first build",
+        { query: "auth", hits: [hit("a")], hitsTotal: 1, indexing: 42 },
+        /^ \/ auth▏ +indexing 42%$/,
+        "  session a",
+      ],
+      ["longer than the pane", { query: "x".repeat(60) + "END" }, /^ \/ …x+END▏ 0$/, " no matches"],
+    ];
+    for (const [name, state, line, first] of cases) {
+      const { text } = draw(state);
+      expect(text[0], name).toMatch(line);
+      expect(text[2], name).toStartWith(first);
+      expect(text.at(-1), name).toContain("↵ preview");
+    }
   });
 
-  test("while the index's first build runs, the query line shows its progress", () => {
-    const view = renderView([], vs({ query: "auth", hits: [hit("a")], hitsTotal: 1, indexing: 42 }), DIMS, NOW);
-    expect(view.rows[0]).toContain("indexing 42%");
+  test("a hit says why it matched, else where it lives, and a parked one its wake instead of its age", () => {
+    const hits = [
+      hit("a", { matchSnippet: "…the reaper killed…" }),
+      hit("live"),
+      hit("snz", { name: "a very long session name that overflows" }),
+    ];
+    const { text } = draw({ hits, hitsTotal: 3 }, SESSIONS);
+    expect(text.slice(2, 8)).toEqual([
+      "  session a                2h ",
+      "  …the reaper killed… ",
+      "● session live             2h",
+      "  claude0/main",
+      "☾ a very long session nam… 2d",
+      "  claude0/main",
+    ]);
   });
 
-  test("the cursor row stays in view and rowAtLine maps screen lines to hit ids", () => {
-    const hits = Array.from({ length: 12 }, (_, i) => hit(`h${i}`));
-    const view = renderView([], vs({ hits, hitsTotal: 12, modeCursor: 9 }), DIMS, NOW);
-    expect(view.rows.join("\n")).toContain("session h9");
-    const lines = view.rowAtLine.map((id, i) => [id, i] as const).filter(([id]) => id === "h9");
-    expect(lines).toHaveLength(2); // both lines of the two-line row
-    expect(view.modeScrollTop).toBeGreaterThan(0);
+  test("the cursor's hit stays in view, and a click finds it on both its lines", () => {
+    const view = draw({ hits: many, hitsTotal: 12, modeCursor: 9 });
+    const at = view.text.findIndex((r) => r.includes("session h9"));
+    expect(view.rows[at]).toStartWith(bg(C.sel, "").replace("\x1b[49m", ""));
+    expect(view.rowAtLine.flatMap((id, i) => (id === "h9" ? [i] : []))).toEqual([at, at + 1]);
   });
 
-  test("a capped list says how many more a sharper query would reach", () => {
-    const hits = Array.from({ length: 3 }, (_, i) => hit(`h${i}`));
-    const view = renderView([], vs({ hits, hitsTotal: 1261, modeCursor: 2 }), { width: 30, height: 30 }, NOW);
-    expect(view.rows.join("\n")).toContain("+1258 more");
-  });
-
-  test("the more-note scrolls into view with the cursor on the last row", () => {
-    const hits = Array.from({ length: 12 }, (_, i) => hit(`h${i}`));
-    const view = renderView([], vs({ hits, hitsTotal: 500, modeCursor: 11 }), DIMS, NOW);
-    expect(view.rows.join("\n")).toContain("+488 more");
-  });
-
-  test("a content match shows its snippet; otherwise repo/branch", () => {
-    const view = renderView([], vs({ hits: [hit("a", { matchSnippet: "…the reaper killed…" }), hit("b")], hitsTotal: 2 }), DIMS, NOW);
-    const text = view.rows.join("\n");
-    expect(text).toContain("the reaper killed");
-    expect(text).toContain("claude0/main");
-  });
-
-  test("a parked hit shows its wake instead of its age", () => {
-    const view = renderView(SESSIONS, vs({ hits: [hit("snz")], hitsTotal: 1 }), DIMS, NOW);
-    expect(view.rows.join("\n")).toContain("☾");
-  });
-
-  test("empty states: searching while loading, no matches after", () => {
-    expect(renderView([], vs({ modeLoading: true }), DIMS, NOW).rows.join("\n")).toContain("searching…");
-    expect(renderView([], vs({ query: "zzz" }), DIMS, NOW).rows.join("\n")).toContain("no matches");
-  });
-
-  test("an over-long query shows its end, where the typing is", () => {
-    const view = renderView([], vs({ query: "x".repeat(60) + "END" }), DIMS, NOW);
-    expect(view.rows[0]).toContain("END");
-    expect(plainLen(view.rows[0]!)).toBeLessThanOrEqual(DIMS.width);
+  test("the last hit is followed by how many more a longer query would reach", () => {
+    const { text } = draw({ hits: many, hitsTotal: 500, modeCursor: 11 });
+    expect(text.at(-2)).toBe(" +488 more — keep typing");
   });
 
   test("unfocused, a mode doesn't render — the glance surface stays the inbox", () => {
-    const view = renderView(SESSIONS, vs({ focused: false, hits: [hit("a")] }), DIMS, NOW);
-    expect(view.rows.join("\n")).toContain("NEEDS YOU");
+    expect(draw({ focused: false, hits: [hit("a")] }, SESSIONS).text[1]).toBe(" NEEDS YOU 1");
   });
 });
 
 describe("new-session mode", () => {
-  const REPOS: RepoRow[] = [
-    { name: "claude0", path: "/d/claude0", branch: "main", worktree: false },
-    { name: "claude0", path: "/d/claude0/.claude/worktrees/search", branch: "sidebar-search", worktree: true },
-    { name: "claude0", path: "/d/claude0/.claude/worktrees/fts", branch: "fts-index", worktree: true },
-    { name: "throxy", path: "/d/throxy", branch: "main", worktree: false },
+  const repo = (name: string, worktree?: string): RepoRow => ({
+    name,
+    path: `/d/${name}${worktree ? `/.claude/worktrees/${worktree}` : ""}`,
+    branch: worktree ? `${worktree}-branch` : "main",
+    worktree: !!worktree,
+  });
+  const REPOS = [
+    repo("claude0"),
+    repo("claude0", "search"),
+    repo("claude0", "fts"),
+    repo("maestro"),
+    repo("maestro", "pulse-fwd"),
+    repo("pulse"),
   ];
 
-  test("empty filter lists everything, worktrees under their base", () => {
-    expect(filterRepos(REPOS, "").map((r) => r.path)).toEqual(REPOS.map((r) => r.path));
-  });
-
-  test("a worktree match keeps its base as context and drops non-matching siblings", () => {
-    expect(filterRepos(REPOS, "fts").map((r) => r.path)).toEqual(["/d/claude0", "/d/claude0/.claude/worktrees/fts"]);
-  });
-
-  test("repos whose own name matches rank above repos matched only through a worktree", () => {
-    const repos: RepoRow[] = [
-      { name: "maestro", path: "/d/maestro", branch: "main", worktree: false },
-      { name: "maestro", path: "/d/maestro/.claude/worktrees/pulse-fwd", branch: "pulse-fwd", worktree: true },
-      { name: "pulse", path: "/d/pulse", branch: "main", worktree: false },
+  test("the filter keeps a matching worktree under its repo, and puts repos that match by their own name first", () => {
+    const cases: [string, string[]][] = [
+      ["", REPOS.map((r) => r.path)],
+      ["fts", ["/d/claude0", "/d/claude0/.claude/worktrees/fts"]],
+      ["CLAUDE", REPOS.slice(0, 3).map((r) => r.path)],
+      ["pulse", ["/d/pulse", "/d/maestro", "/d/maestro/.claude/worktrees/pulse-fwd"]],
+      ["pulse main", ["/d/pulse"]],
+      ["maestro fts", []],
     ];
-    expect(filterRepos(repos, "pulse").map((r) => r.path)).toEqual(["/d/pulse", "/d/maestro", "/d/maestro/.claude/worktrees/pulse-fwd"]);
-  });
-
-  test("every word must match", () => {
-    expect(filterRepos(REPOS, "throxy main").map((r) => r.path)).toEqual(["/d/throxy"]);
-    expect(filterRepos(REPOS, "throxy fts")).toEqual([]);
+    for (const [query, want] of cases)
+      expect(
+        filterRepos(REPOS, query).map((r) => r.path),
+        query,
+      ).toEqual(want);
   });
 
   test("Ctrl+Shift+J/K jump over worktrees to repo base rows, staying put at either end", () => {
-    expect(jumpRepo(REPOS, 0, 1)).toBe(3);
-    expect(jumpRepo(REPOS, 1, 1)).toBe(3);
-    expect(jumpRepo(REPOS, 3, 1)).toBe(3);
-    expect(jumpRepo(REPOS, 3, -1)).toBe(0);
-    expect(jumpRepo(REPOS, 2, -1)).toBe(0); // from a worktree: its own base first
-    expect(jumpRepo(REPOS, 0, -1)).toBe(0);
+    const down = REPOS.map((_, i) => jumpRepo(REPOS, i, 1));
+    const up = REPOS.map((_, i) => jumpRepo(REPOS, i, -1));
+    expect(down).toEqual([3, 3, 3, 5, 5, 5]);
+    expect(up).toEqual([0, 0, 0, 0, 3, 3]);
   });
 
-  test("renders the + sigil, the filtered count, and indented worktrees", () => {
-    const view = renderView([], vs({ mode: "new", repos: REPOS, query: "claude" }), DIMS, NOW);
-    expect(view.rows[0]).toContain("+");
-    expect(view.rows[0]).toContain("3");
-    expect(view.rows.join("\n")).toContain("↳");
-    expect(view.rowAtLine).toContain("/d/claude0/.claude/worktrees/fts");
-    for (const row of view.rows) expect(plainLen(row)).toBeLessThanOrEqual(DIMS.width);
+  test("each repo shows its branch, its worktrees indented under it, and a click finds the path", () => {
+    const view = draw({ mode: "new", repos: REPOS, query: "fts", modeCursor: 1 });
+    expect(view.text[0]).toMatch(/^ \+ fts▏ +2$/);
+    expect(view.text.slice(2, 4)).toEqual([" claude0                 main", "   ↳ fts-branch "]);
+    expect(view.rowAtLine.slice(2, 4)).toEqual(["/d/claude0", "/d/claude0/.claude/worktrees/fts"]);
+    expect(view.text.at(-1)).toContain("↵ start");
+    expect(draw({ mode: "new", repos: REPOS, query: "zzz" }).text[2]).toBe(" no repos match");
   });
 });

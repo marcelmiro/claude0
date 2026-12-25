@@ -1,5 +1,5 @@
 import "../../test/helpers/home";
-import { test, expect, beforeEach } from "bun:test";
+import { test, expect } from "bun:test";
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { PATHS } from "./config";
 import { FOCUS_FORMAT, MIN_TICK_GAP_MS, parseFocus, recentTickOutput, recordTick, type Focus } from "./monitor-gate";
@@ -8,57 +8,46 @@ import { expandFormat } from "../../test/helpers/tmux-format";
 const NATIVE = `${PATHS.dir}/test-native-sessions`;
 const T0 = 1_000_000_000_000; // ms; status files are dated relative to it
 
-beforeEach(() => {
-  rmSync(`${PATHS.dir}/last-tick.json`, { force: true });
-  rmSync(NATIVE, { recursive: true, force: true });
-  mkdirSync(NATIVE, { recursive: true });
-  statusFile("1.json", T0 - 60_000); // an old, unchanged status file
-});
-
 function statusFile(name: string, mtimeMs: number): void {
   writeFileSync(`${NATIVE}/${name}`, "{}");
   utimesSync(`${NATIVE}/${name}`, mtimeMs / 1000, mtimeMs / 1000);
 }
 
-const focus = (window: string, windowName = "c0/x", activity = 0): Focus => ({ activity, window, windowName });
-const gate = (f: Focus | null, now: number) => recentTickOutput(f, now, NATIVE);
-
-test("no recorded tick → null (run a full tick)", () => {
-  expect(gate(focus("main:1"), T0)).toBeNull();
-});
-
-test("nothing changed since a recent tick → its output is reprinted", () => {
-  recordTick("main:1", "⚡ 2 🔄 6", T0);
-  expect(gate(focus("main:1"), T0 + MIN_TICK_GAP_MS - 1)).toBe("⚡ 2 🔄 6");
-});
-
-test("an empty status is still reprinted, and no client matches a tick that saw none", () => {
-  recordTick("", "", T0);
-  expect(gate(null, T0 + 100)).toBe("");
-});
-
-test("a focus change ticks at once", () => {
-  recordTick("main:1", "⚡ 1", T0);
-  expect(gate(focus("main:2"), T0 + 100)).toBeNull();
-});
-
-test("a Claude status file rewritten since the tick started ticks at once (⚡/push latency)", () => {
-  recordTick("main:1", "🔄 1", T0);
-  statusFile("2.json", T0 + 50);
-  expect(gate(focus("main:1"), T0 + 100)).toBeNull();
-});
-
-test("a ⚡ on the focused window ticks while the user is present (auto-clear pending), not while away", () => {
-  recordTick("main:1", "⚡ 1", T0);
-  const nowSec = (T0 + 100) / 1000;
-  expect(gate(focus("main:1", "⚡c0/x", nowSec - 5), T0 + 100)).toBeNull();
-  expect(gate(focus("main:1", "⚡c0/x", nowSec - 3600), T0 + 100)).toBe("⚡ 1");
-});
-
-test("a tick MIN_TICK_GAP_MS old (or from the future) is stale", () => {
-  recordTick("main:1", "🔄 1", T0);
-  expect(gate(focus("main:1"), T0 + MIN_TICK_GAP_MS)).toBeNull();
-  expect(gate(focus("main:1"), T0 - 1)).toBeNull();
+test("a recent tick's output is reprinted unless something a tick must react to changed", () => {
+  const focus = (window: string, windowName = "c0/x", activity = 0): Focus => ({ activity, window, windowName });
+  const main = focus("main:1");
+  const secondsAgo = (s: number) => T0 / 1000 - s;
+  // `tick`: the window and output recorded at T0. A null result runs a full tick.
+  const cases: { name: string; tick?: [string, string]; at?: number; focus: Focus | null; statusAt?: number; prints: string | null }[] = [
+    { name: "no tick recorded", focus: main, prints: null },
+    { name: "nothing changed", tick: ["main:1", "⚡ 2 🔄 6"], at: MIN_TICK_GAP_MS - 1, focus: main, prints: "⚡ 2 🔄 6" },
+    { name: "nothing changed: no client, empty status", tick: ["", ""], focus: null, prints: "" },
+    { name: "the tick is old", tick: ["main:1", "🔄 1"], at: MIN_TICK_GAP_MS, focus: main, prints: null },
+    { name: "the tick is from the future", tick: ["main:1", "🔄 1"], at: -1, focus: main, prints: null },
+    { name: "another window is focused", tick: ["main:1", "⚡ 1"], focus: focus("main:2"), prints: null },
+    { name: "a Claude status file was rewritten", tick: ["main:1", "🔄 1"], focus: main, statusAt: T0 + 50, prints: null },
+    {
+      name: "⚡ on the focused window, user present",
+      tick: ["main:1", "⚡ 1"],
+      focus: focus("main:1", "⚡c0/x", secondsAgo(5)),
+      prints: null,
+    },
+    {
+      name: "⚡ on the focused window, user away",
+      tick: ["main:1", "⚡ 1"],
+      focus: focus("main:1", "⚡c0/x", secondsAgo(3600)),
+      prints: "⚡ 1",
+    },
+  ];
+  for (const { name, tick, at = 100, focus: seen, statusAt, prints } of cases) {
+    rmSync(`${PATHS.dir}/last-tick.json`, { force: true });
+    rmSync(NATIVE, { recursive: true, force: true });
+    mkdirSync(NATIVE, { recursive: true });
+    statusFile("1.json", T0 - 60_000);
+    if (tick) recordTick(...tick, T0);
+    if (statusAt !== undefined) statusFile("2.json", statusAt);
+    expect([name, recentTickOutput(seen, T0 + at, NATIVE)]).toEqual([name, prints]);
+  }
 });
 
 test("parseFocus picks the most recently active client; window_name is the free-text tail", () => {

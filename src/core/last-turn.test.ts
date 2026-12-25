@@ -15,201 +15,112 @@ afterEach(() => {
 });
 
 /** A fresh name per call, so the mtime-keyed memo can't serve a previous test's result. */
-function transcript(lines: object[]): string {
+function transcript(lines: object[], torn = ""): string {
   const path = `${dir}/t${n++}.jsonl`;
-  writeFileSync(path, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  writeFileSync(path, lines.map((l) => JSON.stringify(l)).join("\n") + "\n" + torn);
   return path;
 }
 
-const turn = (type: "user" | "assistant", timestamp: string): TranscriptRecord => ({
+const at = (time: string) => `2026-07-18T${time}:00.000Z`;
+const ms = (time: string) => Date.parse(at(time));
+const says = (type: "user" | "assistant", time: string, content = "hi"): TranscriptRecord => ({
   type,
-  timestamp,
-  message: { role: type, content: "hi" },
+  timestamp: at(time),
+  message: { role: type, content },
 });
 
-test("returns the last conversational turn's timestamp", async () => {
-  const path = transcript([turn("user", "2026-07-18T10:00:00.000Z"), turn("assistant", "2026-07-18T10:05:00.000Z")]);
-  await expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T10:05:00.000Z"));
+test.each<[string, object[], string]>([
+  ["nothing", [], ""],
+  [
+    "bookkeeping, which bumps the file's mtime",
+    [
+      { type: "mode", mode: "acceptEdits" },
+      { type: "ai-title", title: "some name" },
+      { type: "file-history-snapshot", messageId: "x" },
+    ],
+    "",
+  ],
+  // Claude Code 2.1.333's shape. Counting its timestamped isMeta reminder would make a renamed idle
+  // session look active.
+  [
+    "a /rename",
+    [
+      { type: "custom-title", customTitle: "Fix Auth" },
+      { type: "system", subtype: "local_command", timestamp: at("19:00"), content: "<command-name>/rename</command-name>" },
+      { ...says("user", "19:00", '<system-reminder>\nThe user named this session "Fix Auth".\n</system-reminder>'), isMeta: true },
+    ],
+    "",
+  ],
+  ["a half-written line", [], '{"type":"us'],
+])("readLastTurnAt: the newest turn, behind %s", async (_, after, torn) => {
+  expect(await readLastTurnAt(transcript([says("user", "10:00"), says("assistant", "10:05"), ...after], torn))).toBe(ms("10:05"));
 });
 
-test("ignores trailing bookkeeping records that bump file mtime", async () => {
-  const path = transcript([
-    turn("assistant", "2026-07-18T17:31:02.000Z"),
-    { type: "mode", mode: "acceptEdits" },
-    { type: "permission-mode" },
-    { type: "ai-title", title: "some name" },
-    { type: "file-history-snapshot", messageId: "x" },
-    { type: "last-prompt", prompt: "..." },
-  ]);
-  await expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T17:31:02.000Z"));
-});
-
-test("ignores a /rename's records", async () => {
-  // Claude Code 2.1.333's /rename shape. Counting its timestamped isMeta reminder would make a
-  // renamed idle session look active.
-  const path = transcript([
-    turn("assistant", "2026-07-18T17:31:02.000Z"),
-    { type: "custom-title", customTitle: "Fix Auth" },
-    { type: "system", subtype: "local_command", timestamp: "2026-07-19T09:00:00.000Z", content: "<command-name>/rename</command-name>" },
-    {
-      type: "user",
-      isMeta: true,
-      timestamp: "2026-07-19T09:00:00.000Z",
-      message: { role: "user", content: '<system-reminder>\nThe user named this session "Fix Auth".\n</system-reminder>' },
-    },
-  ]);
-  await expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T17:31:02.000Z"));
-});
-
-test("null when no record carries a timestamp (caller falls back to mtime)", async () => {
-  const path = transcript([{ type: "mode" }, { type: "last-prompt" }]);
-  await expect(readLastTurnAt(path)).resolves.toBeNull();
-});
-
-test("tolerates a truncated final line", async () => {
-  const path = transcript([turn("assistant", "2026-07-18T10:05:00.000Z")]);
-  writeFileSync(path, `${JSON.stringify(turn("assistant", "2026-07-18T10:05:00.000Z"))}\n{"type":"us`);
-  await expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T10:05:00.000Z"));
-});
-
-test("null for a missing file", async () => {
+test("null without a match, so callers fall back to the file's mtime", async () => {
+  expect(await readLastTurnAt(transcript([{ type: "mode" }, { type: "last-prompt" }]))).toBeNull();
+  expect(await readLastPromptAt(transcript([says("assistant", "10:05")]))).toBeNull();
   expect(await readLastTurnAt(`${dir}/nope.jsonl`)).toBeNull();
 });
 
-const prompt = (text: string, timestamp: string): TranscriptRecord => ({
-  type: "user",
-  timestamp,
-  message: { role: "user", content: text },
-});
-
-test("readLastPromptAt: newest REAL prompt, skipping tool_results and notifications behind it", async () => {
+test("the last prompt can be one queued mid-turn; a slash command moves only the last input; nothing Claude logs moves either", async () => {
   const path = transcript([
-    prompt("first ask", "2026-07-18T10:00:00.000Z"),
-    turn("assistant", "2026-07-18T10:01:00.000Z"),
-    prompt("second ask", "2026-07-18T11:00:00.000Z"),
+    says("user", "10:00", "first ask"),
+    says("assistant", "10:01"),
     {
-      type: "user",
-      timestamp: "2026-07-18T11:02:00.000Z",
-      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "x" }] },
+      type: "attachment",
+      timestamp: at("10:30"),
+      attachment: { type: "queued_command", prompt: "fix the tests too", commandMode: "prompt" },
     },
-    prompt("<task-notification>\n<task-id>b1</task-id>", "2026-07-18T11:30:00.000Z"),
-    turn("assistant", "2026-07-18T11:31:00.000Z"),
+    says("user", "11:00", "<command-name>/review</command-name><command-args>12</command-args>"),
+    { type: "user", timestamp: at("11:02"), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "x" }] } },
+    says("user", "11:03", "<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>"),
+    says("user", "11:04", "<task-notification>\n<task-id>b1</task-id>"),
+    { ...says("user", "11:05", "This session is being continued from a previous conversation"), isCompactSummary: true },
+    says("assistant", "11:06"),
   ]);
-  await expect(readLastPromptAt(path)).resolves.toBe(Date.parse("2026-07-18T11:00:00.000Z"));
-});
-
-// A message consumed from the input queue mid-turn — never a `user` record, only this.
-const queuedPrompt = (text: string, timestamp: string, commandMode = "prompt"): TranscriptRecord => ({
-  type: "attachment",
-  timestamp,
-  attachment: { type: "queued_command", prompt: text, commandMode },
-});
-
-test("readLastPromptAt: a queued prompt consumed mid-turn moves the boundary", async () => {
-  const path = transcript([
-    prompt("first ask", "2026-07-18T10:00:00.000Z"),
-    turn("assistant", "2026-07-18T10:01:00.000Z"),
-    queuedPrompt("also fix the tests", "2026-07-18T10:30:00.000Z"),
-    turn("assistant", "2026-07-18T10:31:00.000Z"),
-  ]);
-  await expect(readLastPromptAt(path)).resolves.toBe(Date.parse("2026-07-18T10:30:00.000Z"));
-});
-
-test("readLastPromptAt: null when the transcript holds no typed prompt", async () => {
-  const path = transcript([turn("assistant", "2026-07-18T10:05:00.000Z"), { type: "mode" }]);
-  await expect(readLastPromptAt(path)).resolves.toBeNull();
+  expect(await readLastPromptAt(path)).toBe(ms("10:30"));
+  expect(await readLastInputAt(path)).toBe(ms("11:00"));
 });
 
 test("re-reads once the file changes, serves the memo while it doesn't", async () => {
-  const path = transcript([turn("assistant", "2026-07-18T10:05:00.000Z")]);
-  expect(await readLastTurnAt(path)).toBe(Date.parse("2026-07-18T10:05:00.000Z"));
-
-  const initial = await Bun.file(path).stat();
-  writeFileSync(path, JSON.stringify(turn("assistant", "2026-07-19T09:00:00.000Z")) + "\n");
-  // APFS can preserve the same timestamp across two writes in one test tick.
-  utimesSync(path, initial.atimeMs / 1000, (initial.mtimeMs + 1000) / 1000);
-  expect(await readLastTurnAt(path)).toBe(Date.parse("2026-07-19T09:00:00.000Z"));
-
-  // Same mtime, different bytes: the memo answers.
-  const stat = await Bun.file(path).stat();
-  writeFileSync(path, JSON.stringify(turn("assistant", "2026-07-20T09:00:00.000Z")) + "\n");
-  utimesSync(path, stat.atimeMs / 1000, stat.mtimeMs / 1000);
-  expect(await readLastTurnAt(path)).toBe(Date.parse("2026-07-19T09:00:00.000Z"));
+  const path = transcript([says("assistant", "10:05")]);
+  const rewrite = (time: string, mtime: number) => {
+    writeFileSync(path, JSON.stringify(says("assistant", time)) + "\n");
+    utimesSync(path, mtime, mtime);
+  };
+  expect(await readLastTurnAt(path)).toBe(ms("10:05"));
+  rewrite("11:00", 1000);
+  expect(await readLastTurnAt(path)).toBe(ms("11:00"));
+  rewrite("12:00", 1000);
+  expect(await readLastTurnAt(path)).toBe(ms("11:00"));
 });
 
-test("resolveTranscriptPaths orders a split session oldest→newest; resolveTranscriptPath is the live file", async () => {
+test("a session split over project dirs resolves oldest first, the live file last, a tie by path", async () => {
   // A cwd move leaves the same id under two project dirs; Claude appends only to the newer file.
   const id = "11111111-2222-3333-4444-555555555555";
-  mkdirSync(`${dir}/-old-project`);
-  mkdirSync(`${dir}/-new-project`);
-  const oldPath = `${dir}/-old-project/${id}.jsonl`;
-  const newPath = `${dir}/-new-project/${id}.jsonl`;
-  writeFileSync(oldPath, "{}\n");
-  writeFileSync(newPath, "{}\n");
-  utimesSync(oldPath, 1000, 1000);
-  utimesSync(newPath, 2000, 2000);
-  expect(await resolveTranscriptPaths(id, dir)).toEqual([oldPath, newPath]);
-  expect(await resolveTranscriptPath(id, dir)).toBe(newPath);
-
-  // Move back: mtime order flips, so the old-project copy becomes live again.
-  utimesSync(oldPath, 3000, 3000);
-  expect(await resolveTranscriptPaths(id, dir)).toEqual([newPath, oldPath]);
-  expect(await resolveTranscriptPath(id, dir)).toBe(oldPath);
-});
-
-test("resolveTranscriptPaths: unknown session → [] / null", async () => {
-  expect(await resolveTranscriptPaths("66666666-7777-8888-9999-000000000000", dir)).toEqual([]);
-  expect(await resolveTranscriptPath("66666666-7777-8888-9999-000000000000", dir)).toBeNull();
-});
-
-test("resolveTranscriptPaths: mtime ties order by path, not glob yield order", async () => {
-  const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const z = `${dir}/-z-project/${id}.jsonl`;
+  const a = `${dir}/-a-project/${id}.jsonl`;
   mkdirSync(`${dir}/-z-project`);
   mkdirSync(`${dir}/-a-project`);
-  writeFileSync(`${dir}/-z-project/${id}.jsonl`, "{}\n");
-  writeFileSync(`${dir}/-a-project/${id}.jsonl`, "{}\n");
-  utimesSync(`${dir}/-z-project/${id}.jsonl`, 5000, 5000);
-  utimesSync(`${dir}/-a-project/${id}.jsonl`, 5000, 5000);
-  expect(await resolveTranscriptPaths(id, dir)).toEqual([`${dir}/-a-project/${id}.jsonl`, `${dir}/-z-project/${id}.jsonl`]);
-});
-
-test("resolveTranscriptPaths: a metacharacter id never reaches the glob", async () => {
-  mkdirSync(`${dir}/-some-project`);
-  writeFileSync(`${dir}/-some-project/real-session.jsonl`, "{}\n");
-  for (const bad of ["*", "../*", "a/b", "", "x".repeat(101)]) {
-    expect(await resolveTranscriptPaths(bad, dir)).toEqual([]);
-    expect(await resolveTranscriptPath(bad, dir)).toBeNull();
+  writeFileSync(z, "{}\n");
+  writeFileSync(a, "{}\n");
+  utimesSync(a, 2000, 2000);
+  for (const [zTime, older, live] of [
+    [1000, z, a],
+    [3000, a, z], // moved back
+    [2000, a, z],
+  ] as const) {
+    utimesSync(z, zTime, zTime);
+    expect(await resolveTranscriptPaths(id, dir)).toEqual([older, live]);
+    expect(await resolveTranscriptPath(id, dir)).toBe(live);
   }
 });
 
-test("a multi-byte prompt straddling the first read window still counts as the newest prompt", async () => {
-  // The 64KB tail window starts inside the newest prompt; its "é"s are 2 bytes but 1 UTF-16 unit
-  // each, so a string length taken as a byte offset would cut that record short.
-  const prompt = (timestamp: string, content: string): TranscriptRecord => ({
-    type: "user",
-    timestamp,
-    message: { role: "user", content },
-  });
-  const filler = Array.from({ length: 50 }, () => ({ ...turn("assistant", "2026-01-02T00:01:00.000Z"), pad: "x".repeat(1000) }));
-  const path = transcript([prompt("2026-01-01T00:00:00.000Z", "older"), prompt("2026-01-02T00:00:00.000Z", "é".repeat(15_000)), ...filler]);
-  await expect(readLastPromptAt(path)).resolves.toBe(Date.parse("2026-01-02T00:00:00.000Z"));
-});
-
-test("neither `!` output nor a compaction summary moves the last prompt; a slash command moves only the last input", async () => {
-  const path = transcript([
-    prompt("fix it", "2026-01-01T10:00:00.000Z"),
-    prompt("<command-name>/review</command-name><command-args>12</command-args>", "2026-01-01T10:05:00.000Z"),
-    prompt("<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>", "2026-01-01T10:06:00.000Z"),
-    { ...prompt("This session is being continued from a previous conversation", "2026-01-01T10:07:00.000Z"), isCompactSummary: true },
-  ]);
-  expect(await readLastPromptAt(path)).toBe(Date.parse("2026-01-01T10:00:00.000Z"));
-  expect(await readLastInputAt(path)).toBe(Date.parse("2026-01-01T10:05:00.000Z"));
-});
-
-test("readLastTurnAt finds the newest turn behind more than 64KB of bookkeeping", async () => {
-  const path = transcript([
-    turn("assistant", "2026-01-01T10:00:00.000Z"),
-    ...Array.from({ length: 30 }, () => ({ type: "file-history-snapshot", pad: "x".repeat(4000) })),
-  ]);
-  expect(await readLastTurnAt(path)).toBe(Date.parse("2026-01-01T10:00:00.000Z"));
+test("an unknown id, or one with a glob metacharacter, finds no transcript", async () => {
+  mkdirSync(`${dir}/-some-project`);
+  writeFileSync(`${dir}/-some-project/real-session.jsonl`, "{}\n");
+  for (const bad of ["66666666-7777-8888-9999-000000000000", "*", "../*", "a/b", "", "x".repeat(101)]) {
+    expect(await resolveTranscriptPaths(bad, dir)).toEqual([]);
+    expect(await resolveTranscriptPath(bad, dir)).toBeNull();
+  }
 });

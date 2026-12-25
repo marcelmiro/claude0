@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { afterEach, beforeEach, test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { githubSlug, compareUrl, branchPullRequest, parsePr, pullRequestInRepo } from "./pull-request";
@@ -31,17 +31,14 @@ test("parsePr: a check that failed and then passed on a re-run isn't failing; a 
   expect(pr([{ __typename: "StatusContext", context: "ci/x", state: "ERROR", startedAt: "2026-12-08T18:36:58Z" }])?.failing).toBe(true);
 });
 
-test("githubSlug parses ssh, https and .git-less remotes", () => {
-  expect(githubSlug("git@github.com:marcelmiro/claude0.git")).toBe("marcelmiro/claude0");
-  expect(githubSlug("https://github.com/throxy-ai/throxy.git")).toBe("throxy-ai/throxy");
-  expect(githubSlug("https://github.com/throxy-ai/throxy")).toBe("throxy-ai/throxy");
-  expect(githubSlug("ssh://git@github.com/owner/repo.git")).toBe("owner/repo");
-});
-
-test("githubSlug rejects non-GitHub remotes rather than guessing", () => {
-  expect(githubSlug("git@gitlab.com:owner/repo.git")).toBe("");
-  expect(githubSlug("/srv/git/bare.git")).toBe("");
-  expect(githubSlug("")).toBe("");
+test.each([
+  ["git@github.com:marcelmiro/claude0.git", "marcelmiro/claude0"],
+  ["ssh://git@github.com/owner/repo.git", "owner/repo"],
+  ["https://github.com/throxy-ai/throxy", "throxy-ai/throxy"],
+  ["git@gitlab.com:owner/repo.git", ""],
+  ["/srv/git/bare.git", ""],
+])("githubSlug: %s", (remote, slug) => {
+  expect(githubSlug(remote)).toBe(slug);
 });
 
 test("compareUrl keeps slashes in a branch name but escapes the segments", () => {
@@ -49,65 +46,47 @@ test("compareUrl keeps slashes in a branch name but escapes the segments", () =>
   expect(compareUrl("https://github.com/o/r", "marcelmiro/eng-80 x")).toBe("https://github.com/o/r/compare/marcelmiro/eng-80%20x?expand=1");
 });
 
-test("a repo with no remote yields no PR surface (never shells out to gh)", async () => {
-  const dir = mkdtempSync(`${tmpdir()}/c0-pr-`);
-  try {
-    await Bun.$`git init -q ${dir}`.nothrow().quiet();
-    await Bun.write(`${dir}/a.txt`, "a");
-    await Bun.$`git -C ${dir} add -A`.nothrow().quiet();
-    await Bun.$`git -C ${dir} -c user.email=t@t -c user.name=t commit -qm init`.nothrow().quiet();
-    expect(await branchPullRequest(dir)).toEqual({ state: "none" });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+let dir: string;
+const path = process.env.PATH;
+beforeEach(() => {
+  dir = mkdtempSync(`${tmpdir()}/c0-pr-`);
+  process.env.PATH = `${dir}/bin:${path}`;
+});
+afterEach(() => {
+  process.env.PATH = path;
+  rmSync(dir, { recursive: true, force: true });
 });
 
-test("the default branch yields no PR surface — compare/main would target itself", async () => {
-  const dir = mkdtempSync(`${tmpdir()}/c0-pr-`);
-  try {
-    await Bun.$`git init -q -b main ${dir}`.nothrow().quiet();
-    await Bun.write(`${dir}/a.txt`, "a");
-    await Bun.$`git -C ${dir} add -A`.nothrow().quiet();
-    await Bun.$`git -C ${dir} -c user.email=t@t -c user.name=t commit -qm init`.nothrow().quiet();
-    await Bun.$`git -C ${dir} remote add origin git@github.com:owner/repo.git`.nothrow().quiet();
-    expect(await branchPullRequest(dir)).toEqual({ state: "none" });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-/** `answer` is what the fake `gh` prints to stderr before it exits 1. */
-async function withFakeGh(answer: string, run: (dir: string) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(`${tmpdir()}/c0-pr-`);
-  const bin = `${dir}/bin`;
-  const path = process.env.PATH;
-  try {
-    await Bun.write(`${bin}/gh`, `#!/bin/sh\necho '${answer}' >&2\nexit 1\n`);
-    await Bun.$`chmod +x ${bin}/gh`.quiet();
-    process.env.PATH = `${bin}:${path}`;
-    const repo = `${dir}/repo`;
-    await Bun.$`git init -q -b main ${repo}`.nothrow().quiet();
-    await Bun.write(`${repo}/a.txt`, "a");
-    await Bun.$`git -C ${repo} add -A`.nothrow().quiet();
-    await Bun.$`git -C ${repo} -c user.email=t@t -c user.name=t commit -qm init`.nothrow().quiet();
-    await Bun.$`git -C ${repo} remote add origin git@github.com:owner/repo.git`.nothrow().quiet();
-    await Bun.$`git -C ${repo} checkout -q -b feature/x`.nothrow().quiet();
-    await run(repo);
-  } finally {
-    process.env.PATH = path;
-    rmSync(dir, { recursive: true, force: true });
-  }
+/** A checkout of `branch`, where `gh` prints `answer` to stderr and exits 1. */
+async function checkout(branch: string, answer: string, remote = "git@github.com:owner/repo.git"): Promise<string> {
+  const repo = `${dir}/repo`;
+  await Bun.write(`${dir}/bin/gh`, `#!/bin/sh\necho '${answer}' >&2\nexit 1\n`);
+  await Bun.$`chmod +x ${dir}/bin/gh && git init -q -b ${branch} ${repo}`.quiet();
+  await Bun.$`git -C ${repo} -c user.email=t@t -c user.name=t commit -q --allow-empty -m init`.quiet();
+  if (remote) await Bun.$`git -C ${repo} remote add origin ${remote}`.quiet();
+  return repo;
 }
+const NO_PR = 'no pull requests found for branch "feature/x"';
 
-test("an unpushed feature branch with no PR reports local-only, not a bogus compare link", async () => {
-  await withFakeGh('no pull requests found for branch "feature/x"', async (repo) => {
-    expect(await branchPullRequest(repo)).toEqual({ state: "local-only", branch: "feature/x" });
+test("branchPullRequest: nothing without a remote, nor on the default branch, whose compare page would target itself", async () => {
+  expect(await branchPullRequest(await checkout("feature/x", NO_PR, ""))).toEqual({ state: "none" });
+  rmSync(`${dir}/repo`, { recursive: true });
+  expect(await branchPullRequest(await checkout("main", NO_PR))).toEqual({ state: "none" });
+});
+
+test("a feature branch with no PR is local-only until it is pushed, then links to the compare page", async () => {
+  const repo = await checkout("feature/x", NO_PR);
+  expect(await branchPullRequest(repo)).toEqual({ state: "local-only", branch: "feature/x" });
+  await Bun.$`git -C ${repo} update-ref refs/remotes/origin/feature/x HEAD`.quiet();
+  expect(await branchPullRequest(repo)).toEqual({
+    state: "no-pr",
+    branch: "feature/x",
+    compareUrl: "https://github.com/owner/repo/compare/feature/x?expand=1",
   });
 });
 
 test("a failed gh lookup renders nothing rather than a guessed 'no PR' (missing, never wrong)", async () => {
-  await withFakeGh("error connecting to api.github.com", async (repo) => {
-    expect(await branchPullRequest(repo)).toEqual({ state: "none", unknown: true });
-    expect(await pullRequestInRepo("owner/repo", 7)).toEqual({ state: "none", unknown: true });
-  });
+  const repo = await checkout("feature/x", "error connecting to api.github.com");
+  expect(await branchPullRequest(repo)).toEqual({ state: "none", unknown: true });
+  expect(await pullRequestInRepo("owner/repo", 7)).toEqual({ state: "none", unknown: true });
 });

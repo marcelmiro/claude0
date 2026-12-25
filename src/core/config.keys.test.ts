@@ -1,142 +1,78 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_CONFIG, parseTmuxKey, resolveRole, tmuxKeyProblem, tmuxKeys, validateConfig } from "./config";
+import { DEFAULT_CONFIG, resolveRole, tmuxKeyProblem, tmuxKeys, validateConfig } from "./config";
 import type { Config } from "../types";
 
-function base(): Config {
-  return structuredClone(DEFAULT_CONFIG);
-}
+type Section = "terminal" | "ui" | "notifications" | "tmux" | "deployment";
+const base: Config = DEFAULT_CONFIG;
+/** The defaults with some of one section's values replaced. */
+const withValues = (section: Section, values: object) => ({ ...base, [section]: { ...base[section], ...values } });
 
-describe("ui.composerSkills validation", () => {
-  test("defaults to /compact and passes a slash-command list through", () => {
-    expect(base().ui.composerSkills).toEqual(["/compact"]);
-    const cfg = base();
-    cfg.ui.composerSkills = ["/compact", "/pr-triage", "/mattpocock-skills:grill-me"];
-    expect(validateConfig(cfg).ui.composerSkills).toEqual(["/compact", "/pr-triage", "/mattpocock-skills:grill-me"]);
+describe("validateConfig", () => {
+  test("passes every optional value through", () => {
+    const config = {
+      ...DEFAULT_CONFIG,
+      deployment: { role: "host" },
+      terminal: { ...DEFAULT_CONFIG.terminal, imagePasteKey: "cmd+alt+i" },
+      ui: { ...DEFAULT_CONFIG.ui, composerSkills: ["/compact", "/mattpocock-skills:grill-me"], repoAbbreviations: { claude0: "c0" } },
+      notifications: { ...DEFAULT_CONFIG.notifications, terminalBundleId: "", pushContact: "mailto:me@example.com" },
+      tmux: { keys: { next: "prefix s", sidebarFocus: "M-s", sidebarToggle: "C-M-s" } }, // same key, different tables
+    } satisfies Config;
+    expect(validateConfig(config)).toEqual(config);
   });
 
-  test("rejects anything that isn't a list of /commands", () => {
-    const cfg = base();
-    for (const bad of ["/compact", ["compact"], ["/"], ["/two words"], [7]]) {
-      expect(() => validateConfig({ ...cfg, ui: { ...cfg.ui, composerSkills: bad } })).toThrow("ui.composerSkills");
-    }
-  });
-});
-
-describe("ui.repoAbbreviations validation", () => {
-  test("accepts a string map and passes it through", () => {
-    const cfg = base();
-    cfg.ui.repoAbbreviations = { claude0: "c0" };
-    expect(validateConfig(cfg).ui.repoAbbreviations).toEqual({ claude0: "c0" });
+  test("a file without the optional values still loads", () => {
+    const { imagePasteKey: _key, ...terminal } = DEFAULT_CONFIG.terminal;
+    const { tmux: _tmux, ...rest } = DEFAULT_CONFIG;
+    const { composerSkills: _skills, repoAbbreviations: _short, ...ui } = DEFAULT_CONFIG.ui;
+    const config = { ...rest, terminal, ui, notifications: { native: true } } satisfies Config;
+    expect(validateConfig(config)).toEqual(config);
   });
 
-  test("rejects non-string and empty values", () => {
-    const cfg = base();
-    expect(() => validateConfig({ ...cfg, ui: { ...cfg.ui, repoAbbreviations: { claude0: 7 } } })).toThrow("ui.repoAbbreviations.claude0");
-    expect(() => validateConfig({ ...cfg, ui: { ...cfg.ui, repoAbbreviations: { claude0: "" } } })).toThrow("ui.repoAbbreviations.claude0");
-  });
-});
-
-describe("notifications.pushContact validation", () => {
-  test("accepts a string and rejects non-strings", () => {
-    const cfg = base();
-    cfg.notifications.pushContact = "mailto:me@example.com";
-    expect(validateConfig(cfg).notifications.pushContact).toBe("mailto:me@example.com");
-    expect(() => validateConfig({ ...cfg, notifications: { ...cfg.notifications, pushContact: 5 } })).toThrow("notifications.pushContact");
-  });
-});
-
-describe("tmux.keys", () => {
-  test("accepts prefix and modified root-table specs", () => {
-    const cfg = base();
-    cfg.tmux = { keys: { next: "prefix p", sidebarFocus: "C-M-s" } };
-    expect(validateConfig(cfg).tmux?.keys).toEqual({ next: "prefix p", sidebarFocus: "C-M-s" });
-  });
-
-  test("rejects an unmodified bare key in the root table", () => {
-    const cfg = base();
-    cfg.tmux = { keys: { next: "a" } };
-    expect(() => validateConfig(cfg)).toThrow("tmux.keys.next");
-  });
-
-  test("rejects unknown key names and malformed specs", () => {
-    const cfg = base();
-    expect(() => validateConfig({ ...cfg, tmux: { keys: { bogus: "M-x" } } })).toThrow("tmux.keys");
-    expect(() => validateConfig({ ...cfg, tmux: { keys: { popup: "prefix a" } } })).toThrow("unknown key: popup");
-    cfg.tmux = { keys: { next: "prefix" } };
-    expect(() => validateConfig(cfg)).toThrow("tmux.keys.next");
-  });
-
-  test("tmuxKeyProblem allows F-keys and layered modifiers", () => {
-    expect(tmuxKeyProblem("F5")).toBeNull();
-    expect(tmuxKeyProblem("M-S")).toBeNull();
-    expect(tmuxKeyProblem("C-M-x")).toBeNull();
-    expect(tmuxKeyProblem("x")).not.toBeNull();
-    expect(tmuxKeyProblem("prefix C-a")).toBeNull();
-  });
-
-  test("rejects key tokens that would re-tokenize the rendered bind-key line", () => {
-    expect(tmuxKeyProblem("prefix ;")).not.toBeNull();
-    expect(tmuxKeyProblem("prefix a'")).not.toBeNull();
-    expect(tmuxKeyProblem("M-s'")).not.toBeNull();
-    expect(tmuxKeyProblem('M-s"x')).not.toBeNull();
-    expect(tmuxKeyProblem("M-\\")).not.toBeNull();
-    expect(tmuxKeyProblem("prefix C-a")).toBeNull();
-    expect(tmuxKeyProblem("prefix Up")).toBeNull();
-  });
-
-  test("rejects two bindings colliding on the same table+key, defaults included", () => {
-    const cfg = base();
-    cfg.tmux = { keys: { next: "M-x", sidebarFocus: "M-x" } };
-    expect(() => validateConfig(cfg)).toThrow('next and sidebarFocus both bind "M-x"');
-    cfg.tmux = { keys: { next: "M-s" } };
-    expect(() => validateConfig(cfg)).toThrow("sidebarFocus");
-    // Same key in different tables is fine.
-    cfg.tmux = { keys: { next: "prefix s", sidebarFocus: "M-s" } };
-    expect(validateConfig(cfg).tmux?.keys).toEqual({ next: "prefix s", sidebarFocus: "M-s" });
-  });
-
-  test("parseTmuxKey splits table and key", () => {
-    expect(parseTmuxKey("prefix a")).toEqual({ table: "prefix", key: "a" });
-    expect(parseTmuxKey("M-s")).toEqual({ table: "root", key: "M-s" });
-  });
-
-  test("tmuxKeys fills defaults per key", () => {
-    const cfg = base();
-    cfg.tmux = { keys: { sidebarFocus: "M-f" } };
-    const keys = tmuxKeys(cfg);
-    expect(keys.sidebarFocus).toBe("M-f");
-    expect(keys.next).toBe("prefix a");
-    expect(tmuxKeys(null)).toEqual({ next: "prefix a", sidebarFocus: "M-s", sidebarToggle: "M-S" });
+  test("refuses a bad value, naming the key", () => {
+    const bad: [Section, object, message: string][] = [
+      ["ui", { composerSkills: "/compact" }, "ui.composerSkills"],
+      ["ui", { composerSkills: ["compact"] }, "ui.composerSkills"],
+      ["ui", { composerSkills: ["/"] }, "ui.composerSkills"],
+      ["ui", { composerSkills: ["/two words"] }, "ui.composerSkills"],
+      ["ui", { composerSkills: [7] }, "ui.composerSkills"],
+      ["ui", { repoAbbreviations: { claude0: 7 } }, "ui.repoAbbreviations.claude0"],
+      ["ui", { repoAbbreviations: { claude0: "" } }, "ui.repoAbbreviations.claude0"],
+      ["notifications", { pushContact: 5 }, "notifications.pushContact"],
+      ["terminal", { imagePasteKey: "meta+v" }, "terminal.imagePasteKey: unknown modifier"],
+      ["terminal", { imagePasteKey: "" }, "non-empty string"],
+      ["deployment", { role: "server" }, "deployment.role"],
+      ["deployment", { role: "host", extra: 1 }, "deployment contains unknown"],
+      ["tmux", { keys: { popup: "prefix a" } }, "unknown key: popup"],
+      ["tmux", { keys: { next: "a" } }, "tmux.keys.next"],
+      ["tmux", { keys: { next: "M-x", sidebarFocus: "M-x" } }, 'next and sidebarFocus both bind "M-x"'],
+      ["tmux", { keys: { next: "M-s" } }, 'next and sidebarFocus both bind "M-s"'], // sidebarFocus's default
+    ];
+    for (const [section, values, message] of bad) expect(() => validateConfig(withValues(section, values))).toThrow(message);
   });
 });
 
-describe("deployment.role", () => {
-  test("round-trips through validateConfig and rejects bad values", () => {
-    const cfg = base();
-    cfg.deployment = { role: "host" };
-    expect(validateConfig(cfg).deployment).toEqual({ role: "host" });
-    expect(() => validateConfig({ ...cfg, deployment: { role: "server" } })).toThrow("deployment.role");
-    expect(() => validateConfig({ ...cfg, deployment: { role: "host", extra: 1 } })).toThrow("deployment contains unknown");
-  });
+test("tmuxKeyProblem: a root key needs a modifier, and no key may re-tokenize the rendered bind-key line", () => {
+  const refused = (specs: string[]) => specs.filter((spec) => tmuxKeyProblem(spec) !== null);
+  expect(refused(["prefix a", "prefix C-a", "prefix Up", "M-s", "M-S", "C-M-x", "F5"])).toEqual([]);
+  const bad = ["x", "prefix", "prefix ;", "prefix a'", "M-s'", 'M-s"x', "M-\\"];
+  expect(refused(bad)).toEqual(bad);
+});
 
-  test("resolveRole: configured value wins over inference", () => {
-    const cfg = base();
-    cfg.deployment = { role: "client" };
-    expect(resolveRole(cfg, "linux")).toBe("client");
-  });
+test("tmuxKeys: each key the user set replaces its default alone", () => {
+  const defaults = DEFAULT_CONFIG.tmux.keys;
+  expect(tmuxKeys(null)).toEqual(defaults);
+  for (const name of ["next", "sidebarFocus", "sidebarToggle"])
+    expect(tmuxKeys({ ...base, tmux: { keys: { [name]: "M-f" } } })).toEqual({ ...defaults, [name]: "M-f" });
+});
 
-  test("resolveRole inference: linux is the host", () => {
-    expect(resolveRole(base(), "linux")).toBe("host");
-  });
-
-  test("resolveRole inference: a Mac pointed at a remote terminal is the client", () => {
-    const cfg = base();
-    cfg.terminal.defaultTarget = "remote";
-    expect(resolveRole(cfg, "darwin")).toBe("client");
-  });
-
-  test("resolveRole inference: everything else is local", () => {
-    expect(resolveRole(base(), "darwin")).toBe("local");
-    expect(resolveRole(null, "darwin")).toBe("local");
-  });
+test("resolveRole: the configured role, else linux is the host and a Mac pointed at a remote terminal the client", () => {
+  const remote: Config = { ...base, terminal: { ...base.terminal, defaultTarget: "remote" } };
+  const roles: [string, Config | null, NodeJS.Platform, ReturnType<typeof resolveRole>][] = [
+    ["configured", { ...base, deployment: { role: "client" } }, "linux", "client"],
+    ["linux", base, "linux", "host"],
+    ["Mac, remote terminal", remote, "darwin", "client"],
+    ["Mac, local terminal", base, "darwin", "local"],
+    ["Mac, no config", null, "darwin", "local"],
+  ];
+  for (const [name, config, platform, role] of roles) expect([name, resolveRole(config, platform)]).toEqual([name, role]);
 });

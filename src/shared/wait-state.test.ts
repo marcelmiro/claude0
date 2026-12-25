@@ -3,27 +3,24 @@ import { connectionState, offlineLabel, sendingLabel, QUIET_MS, OFFLINE_MS } fro
 
 const now = 1_000_000;
 
-test("nothing to say while confirmed, or unconfirmed for under 1.5s", () => {
-  expect(connectionState({ now })).toBeNull();
-  expect(connectionState({ now, unconfirmedSince: now - QUIET_MS + 1 })).toBeNull();
-});
-
-test("syncing once unconfirmed for 1.5s, and it stays syncing on a slow link that still answers", () => {
-  expect(connectionState({ now, unconfirmedSince: now - QUIET_MS })).toBe("syncing");
-  expect(connectionState({ now, unconfirmedSince: now - 60_000 })).toBe("syncing");
-});
-
-test("offline needs evidence: a request with no response, whatever the screen's own state", () => {
-  expect(connectionState({ now, deadSince: now - 1 })).toBe("offline");
-  expect(connectionState({ now, unconfirmedSince: now - 100, deadSince: now - 1 })).toBe("offline");
-});
-
-test("a dropped stream reads as unconfirmed from the drop, and offline after 12s", () => {
-  expect(connectionState({ now, streamDownSince: now - 500 })).toBeNull();
-  expect(connectionState({ now, streamDownSince: now - QUIET_MS })).toBe("syncing");
-  expect(connectionState({ now, streamDownSince: now - OFFLINE_MS })).toBe("offline");
-  // the earlier of the two starts counts
-  expect(connectionState({ now, unconfirmedSince: now - 100, streamDownSince: now - 2000 })).toBe("syncing");
+test("the pill says syncing after 1.5s unconfirmed, and offline only on evidence", () => {
+  const cases: [name: string, msAgo: { unconfirmed?: number; dead?: number; streamDown?: number }, want: "syncing" | "offline" | null][] = [
+    ["confirmed", {}, null],
+    ["unconfirmed for under 1.5s", { unconfirmed: QUIET_MS - 1 }, null],
+    ["unconfirmed for 1.5s", { unconfirmed: QUIET_MS }, "syncing"],
+    ["a slow link that still answers", { unconfirmed: 60_000 }, "syncing"],
+    ["a request with no response", { dead: 1 }, "offline"],
+    ["a dead request on a fresh screen", { unconfirmed: 100, dead: 1 }, "offline"],
+    ["the stream just dropped", { streamDown: 500 }, null],
+    ["the stream down 1.5s", { streamDown: QUIET_MS }, "syncing"],
+    ["the stream down 12s", { streamDown: OFFLINE_MS }, "offline"],
+    ["the earlier of the two starts counts", { unconfirmed: 100, streamDown: 2000 }, "syncing"],
+  ];
+  const since = (ms?: number) => (ms === undefined ? undefined : now - ms);
+  for (const [name, { unconfirmed, dead, streamDown }, want] of cases) {
+    const state = { now, unconfirmedSince: since(unconfirmed), deadSince: since(dead), streamDownSince: since(streamDown) };
+    expect(connectionState(state), name).toBe(want);
+  }
 });
 
 test("offline label says how old the shown data is", () => {

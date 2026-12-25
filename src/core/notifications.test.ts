@@ -1,7 +1,7 @@
 // The `home` helper comes first: EVENTS_DIR is fixed at import, under its temp HOME.
 import "../../test/helpers/home";
-import { test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync, utimesSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import {
   pushLabel,
   pushAction,
@@ -16,9 +16,9 @@ import { PATHS } from "./config";
 import { PENDING_DIR } from "./approval";
 import { markPortkeySource, SOURCE_DIR } from "./input-source";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
-import type { HookEvent, Session, SessionNotificationState, TransitionEvent } from "../types";
+import type { HookEvent, Session, SessionNotificationState } from "../types";
 
-// The push service answers `pushStatus`, so "marked pushed" in a test means a delivery it accepted.
+// The push service answers `pushStatus`.
 const realFetch = globalThis.fetch;
 let pushStatus = 201;
 let pushPosts = 0;
@@ -47,6 +47,11 @@ beforeEach(() => {
   );
 });
 
+afterEach(() => {
+  rmSync(EVENTS_DIR, { recursive: true, force: true });
+  globalThis.fetch = realFetch;
+});
+
 function mkSession(over: Partial<Session> = {}): Session {
   return {
     id: "sess-1",
@@ -73,34 +78,25 @@ function writePreToolUse(id: string, tool: string): void {
   writeFileSync(eventLogPath(id), JSON.stringify(e) + "\n");
 }
 
-test('pushLabel humanizes the ai-name → "claude0 · Fix Auth"', () => {
-  expect(pushLabel(mkSession({ name: "claude0/fix-auth" }))).toBe("claude0 · Fix Auth");
-});
-
-test("pushLabel prefers the cache's title form over the lossy window slug", () => {
+test("pushLabel: the cache's title, else the window's name, else the repo alone", () => {
   const cache = { version: 6 as const, names: { s1: "Notifications Config" }, sources: {} };
-  const s = mkSession({ id: "s1", name: "claude0/notif-cfg" });
-  expect(pushLabel(s, cache)).toBe("claude0 · Notifications Config");
-  // Not in the cache: the window slug.
+  expect(pushLabel(mkSession({ id: "s1", name: "claude0/notif-cfg" }), cache)).toBe("claude0 · Notifications Config");
   expect(pushLabel(mkSession({ id: "s2", name: "claude0/notif-cfg" }), cache)).toBe("claude0 · Notif Cfg");
+  expect(pushLabel(mkSession({ name: "claude0" }))).toBe("claude0");
 });
 
-test("pushLabel falls back to repo alone when the window name has no ai-name", () => {
-  expect(pushLabel(mkSession({ name: "claude0", repo: "claude0" }))).toBe("claude0");
-});
-
-test("pushAction maps the pending tool NAME to a non-sensitive category", () => {
-  writePreToolUse("bash-s", "Bash");
-  expect(pushAction("bash-s")).toBe("run a command");
-  writePreToolUse("edit-s", "Edit");
-  expect(pushAction("edit-s")).toBe("make an edit");
-  writePreToolUse("write-s", "Write");
-  expect(pushAction("write-s")).toBe("make an edit");
-  writePreToolUse("ask-s", "AskUserQuestion");
-  expect(pushAction("ask-s")).toBe("answer a question");
-  writePreToolUse("read-s", "Read");
-  expect(pushAction("read-s")).toBe("needs permission");
-  expect(pushAction("no-log")).toBe("needs permission"); // no pending tool
+test("pushAction names the kind of tool waiting, never the tool or its input", () => {
+  for (const [name, action] of [
+    ["Bash", "run a command"],
+    ["Edit", "make an edit"],
+    ["Write", "make an edit"],
+    ["AskUserQuestion", "answer a question"],
+    ["Read", "needs permission"],
+  ] as const) {
+    writePreToolUse("s", name);
+    expect(pushAction("s")).toBe(action);
+  }
+  expect(pushAction("no-log")).toBe("needs permission");
 });
 
 test("deviceConnected: fresh marker → true, stale (>40s) → false, missing → false", () => {
@@ -116,34 +112,21 @@ test("deviceConnected: fresh marker → true, stale (>40s) → false, missing �
   expect(deviceConnected("dev-a")).toBe(false);
 });
 
-test("blocked payload: label + category body, sessionId deep link, no capture text", () => {
+test("the push says who and what kind, never what is on the pane", () => {
   writePreToolUse("sess-1", "Bash");
-  const event: TransitionEvent = {
-    sessionKey: "%1",
-    previousStatus: "running",
-    currentStatus: "waiting",
-    classification: "blocked",
-    session: mkSession({ lastCapture: "SECRET pane contents" }),
-  };
-  const p = pushPayloadFor(event, event.session);
-  expect(p.title).toBe("⚡ claude0 · Fix Auth");
-  expect(p.body).toBe("run a command?");
-  expect(p.sessionId).toBe("sess-1");
-  expect(JSON.stringify(p)).not.toContain("SECRET");
-});
-
-test("turnComplete payload: title only — iOS adds its own attribution line", () => {
-  const event: TransitionEvent = {
-    sessionKey: "%1",
-    previousStatus: "running",
-    currentStatus: "ready",
-    classification: "turnComplete",
-    session: mkSession({ status: "ready" }),
-  };
-  const p = pushPayloadFor(event, event.session);
-  expect(p.title).toBe("✅ claude0 · Fix Auth");
-  expect(p.body).toBe("");
-  expect(p.sessionId).toBe("sess-1");
+  const session = mkSession({ lastCapture: "SECRET pane contents" });
+  const event = { sessionKey: "%1", previousStatus: "running", currentStatus: "waiting", session } as const;
+  expect(pushPayloadFor({ ...event, classification: "blocked" }, session)).toEqual({
+    title: "⚡ claude0 · Fix Auth",
+    body: "run a command?",
+    sessionId: "sess-1",
+  });
+  // iOS adds its own attribution line under the title.
+  expect(pushPayloadFor({ ...event, currentStatus: "ready", classification: "turnComplete" }, session)).toEqual({
+    title: "✅ claude0 · Fix Auth",
+    body: "",
+    sessionId: "sess-1",
+  });
 });
 
 function writeHold(sessionId: string, toolUseId: string, ts = Date.now()): void {
@@ -154,9 +137,6 @@ function writeHold(sessionId: string, toolUseId: string, ts = Date.now()): void 
   );
 }
 
-// The sidecar stands for "push delivered": it is written only once the push service accepts.
-const sidecar = (sessionId: string) => `${PENDING_DIR}/${sessionId}.pushed`;
-
 function driveFromPhone(sessionId: string, deviceId: string): void {
   writeFileSync(
     eventLogPath(sessionId),
@@ -165,155 +145,73 @@ function driveFromPhone(sessionId: string, deviceId: string): void {
   markPortkeySource(sessionId, { deviceId, text: "do it" });
 }
 
-test("held approval from a portkey turn pushes once and remembers the hold", async () => {
+const paneSession = mkSession({ tmuxPane: { sessionName: "main", windowIndex: 1, paneId: "%1", windowName: "claude0" } });
+
+test("each held approval is pushed once to the phone that drove the turn", async () => {
+  driveFromPhone("sess-1", "dev-1");
+  const pushesFor = async (toolUseId: string, ts: number) => {
+    writeHold("sess-1", toolUseId, ts);
+    const before = pushPosts;
+    await dispatchHeldApprovalPushes([paneSession]);
+    await dispatchHeldApprovalPushes([paneSession]);
+    return pushPosts - before;
+  };
+  const now = Date.now();
+  expect(await pushesFor("tu_1", now - 3000)).toBe(1);
+  expect(await pushesFor("tu_2", now - 3000)).toBe(1);
+  // The hook's shell extraction can leave the id empty.
+  expect(await pushesFor("", now - 2000)).toBe(1);
+  expect(await pushesFor("", now - 1000)).toBe(1);
+});
+
+/** One monitor tick, given what the last one marked as pushed. */
+const attentionTick = (pushed: Set<string> = new Set(), needsAttention = new Set(["%1"])) =>
+  dispatchAttentionPushes([paneSession], needsAttention, new Map([["%1", "turnComplete"]]), (key) => pushed.has(key));
+
+test("a pane that needs attention is pushed once per episode", async () => {
+  driveFromPhone("sess-1", "dev-1");
+  expect([...(await attentionTick(new Set(), new Set()))]).toEqual([]);
+  const pushed = await attentionTick();
+  expect([...pushed]).toEqual(["%1"]);
+  expect([...(await attentionTick(pushed))]).toEqual([]);
+  expect(pushPosts).toBe(1);
+});
+
+describe("a push held back goes out on a later tick, an approval's and a turn's alike", () => {
+  const tick = async () => {
+    const before = pushPosts;
+    await dispatchHeldApprovalPushes([paneSession]);
+    const approval = pushPosts - before;
+    return { approval, turn: (await attentionTick()).size };
+  };
+  beforeEach(() => {
+    writeHold("sess-1", "tu_1");
+    driveFromPhone("sess-1", "dev-1");
+  });
+
+  test("because the device was watching", async () => {
+    writeFileSync(`${CONSUMERS_DIR}/dev-1`, ""); // fresh SSE marker
+    expect(await tick()).toEqual({ approval: 0, turn: 0 });
+    rmSync(`${CONSUMERS_DIR}/dev-1`);
+    expect(await tick()).toEqual({ approval: 1, turn: 1 });
+  });
+
+  test("because the push service refused it", async () => {
+    pushStatus = 503;
+    expect(await tick()).toEqual({ approval: 1, turn: 0 });
+    pushStatus = 201;
+    expect(await tick()).toEqual({ approval: 1, turn: 1 });
+    expect(await tick()).toEqual({ approval: 0, turn: 1 });
+  });
+});
+
+test("nothing is pushed for a turn driven at the desk, or a hold whose session is unknown", async () => {
   writeHold("sess-1", "tu_1");
-  driveFromPhone("sess-1", "dev-1");
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(readFileSync(sidecar("sess-1"), "utf8")).toMatch(/^tu_1:\d+$/);
-  const first = readFileSync(sidecar("sess-1"), "utf8");
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(readFileSync(sidecar("sess-1"), "utf8")).toBe(first);
-});
-
-test("a NEW hold (different tool_use_id) pushes again", async () => {
-  writeHold("sess-1", "tu_1");
-  driveFromPhone("sess-1", "dev-1");
-  await dispatchHeldApprovalPushes([mkSession()]);
-  writeHold("sess-1", "tu_2");
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(readFileSync(sidecar("sess-1"), "utf8")).toMatch(/^tu_2:\d+$/);
-});
-
-test("a new hold with an EMPTY tool_use_id still pushes (ts disambiguates)", async () => {
-  const t1 = Date.now() - 1000;
-  const t2 = Date.now();
-  writeHold("sess-1", "", t1);
-  driveFromPhone("sess-1", "dev-1");
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(readFileSync(sidecar("sess-1"), "utf8")).toBe(`:${t1}`);
-  writeHold("sess-1", "", t2);
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(readFileSync(sidecar("sess-1"), "utf8")).toBe(`:${t2}`);
-});
-
-test("watching device suppresses the push but does NOT spend the hold", async () => {
-  writeHold("sess-1", "tu_1");
-  driveFromPhone("sess-1", "dev-1");
-  mkdirSync(CONSUMERS_DIR, { recursive: true });
-  writeFileSync(`${CONSUMERS_DIR}/dev-1`, ""); // fresh SSE marker = watching
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(existsSync(sidecar("sess-1"))).toBe(false);
-  // The device goes to the background.
-  rmSync(`${CONSUMERS_DIR}/dev-1`);
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(readFileSync(sidecar("sess-1"), "utf8")).toMatch(/^tu_1:\d+$/);
-});
-
-test("no push for desk-driven turns or unknown sessions", async () => {
-  writeHold("sess-1", "tu_1"); // no source marker: a desk turn
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(existsSync(sidecar("sess-1"))).toBe(false);
   writeHold("sess-gone", "tu_9");
   driveFromPhone("sess-gone", "dev-1");
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(existsSync(sidecar("sess-gone"))).toBe(false);
-});
-
-function paneSession(paneId: string, sessionId: string): Session {
-  return mkSession({
-    id: sessionId,
-    tmuxPane: { sessionName: "main", windowIndex: 1, paneId, windowName: "claude0" },
-  });
-}
-
-const connect = (deviceId: string) => {
-  mkdirSync(CONSUMERS_DIR, { recursive: true });
-  writeFileSync(`${CONSUMERS_DIR}/${deviceId}`, "");
-};
-
-test("attention + portkey + device not watching ⇒ pushes and reports the pane key", async () => {
-  driveFromPhone("sess-1", "dev-1");
-  const pushed = await dispatchAttentionPushes(
-    [paneSession("%1", "sess-1")],
-    new Set(["%1"]),
-    new Map([["%1", "turnComplete"]]),
-    () => false,
-  );
-  expect([...pushed]).toEqual(["%1"]);
-});
-
-test("a push suppressed while the device watched RETRIES once it backgrounds", async () => {
-  driveFromPhone("sess-1", "dev-1");
-  connect("dev-1");
-  const tick1 = await dispatchAttentionPushes(
-    [paneSession("%1", "sess-1")],
-    new Set(["%1"]),
-    new Map([["%1", "turnComplete"]]),
-    () => false,
-  );
-  expect([...tick1]).toEqual([]);
-
-  rmSync(`${CONSUMERS_DIR}/dev-1`);
-  const tick2 = await dispatchAttentionPushes(
-    [paneSession("%1", "sess-1")],
-    new Set(["%1"]),
-    new Map([["%1", "turnComplete"]]),
-    () => false,
-  );
-  expect([...tick2]).toEqual(["%1"]);
-});
-
-test("one push per attention episode — alreadyPushed stops the retry", async () => {
-  driveFromPhone("sess-1", "dev-1");
-  const pushed = await dispatchAttentionPushes(
-    [paneSession("%1", "sess-1")],
-    new Set(["%1"]),
-    new Map([["%1", "turnComplete"]]),
-    (key) => key === "%1",
-  );
-  expect([...pushed]).toEqual([]);
-});
-
-test("no push without attention, and none for a desk-driven session", async () => {
-  driveFromPhone("sess-1", "dev-1");
-  const noAttention = await dispatchAttentionPushes([paneSession("%1", "sess-1")], new Set(), new Map(), () => false);
-  expect([...noAttention]).toEqual([]);
-
-  const desk = await dispatchAttentionPushes(
-    [paneSession("%2", "sess-desk")], // no source marker ⇒ "tui"
-    new Set(["%2"]),
-    new Map([["%2", "turnComplete"]]),
-    () => false,
-  );
-  expect([...desk]).toEqual([]);
-});
-
-afterEach(() => {
-  rmSync(EVENTS_DIR, { recursive: true, force: true });
-  globalThis.fetch = realFetch;
-});
-
-test("a push the push service rejects is NOT marked pushed, and retries next tick", async () => {
-  driveFromPhone("sess-1", "dev-1");
-  const tick = () =>
-    dispatchAttentionPushes([paneSession("%1", "sess-1")], new Set(["%1"]), new Map([["%1", "turnComplete"]]), () => false);
-  pushStatus = 503;
-  expect([...(await tick())]).toEqual([]);
-  pushStatus = 201;
-  expect([...(await tick())]).toEqual(["%1"]);
-  expect(pushPosts).toBe(2);
-});
-
-test("a held-approval push the push service rejects writes no sidecar, and retries next tick", async () => {
-  writeHold("sess-1", "tu_1");
-  driveFromPhone("sess-1", "dev-1");
-  pushStatus = 503;
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(existsSync(sidecar("sess-1"))).toBe(false);
-  pushStatus = 201;
-  await dispatchHeldApprovalPushes([mkSession()]);
-  expect(readFileSync(sidecar("sess-1"), "utf8")).toMatch(/^tu_1:\d+$/);
-  expect(pushPosts).toBe(2);
+  await dispatchHeldApprovalPushes([paneSession]);
+  expect([...(await attentionTick())]).toEqual([]);
+  expect(pushPosts).toBe(0);
 });
 
 test("windowFlags: a read pane's own ⚡ goes, another pane's stays, and 🔄 counts every pane", () => {

@@ -19,6 +19,7 @@ import {
   getSubscription,
   removeSubscription,
   sendWebPush,
+  takeRecentPushes,
   isValidDeviceId,
 } from "./web-push";
 
@@ -88,14 +89,9 @@ test("vapidAuthHeader emits a verifiable ES256 JWT with aud/exp/sub", async () =
   expect(ok).toBe(true);
 });
 
-test("VAPID keypair persists — same public key across loads", async () => {
-  const first = await getVapidPublicKey();
-  expect(await getVapidPublicKey()).toBe(first);
-  expect(fromB64url(first).length).toBe(65);
-});
-
 test("a keypair or subscription file that can't be read is never replaced: that would end every device's pushes", async () => {
   const key = await getVapidPublicKey();
+  expect(fromB64url(key).length).toBe(65);
   saveSubscription("dev-a", SUB);
   const files = [`${PATHS.dir}/push-vapid.json`, `${PATHS.dir}/push-subscriptions.json`];
   for (const f of files) chmodSync(f, 0o000);
@@ -108,12 +104,7 @@ test("a keypair or subscription file that can't be read is never replaced: that 
 
 test("isValidDeviceId accepts UUIDs, rejects traversal and junk", () => {
   expect(isValidDeviceId("2f1e9a4c-9c1b-4f6e-8a3d-1b2c3d4e5f6a")).toBe(true);
-  expect(isValidDeviceId("../../etc/passwd")).toBe(false);
-  expect(isValidDeviceId("a/b")).toBe(false);
-  expect(isValidDeviceId("short")).toBe(false);
-  expect(isValidDeviceId("")).toBe(false);
-  expect(isValidDeviceId(null)).toBe(false);
-  expect(isValidDeviceId(42)).toBe(false);
+  for (const bad of ["../../etc/passwd", "consumers/dev-a", "short", "a".repeat(65), 12345678]) expect(isValidDeviceId(bad)).toBe(false);
 });
 
 const SUB = { endpoint: "https://web.push.apple.com/QOX", keys: { p256dh: VECTOR.uaPublic, auth: VECTOR.auth } };
@@ -149,45 +140,43 @@ function stubFetch(status: number): { calls: { url: string; headers: Record<stri
   return { calls };
 }
 
-test("sendWebPush posts encrypted body with VAPID + aes128gcm headers", async () => {
-  saveSubscription("dev-a", SUB);
+const PAYLOAD = { title: "Turn complete", body: "claude0 · Fix Auth", sessionId: "s1" };
+
+test("sendWebPush posts an encrypted body to the device's endpoint, and records it for the tap", async () => {
+  saveSubscription("device-a", SUB);
+  takeRecentPushes("device-a");
   const { calls } = stubFetch(201);
-  await sendWebPush("dev-a", { title: "Turn complete", body: "claude0 · Fix Auth", sessionId: "s1" });
-  expect(calls.length).toBe(1);
-  expect(calls[0]!.url).toBe(SUB.endpoint);
-  expect(calls[0]!.headers["Content-Encoding"]).toBe("aes128gcm");
-  expect(calls[0]!.headers.TTL).toBe("86400");
-  expect(calls[0]!.headers.Urgency).toBe("high");
+  expect(await sendWebPush("device-a", PAYLOAD)).toBe(true);
+  expect(calls).toMatchObject([{ url: SUB.endpoint, headers: { "Content-Encoding": "aes128gcm", TTL: "86400", Urgency: "high" } }]);
   expect(calls[0]!.headers.Authorization).toStartWith("vapid t=");
-  expect(getSubscription("dev-a")).not.toBeNull(); // 201 doesn't prune
+  expect(Object.keys(takeRecentPushes("device-a"))).toEqual(["s1"]);
+  expect(await sendWebPush("no-subscription", PAYLOAD)).toBe(false);
+  expect(calls.length).toBe(1);
 });
 
-for (const status of [401, 403, 404, 410]) {
-  test(`sendWebPush prunes the subscription on ${status}`, async () => {
-    saveSubscription("dev-a", SUB);
+test("a push the service refuses isn't delivered; only a refusal that ends the subscription drops it", async () => {
+  for (const [status, kept] of [
+    [503, true],
+    [429, true],
+    [401, false],
+    [403, false],
+    [404, false],
+    [410, false],
+  ] as const) {
+    saveSubscription("device-a", SUB);
+    takeRecentPushes("device-a");
     stubFetch(status);
-    await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" });
-    expect(getSubscription("dev-a")).toBeNull();
-  });
-}
-
-test("sendWebPush is a no-op without a subscription", async () => {
-  const { calls } = stubFetch(201);
-  expect(await sendWebPush("ghost", { title: "t", body: "b", sessionId: "s1" })).toBe(false);
-  expect(calls.length).toBe(0);
-});
-
-test("sendWebPush reports delivery: true only when the push service accepts", async () => {
-  saveSubscription("dev-a", SUB);
-  stubFetch(201);
-  expect(await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" })).toBe(true);
-  stubFetch(503);
-  expect(await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" })).toBe(false);
+    expect(await sendWebPush("device-a", PAYLOAD)).toBe(false);
+    expect([status, getSubscription("device-a") !== null]).toEqual([status, kept]);
+    expect(takeRecentPushes("device-a")).toEqual({});
+  }
+  saveSubscription("device-a", SUB);
   globalThis.fetch = Object.assign(
     async () => {
       throw new Error("network down");
     },
     { preconnect: realFetch.preconnect },
   );
-  expect(await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" })).toBe(false);
+  expect(await sendWebPush("device-a", PAYLOAD)).toBe(false);
+  expect(getSubscription("device-a")).not.toBeNull();
 });

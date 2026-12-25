@@ -235,7 +235,11 @@ export async function evaluate(cdp: CDP, expression: string): Promise<unknown> {
 // for its element first. A missing one throws, so a broken navigation can't save the list's pixels
 // under another screen's name.
 export async function waitForSelector(cdp: CDP, selector: string, text = "") {
-  await until(`${selector}${text && ` with "${text}"`}`, () => evaluate(cdp, `!!${find(selector, text)}`));
+  await until(
+    `${selector}${text && ` with "${text}"`}`,
+    () => evaluate(cdp, `!!${find(selector, text)}`),
+    async () => String(await evaluate(cdp, "document.body.innerText")),
+  );
 }
 
 /** The first enabled match whose text holds `text`: a tap on a disabled button does nothing. */
@@ -272,7 +276,8 @@ export async function tap(cdp: CDP, selector: string, text = "") {
 export async function hold(cdp: CDP, selector: string, text = "") {
   const point = await touchPoint(cdp, selector, text);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-  await Bun.sleep(600);
+  // On the page's clock: a busy page may start its long-press timer late.
+  await evaluate(cdp, "new Promise((done) => setTimeout(done, 600))");
   // Cancel, not end: Chrome sends the release's click to whatever is under the finger by then (the
   // sheet's backdrop, which closes it), where iOS keeps it on the row.
   await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });

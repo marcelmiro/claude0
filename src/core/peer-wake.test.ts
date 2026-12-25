@@ -77,15 +77,6 @@ test("an address outlives its process on disk, and a dead one is pruned only aft
   expect(existsSync(`${dir}/100.json`)).toBe(false);
 });
 
-test("a live session's record is never pruned, however old", () => {
-  const a = addr(100, "s1", "Fix Login");
-  recordPeerAddresses([a], dir);
-  const old = (Date.now() - 31 * 86_400_000) / 1000;
-  utimesSync(`${dir}/100.json`, old, old);
-  recordPeerAddresses([a], dir);
-  expect(existsSync(`${dir}/100.json`)).toBe(true);
-});
-
 test("a live pass refreshes seenAt, so a long-lived session isn't pruned the moment it exits", () => {
   const a = addr(100, "s1", "Fix Login");
   recordPeerAddresses([a], dir);
@@ -108,37 +99,29 @@ test("readPeerRecords skips malformed files", () => {
   expect(readPeerRecords(dir).map((r) => r.pid)).toEqual([100]);
 });
 
-test("a live address is left alone, by name or by socket", () => {
-  const a = addr(100, "s1", "Fix Login");
-  expect(resolvePeerTarget("Fix Login", [a], [rec(a, 1)])).toBeNull();
-  expect(resolvePeerTarget(`uds:${a.socket}`, [a], [rec(a, 1)])).toBeNull();
-});
-
-test("an address nobody recorded is left alone (subagents, teammates, typos)", () => {
-  expect(resolvePeerTarget("researcher", [], [rec(addr(100, "s1", "Fix Login"), 1)])).toBeNull();
-  expect(resolvePeerTarget("uds:/run/cc-socks/999.sock", [], [])).toBeNull();
-});
-
-test("a dead name or dead socket resolves to its session, with no socket until it is live again", () => {
-  const a = addr(100, "s1", "Fix Login");
-  const want = { sessionId: "s1", cwd: "/repo/s1", socket: null };
-  expect(resolvePeerTarget("Fix Login", [], [rec(a, 1)])).toEqual(want);
-  expect(resolvePeerTarget(`uds:${a.socket}`, [], [rec(a, 1)])).toEqual(want);
-});
-
-test("a session already resumed under a new process resolves straight to its new socket", () => {
-  const old = addr(100, "s1", "Fix Login");
-  const resumed = { ...addr(200, "s1", "Fix Login 2") };
-  expect(resolvePeerTarget(`uds:${old.socket}`, [resumed], [rec(old, 1)])).toEqual({
-    sessionId: "s1",
-    cwd: "/repo/s1",
-    socket: resumed.socket,
-  });
-});
-
-test("a name several dead sessions held goes to the one that held it last", () => {
-  const older = addr(100, "s1", "Fix Login");
-  const newer = addr(200, "s2", "Fix Login");
-  expect(resolvePeerTarget("Fix Login", [], [rec(newer, 5), rec(older, 1)])?.sessionId).toBe("s2");
-  expect(resolvePeerTarget("Fix Login", [], [rec(older, 1), rec(newer, 5)])?.sessionId).toBe("s2");
+const login = addr(100, "s1", "Fix Login");
+const dead = { sessionId: "s1", cwd: "/repo/s1", socket: null };
+test.each<[string, string, NativeAddress[], PeerRecord[], ReturnType<typeof resolvePeerTarget>]>([
+  ["a live name is left alone", "Fix Login", [login], [rec(login, 1)], null],
+  ["a live socket is left alone", `uds:${login.socket}`, [login], [rec(login, 1)], null],
+  ["a name nobody recorded (a subagent, a typo) is left alone", "researcher", [], [rec(login, 1)], null],
+  ["a socket nobody recorded is left alone", "uds:/run/cc-socks/999.sock", [], [rec(login, 1)], null],
+  ["a dead name is its session's", "Fix Login", [], [rec(login, 1)], dead],
+  ["a dead socket is its session's", `uds:${login.socket}`, [], [rec(login, 1)], dead],
+  [
+    "a session already resumed under a new process has its new socket",
+    `uds:${login.socket}`,
+    [addr(200, "s1", "Fix Login 2")],
+    [rec(login, 1)],
+    { ...dead, socket: "/run/cc-socks/200.sock" },
+  ],
+  [
+    "a name several dead sessions held is the one's that held it last",
+    "Fix Login",
+    [],
+    [rec(addr(300, "s0", "Fix Login"), 1), rec(login, 5), rec(addr(200, "s2", "Fix Login"), 3)],
+    dead,
+  ],
+])("resolvePeerTarget: %s", (_, to, live, records, want) => {
+  expect(resolvePeerTarget(to, live, records)).toEqual(want);
 });

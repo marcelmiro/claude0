@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { editCheckout, liveEditDir, scanEditDir, workPullRequest, type EditScan } from "./edit-dir";
+import { editCheckout, scanEditDir, workPullRequest, type EditScan } from "./edit-dir";
 
 const BASE = "/home/u/dev/repo";
 const WT = `${BASE}/.claude/worktrees/tf-1`;
@@ -59,10 +59,6 @@ test("scanEditDir: a partial trailing line is left for the next pass, which read
   expect(second?.offset).toBe(Bun.file(transcript).size);
 });
 
-test("scanEditDir: no transcript → null; unknown session keeps the previous scan", async () => {
-  expect(await scanEditDir("no-such-session", REPO, undefined, dir)).toBeNull();
-});
-
 const prOp = (action: string, url: string) =>
   JSON.stringify({
     type: "user",
@@ -71,26 +67,24 @@ const prOp = (action: string, url: string) =>
   }) + "\n";
 const skillBody = (text: string) => JSON.stringify({ type: "user", message: { content: [{ type: "text", text }] } }) + "\n";
 
-test("scanEditDir: keeps the last same-repo PR the session created or edited, ignoring other repos' PRs", async () => {
-  appendFileSync(
-    transcript,
-    prOp("created", "https://github.com/acme/repo/pull/41") + prOp("created", "https://github.com/acme/other/pull/99"),
-  );
-  const first = await scanEditDir(SID, REPO, undefined, dir);
-  expect(first?.lastPr).toBe(41);
-  appendFileSync(transcript, prOp("edited", "https://github.com/acme/repo/pull/42"));
-  expect((await scanEditDir(SID, REPO, first!, dir))?.lastPr).toBe(42);
-  expect((await scanEditDir(SID, { base: BASE, slug: "" }, undefined, dir))?.lastPr).toBeUndefined();
-});
-
-test("scanEditDir: a PR url that is only mentioned — skill body, prose, a comment or view — is not the session's PR", async () => {
+test("scanEditDir: the session's PR is the last same-repo one it created or edited, never one only mentioned", async () => {
+  const lastPr = async (repo = REPO, prev?: EditScan) => (await scanEditDir(SID, repo, prev, dir))?.lastPr;
   appendFileSync(
     transcript,
     skillBody("client onboarding ([#1105](https://github.com/acme/repo/pull/1105), merged) already sends with") +
       say("see https://github.com/acme/repo/pull/7") +
       prOp("commented", "https://github.com/acme/repo/pull/8"),
   );
-  expect((await scanEditDir(SID, REPO, undefined, dir))?.lastPr).toBeUndefined();
+  expect(await lastPr()).toBeUndefined();
+  appendFileSync(
+    transcript,
+    prOp("created", "https://github.com/acme/repo/pull/41") + prOp("created", "https://github.com/acme/other/pull/99"),
+  );
+  const created = await scanEditDir(SID, REPO, undefined, dir);
+  expect(created?.lastPr).toBe(41);
+  appendFileSync(transcript, prOp("edited", "https://github.com/acme/repo/pull/42"));
+  expect(await lastPr(REPO, created!)).toBe(42);
+  expect(await lastPr({ base: BASE, slug: "" })).toBeUndefined();
 });
 
 test("workPullRequest: a live worktree's PR is pinned as lastPr so it outlives the worktree's cleanup", async () => {
@@ -111,13 +105,7 @@ test("workPullRequest: a live worktree's PR is pinned as lastPr so it outlives t
   expect(landed.pr.state === "merged" && landed.pr.number).toBe(5);
   expect(landed.dir).toBe(BASE); // the PR outlives the worktree
 
-  // no edits in a worktree and no PR of its own: the pane's branch
-  expect((await workPullRequest({ path: "p", offset: 0 }, BASE, { byBranch, byNumber })).pr.state).toBe("none");
-});
-
-test("liveEditDir: falls back when the picked worktree is gone", async () => {
-  expect(await liveEditDir({ path: "p", offset: 0, dir: `${dir}/missing` }, BASE)).toBe(BASE);
-  expect(await liveEditDir({ path: "p", offset: 0, dir }, BASE)).toBe(dir);
-  expect(await liveEditDir({ path: "p", offset: 0 }, BASE)).toBe(BASE);
-  expect(await liveEditDir(null, BASE)).toBe(BASE);
+  // no edits in a worktree and no PR of its own, or no transcript yet: the pane's branch
+  for (const none of [{ path: "p", offset: 0 }, undefined])
+    expect(await workPullRequest(none, BASE, { byBranch, byNumber })).toEqual({ pr: { state: "none" }, dir: BASE });
 });

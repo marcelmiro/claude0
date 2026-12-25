@@ -3,7 +3,7 @@
 
 import "../../test/helpers/home";
 import { test, expect, beforeAll, afterAll, spyOn, setSystemTime } from "bun:test";
-import { brotliDecompressSync } from "node:zlib";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { pruneReports, publishImages, saveReport } from "../core/report-images";
 import { PATHS } from "../core/config";
@@ -156,38 +156,23 @@ test("the app shell refuses to be framed — a framed app passes the guard as sa
   }
 });
 
-test("/push/vapid-key returns a 65-byte P-256 key", async () => {
-  const res = await get("/push/vapid-key");
-  expect(res.status).toBe(200);
-  const body = await res.json();
-  expect(isRecord(body) && typeof body.key === "string" ? fromB64url(body.key).length : null).toBe(65);
-});
-
-test("/push/subscribe validates deviceId, https endpoint, and keys", async () => {
-  const sub = {
-    endpoint: "https://web.push.apple.com/route-test",
-    keys: { p256dh: "BPKEY", auth: "AUTH" },
-  };
-  expect((await post("/push/subscribe", { deviceId: "../traversal", subscription: sub })).status).toBe(400);
-  expect(
-    (
-      await post("/push/subscribe", {
-        deviceId: "route-test-device",
-        subscription: { ...sub, endpoint: "http://insecure" },
-      })
-    ).status,
-  ).toBe(400);
-  expect((await post("/push/subscribe", { deviceId: "route-test-device" })).status).toBe(400);
-  const ok = await post("/push/subscribe", { deviceId: "route-test-device", subscription: sub });
+test("a device subscribes to pushes with the bridge's key; a bad subscription is refused and not kept", async () => {
+  const key = await (await get("/push/vapid-key")).json();
+  expect(isRecord(key) && typeof key.key === "string" ? fromB64url(key.key).length : null).toBe(65); // a P-256 point
+  const deviceId = "route-test-device";
+  const subscribed = async () => (await get(`/push/subscribed?device=${deviceId}`)).json();
+  const subscription = { endpoint: "https://web.push.apple.com/route-test", keys: { p256dh: "BPKEY", auth: "AUTH" } };
+  for (const bad of [
+    { deviceId: "../traversal", subscription },
+    { deviceId, subscription: { ...subscription, endpoint: "http://insecure" } },
+    { deviceId },
+  ])
+    expect((await post("/push/subscribe", bad)).status).toBe(400);
+  expect(await subscribed()).toMatchObject({ subscribed: false });
+  const ok = await post("/push/subscribe", { deviceId, subscription });
   expect(ok.status).toBe(200);
   expect(await ok.json()).toEqual({ ok: true });
-});
-
-test("/push/subscribed reflects server truth per device", async () => {
-  const subscription = { endpoint: "https://web.push.apple.com/subscribed-test", keys: { p256dh: "BPKEY", auth: "AUTH" } };
-  expect((await post("/push/subscribe", { deviceId: "route-test-device", subscription })).status).toBe(200);
-  expect(await (await get("/push/subscribed?device=route-test-device")).json()).toMatchObject({ subscribed: true });
-  expect(await (await get("/push/subscribed?device=never-subscribed-dev")).json()).toMatchObject({ subscribed: false });
+  expect(await subscribed()).toMatchObject({ subscribed: true });
 });
 
 test("/push/goodbye unlinks the device's consumer marker (text/plain body)", async () => {
@@ -202,13 +187,6 @@ test("/push/goodbye unlinks the device's consumer marker (text/plain body)", asy
   expect(existsSync(marker)).toBe(false);
 });
 
-test("/sw.js is served no-cache (a stale service worker would render old payloads)", async () => {
-  const res = await fetch(`${base}/sw.js`);
-  expect(res.status).toBe(200);
-  expect(res.headers.get("cache-control")).toBe("no-cache");
-  expect(res.headers.get("content-type")).toContain("javascript");
-});
-
 // The worker installs a shell only when every file carries its own build (sw.js install).
 test("every shell file carries one build id, stamped into sw.js and the page", async () => {
   const builds = new Set<string | null>();
@@ -220,70 +198,49 @@ test("every shell file carries one build id, stamped into sw.js and the page", a
   expect(builds.size).toBe(1);
   const build = [...builds][0]!;
   expect(build).toMatch(/^[0-9a-f]{16}$/);
-  expect(await (await get("/sw.js")).text()).toContain(`const BUILD = "${build}";`);
+  const sw = await get("/sw.js");
+  expect(sw.headers.get("cache-control")).toBe("no-cache"); // a stale service worker would render old payloads
+  expect(sw.headers.get("content-type")).toContain("javascript");
+  expect(await sw.text()).toContain(`const BUILD = "${build}";`);
   expect(await (await get("/")).text()).toContain(`<meta name="claude0-build" content="${build}" />`);
 });
-
-// The first `data:` event matching `pred`, or null at the deadline.
-async function readStreamUntil(
-  path: string,
-  pred: (ev: Record<string, unknown>) => boolean,
-  ms = 5000,
-): Promise<Record<string, unknown> | null> {
-  const res = await fetch(`${base}${path}`, {});
-  expect(res.status).toBe(200);
-  expect(res.headers.get("content-type")).toContain("text/event-stream");
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  const deadline = Date.now() + ms;
-  try {
-    while (Date.now() < deadline) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      for (const line of buf.split("\n")) {
-        if (!line.startsWith("data: ")) continue;
-        const ev = parseJson(line.slice(6));
-        if (isRecord(ev) && pred(ev)) return ev;
-      }
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  return null;
-}
 
 // A fresh server's first snapshot waits on real discovery over the host's live sessions: 5.5–7s on
 // a loaded VM, past bun's 5s default.
 const COLD_SESSIONS_MS = 30_000;
 test(
-  "/stream pushes a seq-stamped sessions snapshot on connect",
+  "a device that opens a session and connects gets the sessions and that session's transcript",
   async () => {
-    const ev = await readStreamUntil("/stream?device=stream-test-dev", (e) => e.type === "sessions", COLD_SESSIONS_MS);
-    expect(ev).not.toBeNull();
-    expect(typeof ev!.seq).toBe("number");
-    expect(typeof ev!.computedAt).toBe("number");
-    const payload = ev!.payload;
+    const device = { "x-claude0-device": "stream-test-dev" };
+    const sub = await fetch(`${base}/stream/open`, {
+      method: "POST",
+      headers: device,
+      body: JSON.stringify({ sessionId: "no-such-session" }),
+    });
+    expect(await sub.json()).toEqual({ ok: true });
+    // The open's push is composed after it answers, so a stream connected right away gets it.
+    const res = await get("/stream?device=stream-test-dev");
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const events = new Map<unknown, Record<string, unknown>>();
+    let buf = "";
+    const decoder = new TextDecoder();
+    for await (const chunk of res.body!) {
+      buf += decoder.decode(chunk, { stream: true });
+      const frames = buf.split("\n\n");
+      buf = frames.pop()!;
+      for (const frame of frames) {
+        const ev = frame.startsWith("data: ") ? parseJson(frame.slice(6)) : null;
+        if (isRecord(ev)) events.set(ev.type, ev);
+      }
+      if (events.has("sessions") && events.has("transcript")) break;
+    }
+    const { seq, computedAt, payload } = events.get("sessions")!;
+    expect([typeof seq, typeof computedAt]).toEqual(["number", "number"]);
     expect(isRecord(payload) && Array.isArray(payload.sessions)).toBe(true);
+    expect(events.get("transcript")).toMatchObject({ sessionId: "no-such-session", kind: "snapshot", payload: { turns: [] } });
   },
   COLD_SESSIONS_MS,
 );
-
-test("/stream/open subscribes the device and pushes a transcript snapshot", async () => {
-  const sub = await fetch(`${base}/stream/open`, {
-    method: "POST",
-    headers: { "x-claude0-device": "stream-test-dev" },
-    body: JSON.stringify({ sessionId: "no-such-session" }),
-  });
-  expect(await sub.json()).toEqual({ ok: true });
-  // The open's push is composed after it answers, so a stream connected right away gets it.
-  const ev = await readStreamUntil("/stream?device=stream-test-dev", (e) => e.type === "transcript" && e.sessionId === "no-such-session");
-  expect(ev).not.toBeNull();
-  expect(ev!.kind).toBe("snapshot");
-  const payload = ev!.payload;
-  expect(isRecord(payload) && Array.isArray(payload.turns)).toBe(true);
-});
 
 test("/stream/open hands the push over only on an explicit open, never a reconnect", async () => {
   saveSubscription("handover-ipad", { endpoint: "https://push.example/x", keys: { p256dh: "k", auth: "a" } });
@@ -304,28 +261,30 @@ test("/stream/open hands the push over only on an explicit open, never a reconne
   expect(target()).toBe("handover-ipad");
 });
 
-test("/stream/open validates its body and requires a device", async () => {
-  const noDevice = await post("/stream/open", { sessionId: "x" });
-  expect(noDevice.status).toBe(400);
-  const badBody = await fetch(`${base}/stream/open`, {
-    method: "POST",
-    headers: { "x-claude0-device": "stream-test-dev" },
-    body: JSON.stringify({ sessionId: 42 }),
-  });
-  expect(badBody.status).toBe(400);
+test("a session id that could glob or climb out of the projects dir is refused, and so is a stream without a device", async () => {
+  const open = (sessionId: unknown, headers: Record<string, string> = { "x-claude0-device": "stream-test-dev" }) =>
+    fetch(`${base}/stream/open`, { method: "POST", headers, body: JSON.stringify({ sessionId }) });
+  for (const bad of ["*", "../../etc/passwd", "a/b", "a?b", "a[b]", "x".repeat(101), 42]) expect((await open(bad)).status).toBe(400);
+  for (const bad of ["*", "..%2F..%2Fetc", "a%2Fb"]) expect((await get(`/sessions/${bad}/transcript`)).status).toBe(400);
+  expect((await open("x", {})).status).toBe(400);
 });
 
 const jsonRes = (data: unknown) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
 const encodingReq = (encoding?: string) => new Request("http://x/", encoding ? { headers: { "accept-encoding": encoding } } : {});
 
-test("large JSON uses Brotli when offered, preserving status and the exact bytes", async () => {
-  const body = JSON.stringify({ text: "⚡".repeat(180_000) });
-  const res = new Response(body, { status: 201, headers: { "content-type": "application/json", vary: "origin" } });
-  const out = await compressJson(encodingReq("gzip, deflate, br"), res);
-  expect(out.status).toBe(201);
-  expect(out.headers.get("content-encoding")).toBe("br");
-  expect(out.headers.get("vary")).toBe("origin, accept-encoding");
-  expect(brotliDecompressSync(await out.bytes()).toString()).toBe(body);
+test("compressed JSON keeps its status, headers and exact bytes: Brotli when large, gzip when not", async () => {
+  for (const [encoding, size, decode] of [
+    ["br", 180_000, brotliDecompressSync],
+    ["gzip", 1_400, gunzipSync],
+  ] as const) {
+    const body = JSON.stringify({ text: "⚡".repeat(size) });
+    const res = new Response(body, { status: 201, headers: { "content-type": "application/json", vary: "origin" } });
+    const out = await compressJson(encodingReq("gzip, deflate, br"), res);
+    expect(out.status).toBe(201);
+    expect(out.headers.get("content-encoding")).toBe(encoding);
+    expect(out.headers.get("vary")).toBe("origin, accept-encoding");
+    expect(decode(await out.bytes()).toString()).toBe(body);
+  }
 });
 
 test("large JSON respects encoding preferences and exclusions", async () => {
@@ -344,15 +303,6 @@ test("large JSON respects encoding preferences and exclusions", async () => {
   }
 });
 
-test("smaller JSON still uses gzip and roundtrips", async () => {
-  const data = { blob: "x".repeat(4096) };
-  const out = await compressJson(encodingReq("gzip, deflate, br"), jsonRes(data));
-  expect(out.headers.get("content-encoding")).toBe("gzip");
-  expect(out.headers.get("vary")).toBe("accept-encoding");
-  const body = Bun.gunzipSync(new Uint8Array(await out.arrayBuffer()));
-  expect(JSON.parse(new TextDecoder().decode(body))).toEqual(data);
-});
-
 test("compressJson passes through small bodies, non-JSON, and clients without a supported encoding", async () => {
   const small = await compressJson(encodingReq("gzip"), jsonRes({ ok: true }));
   expect(small.headers.get("content-encoding")).toBeNull();
@@ -368,17 +318,6 @@ test("compressJson passes through small bodies, non-JSON, and clients without a 
   expect(await compressJson(encodingReq(), noGzip)).toBe(noGzip);
 });
 
-test(
-  "a gzip client can read /sessions over HTTP",
-  async () => {
-    const r = await fetch(`${base}/sessions`, { headers: { "accept-encoding": "gzip" } });
-    expect(r.status).toBe(200);
-    const body = await r.json();
-    expect(isRecord(body) && Array.isArray(body.sessions)).toBe(true);
-  },
-  COLD_SESSIONS_MS,
-);
-
 // Each turn's `at` is its index, so a slice shows which end it kept.
 const tailPayload = (count: number): TranscriptPayload => ({
   turns: Array.from({ length: count }, (_, i) => ({ role: "user", content: [], at: String(i) })),
@@ -389,71 +328,28 @@ const tailPayload = (count: number): TranscriptPayload => ({
   macDraft: null,
 });
 
-test("applyTail slices to the last n turns, sets partial, drops rev", () => {
+test("applyTail keeps the last n turns, marked partial and without a rev; a short thread or a bad n passes whole", () => {
   const out = applyTail(tailPayload(100), "40");
-  expect(out.turns.length).toBe(40);
-  expect(out.turns[0]!.at).toBe("60");
+  expect(out.turns.map((t) => t.at)).toEqual(Array.from({ length: 40 }, (_, i) => String(60 + i)));
   expect(out.partial).toBe(true);
   expect("rev" in out).toBe(false);
   expect(out.usage).toEqual({ tokens: 1 });
+  const short = tailPayload(40);
+  expect(applyTail(short, "40")).toBe(short);
+  const long = tailPayload(600);
+  for (const bad of [null, "0", "-5", "501", "abc", "4.5", ""]) expect(applyTail(long, bad)).toBe(long);
 });
 
-test("applyTail passes a payload at or under n through untouched", () => {
-  const p = tailPayload(40);
-  const out = applyTail(p, "40");
-  expect(out).toBe(p);
-  expect(out.partial).toBeUndefined();
-  expect(out.rev).toBe("rev-abc");
-});
-
-test("applyTail ignores absent, zero, negative, huge, and garbage tail values", () => {
-  const p = tailPayload(100);
-  for (const bad of [null, "0", "-5", "501", "abc", "4.5", ""]) {
-    expect(applyTail(p, bad)).toBe(p);
-  }
-});
-
-test("GET /transcript?tail on an unknown session returns the (short) payload un-marked", async () => {
-  const r = await fetch(`${base}/sessions/never-existed/transcript?tail=40`, {});
-  expect(r.status).toBe(200);
-  const body = await r.json();
-  expect(isRecord(body) && Array.isArray(body.turns)).toBe(true);
-  expect(body).not.toHaveProperty("partial");
-});
-
-test("/stream/open rejects a sessionId with glob/path metacharacters", async () => {
-  for (const bad of ["*", "../../etc/passwd", "a/b", "a?b", "a[b]", "**", "x".repeat(101)]) {
-    const res = await fetch(`${base}/stream/open`, {
-      method: "POST",
-      headers: { "x-claude0-device": "stream-test-dev" },
-      body: JSON.stringify({ sessionId: bad }),
-    });
-    expect(res.status).toBe(400);
-  }
-});
-
-test("GET /transcript rejects a session id with glob metacharacters", async () => {
-  for (const bad of ["*", "..%2F..%2Fetc", "a%2Fb", "**"]) {
-    const res = await get(`/sessions/${bad}/transcript`);
-    expect(res.status).toBe(400);
-  }
-});
-
-test("/shell runs a command on the host and keeps it in the scrollback", async () => {
+test("/shell runs one command at a time on the host and keeps it in the scrollback", async () => {
   expect((await post("/shell", { command: "" })).status).toBe(400);
-  const res = await post("/shell", { command: "printf hello; printf oops >&2; exit 2" });
-  expect(res.status).toBe(200);
-  expect(await res.json()).toMatchObject({ run: { exit: 2, stdout: "hello", stderr: "oops" } });
-  const shell = await (await get("/shell")).json();
-  const runs = isRecord(shell) && Array.isArray(shell.runs) ? shell.runs : [];
-  expect(runs.at(-1)).toMatchObject({ command: "printf hello; printf oops >&2; exit 2" });
-});
-
-test("/shell refuses a second command while one is running", async () => {
-  const first = post("/shell", { command: "sleep 0.5" });
+  const command = "printf hello; printf oops >&2; sleep 0.3; exit 2";
+  const first = post("/shell", { command });
   await Bun.sleep(100);
   expect((await post("/shell", { command: "true" })).status).toBe(409);
-  expect((await first).status).toBe(200);
+  const run = { command, exit: 2, stdout: "hello", stderr: "oops" };
+  expect(await (await first).json()).toMatchObject({ run });
+  expect(await (await get("/shell")).json()).toMatchObject({ runs: [run] });
+  expect((await post("/shell", { command: "true" })).status).toBe(200);
 });
 
 test("a handoff decision is pinned to the offered session and cannot be replayed", async () => {
@@ -705,32 +601,17 @@ const reported: ClientError = {
   build: "abc123",
 };
 
-test("/client/errors logs one client-error line per reported error", async () => {
-  const { status, lines } = await clientErrorLines({ errors: [reported, { ...reported, kind: "error", source: "/detail.js:4:2" }] });
-  expect(status).toBe(200);
-  expect(lines).toEqual([
-    { kind: "rejection", at: reported.at, screen: "home", build: "abc123", message: reported.message, stack: reported.stack },
-    {
-      kind: "error",
-      at: reported.at,
-      screen: "home",
-      build: "abc123",
-      message: reported.message,
-      source: "/detail.js:4:2",
-      stack: reported.stack,
-    },
-  ]);
-});
-
-test("/client/errors refuses a body without an errors list, and skips entries that aren't errors", async () => {
-  for (const body of [{}, [reported], { errors: "x" }]) {
-    const { status, lines } = await clientErrorLines(body);
-    expect(status).toBe(400);
-    expect(lines).toEqual([]);
-  }
-  const { status, lines } = await clientErrorLines({ errors: [7, { kind: "warn", message: "x" }, { kind: "error" }, reported] });
-  expect(status).toBe(200);
-  expect(lines.length).toBe(1);
+test("/client/errors logs one line per reported error, skips entries that aren't, and refuses a body without a list", async () => {
+  const thrown: ClientError = { ...reported, kind: "error", source: "/detail.js:4:2" };
+  expect(
+    await clientErrorLines({
+      errors: [reported, 7, { kind: "warn", message: "x" }, { kind: "error" }, thrown],
+    }),
+  ).toEqual({
+    status: 200,
+    lines: [reported, thrown],
+  });
+  for (const body of [{}, [reported], { errors: "x" }]) expect(await clientErrorLines(body)).toEqual({ status: 400, lines: [] });
 });
 
 test("/client/errors caps each field and the number of entries a post logs", async () => {

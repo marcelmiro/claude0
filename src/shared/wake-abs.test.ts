@@ -1,34 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { formatWakeAbs } from "./wake-abs";
 
 // Local components: the formatter's day math is local-calendar.
-const at = (y: number, m: number, d: number, h: number, min = 0) => new Date(y, m - 1, d, h, min).getTime();
+const at = (m: number, d: number, h: number, min = 0) => new Date(2026, m - 1, d, h, min).getTime();
 
-describe("formatWakeAbs", () => {
-  const now = at(2026, 9, 22, 14, 30); // Tue Sep 22
-
-  test("same local day → time only, minutes dropped on the hour", () => {
-    expect(formatWakeAbs(at(2026, 9, 22, 21), now)).toBe("9PM");
-    expect(formatWakeAbs(at(2026, 9, 22, 22, 32), now)).toBe("10:32PM");
-  });
-
-  test("noon and midnight render as 12, not 0", () => {
-    expect(formatWakeAbs(at(2026, 9, 22, 12), now)).toBe("12PM");
-    expect(formatWakeAbs(at(2026, 9, 22, 0, 5), now)).toBe("12:05AM");
-  });
-
-  test("under 7 days → weekday + time", () => {
-    expect(formatWakeAbs(at(2026, 9, 23, 8), now)).toBe("Wed 8AM");
-    expect(formatWakeAbs(at(2026, 9, 28, 8), now)).toBe("Mon 8AM"); // 6 days out
-  });
-
-  test("7+ days → dd/MM + time", () => {
-    expect(formatWakeAbs(at(2026, 9, 29, 8), now)).toBe("29/09 8AM"); // exactly 7
-    expect(formatWakeAbs(at(2026, 10, 26, 9), now)).toBe("26/10 9AM");
-  });
-
-  test("midnight crossing: a short wake on the next calendar day shows the weekday", () => {
-    const lateNow = at(2026, 9, 22, 23, 50);
-    expect(formatWakeAbs(at(2026, 9, 23, 0, 30), lateNow)).toBe("Wed 12:30AM");
-  });
+test("a wake reads as a clock time today, a weekday within 7 days, else a date", () => {
+  const now = at(9, 22, 14, 30); // Tue Sep 22
+  const cases: [until: number, want: string, now?: number][] = [
+    [at(9, 22, 21), "9PM"],
+    [at(9, 22, 22, 32), "10:32PM"],
+    [at(9, 22, 12), "12PM"],
+    [at(9, 22, 0, 5), "12:05AM"],
+    [at(9, 23, 8), "Wed 8AM"],
+    [at(9, 28, 8), "Mon 8AM"], // 6 days out
+    [at(9, 29, 8), "29/09 8AM"], // exactly 7
+    [at(10, 5, 9), "05/10 9AM"],
+    [at(9, 23, 0, 30), "Wed 12:30AM", at(9, 22, 23, 50)], // minutes away, but tomorrow
+  ];
+  for (const [until, want, from = now] of cases) expect(formatWakeAbs(until, from)).toBe(want);
 });

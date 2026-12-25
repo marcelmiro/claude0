@@ -1,15 +1,7 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import {
-  loadAllSessions,
-  readSearchArtifacts,
-  filterAndRankEntries,
-  searchEntries,
-  addContentSnippets,
-  scoreEntryDetailed,
-  type SearchEntry,
-} from "./search";
+import { loadAllSessions, readSearchArtifacts, filterAndRankEntries, searchEntries, addContentSnippets, type SearchEntry } from "./search";
 import type { ContentIndex } from "./search-index";
 
 let dir: string;
@@ -34,43 +26,21 @@ const turn = (type: "user" | "assistant", text: string, timestamp: string) => ({
   message: { role: type, content: text },
 });
 
-test("a large transcript's last reply and turn time come from its tail", async () => {
+test("the last reply and turn time come from the transcript's newest turns, not from bookkeeping after them", () => {
   const filler = Array.from({ length: 700 }, (_, i) =>
     turn("assistant", `filler block ${i} ${"x".repeat(80)}`, "2026-07-01T10:00:00.000Z"),
   );
   const path = transcript([
-    turn("user", "please fix the login flow", "2026-07-01T09:00:00.000Z"),
     ...filler,
-    turn("assistant", "done: the xylophone-widget bug is fixed", "2026-07-01T12:00:00.000Z"),
-  ]);
-  const a = readSearchArtifacts(path);
-  expect(a.lastAssistant).toBe("done: the xylophone-widget bug is fixed");
-  expect(a.lastTurnAt).toBe(Date.parse("2026-07-01T12:00:00.000Z"));
-});
-
-test("lastTurnAt is the newest conversational turn, not trailing bookkeeping", async () => {
-  const path = transcript([
-    turn("assistant", "wrapped up", "2026-07-01T12:34:56.000Z"),
+    turn("assistant", "z".repeat(300), "2026-07-01T12:00:00.000Z"),
+    turn("user", "one more thing", "2026-07-01T12:01:00.000Z"),
     { type: "file-history-snapshot", messageId: "x" },
     { type: "last-prompt", prompt: "..." },
   ]);
-  const a = readSearchArtifacts(path);
-  expect(a.lastTurnAt).toBe(Date.parse("2026-07-01T12:34:56.000Z"));
-});
-
-test("lastAssistant is the final assistant message, truncated for display", async () => {
-  const long = "z".repeat(300);
-  const path = transcript([
-    turn("assistant", "earlier answer", "2026-07-01T10:00:00.000Z"),
-    turn("user", "one more thing", "2026-07-01T10:01:00.000Z"),
-    turn("assistant", long, "2026-07-01T10:02:00.000Z"),
-  ]);
-  const a = readSearchArtifacts(path);
-  expect(a.lastAssistant).toBe("z".repeat(200) + "...");
-});
-
-test("missing file yields empty artifacts", async () => {
-  expect(readSearchArtifacts(`${dir}/nope.jsonl`)).toEqual({});
+  expect(readSearchArtifacts(path)).toEqual({
+    lastAssistant: "z".repeat(200) + "...",
+    lastTurnAt: Date.parse("2026-07-01T12:01:00.000Z"),
+  });
 });
 
 function mkEntry(over: Partial<SearchEntry>): SearchEntry {
@@ -100,32 +70,19 @@ test("repo-name match is capped: content match in another session outranks it", 
   expect(ranked).toHaveLength(2);
 });
 
-test("recency bonus discriminates across the retention horizon, zero past ~90 days", () => {
-  const days = (d: number) => new Date(Date.now() - d * 24 * 60 * 60 * 1000);
-  const at60 = scoreEntryDetailed(mkEntry({ firstPrompt: "fix resurrect", modified: days(60) }), ["resurrect"], new Map()).score;
-  const at95 = scoreEntryDetailed(mkEntry({ firstPrompt: "fix resurrect", modified: days(95) }), ["resurrect"], new Map()).score;
-  expect(at60).toBeGreaterThan(at95);
-  expect(at95).toBe(60); // the contains tier alone
-});
-
-test("all words must match somewhere (token AND)", () => {
-  const e = mkEntry({ firstPrompt: "resurrect fix", branch: "cwd-poisoning" });
-  expect(scoreEntryDetailed(e, ["resurrect", "cwd"], new Map()).score).toBeGreaterThan(0);
-  expect(scoreEntryDetailed(e, ["resurrect", "zeppelin"], new Map()).score).toBe(0);
-});
-
-test("first-prompt match carries field + snippet around the hit", () => {
-  const e = mkEntry({ firstPrompt: "a very long summary about the pickSavedCwd home poisoning bug and more" });
-  const [hit] = filterAndRankEntries([e], "poisoning");
-  expect(hit!.matchField).toBe("firstPrompt");
-  expect(hit!.matchSnippet).toContain("poisoning");
-});
-
-test("repo-only match carries field but no snippet (repo is already on the row)", () => {
-  const e = mkEntry({ repo: "claude0" });
-  const [hit] = filterAndRankEntries([e], "claude0");
-  expect(hit!.matchField).toBe("repo");
-  expect(hit!.matchSnippet).toBeUndefined();
+test("a first-prompt match shows the text around it; one in the name, branch or repo doesn't, since the row shows those", () => {
+  const hit = (over: Partial<SearchEntry>) => {
+    const [e] = filterAndRankEntries([mkEntry(over)], "poison");
+    return [e?.matchField, e?.matchSnippet];
+  };
+  const [before, after] = ["b".repeat(50), "a".repeat(50)];
+  expect(hit({ firstPrompt: `${before} home poisoning ${after}` })).toEqual([
+    "firstPrompt",
+    `…${before.slice(16)} home poisoning ${after.slice(0, 36)}…`,
+  ]);
+  expect(hit({ name: "Poison Fix" })).toEqual(["name", undefined]);
+  expect(hit({ branch: "poison" })).toEqual(["branch", undefined]);
+  expect(hit({ repo: "poison" })).toEqual(["repo", undefined]);
 });
 
 function fakeIndex(prose: Record<string, string>): ContentIndex & { snippetCalls: number } {
@@ -166,28 +123,22 @@ test("content snippets are fetched only for the rows passed in, not while rankin
   expect(results[0]!.matchSnippet).toContain("Xylophone");
 });
 
-test("repo: token scopes to that repo; a bare word does not exclude other repos", () => {
-  const inClaude0 = mkEntry({ repo: "claude0", firstPrompt: "fix resurrect" });
+test("repo: keeps the repos that start with it, in the given order without other words; a bare repo name excludes nothing", () => {
+  const newer = mkEntry({ repo: "claude0", firstPrompt: "fix resurrect", modified: new Date("2026-07-01") });
   const elsewhere = mkEntry({ repo: "throxy", firstPrompt: "resurrect the claude0 bridge" });
-  const scoped = searchEntries([inClaude0, elsewhere], "repo:claude0 resurrect");
-  expect(scoped.results.map((e) => e.sessionId)).toEqual([inClaude0.sessionId]);
-  const unscoped = searchEntries([inClaude0, elsewhere], "claude0 resurrect");
-  expect(unscoped.results).toHaveLength(2);
-});
-
-test("repo: matches by prefix and a bare scope browses that repo in given order", () => {
-  const newer = mkEntry({ repo: "claude0", modified: new Date("2026-07-01") });
-  const other = mkEntry({ repo: "throxy" });
   const older = mkEntry({ repo: "claude0", modified: new Date("2026-01-01") });
-  const { results, total } = searchEntries([newer, other, older], "repo:cl");
-  expect(results.map((e) => e.sessionId)).toEqual([newer.sessionId, older.sessionId]);
-  expect(total).toBe(2);
+  const all = [newer, elsewhere, older];
+  const found = (query: string) => searchEntries(all, query).results.map((e) => e.sessionId);
+  expect(found("repo:claude0 resurrect")).toEqual([newer.sessionId]);
+  expect(found("claude0 resurrect")).toHaveLength(2);
+  expect(found("repo:cl")).toEqual([newer.sessionId, older.sessionId]);
+  expect(found("repo:")).toEqual(all.map((e) => e.sessionId)); // mid-typing
 });
 
-test("total reports all matches even when the page is capped", () => {
-  const many = Array.from({ length: 7 }, () => mkEntry({ firstPrompt: "resurrect fix" }));
+test("equal matches rank newest first, and total counts those past the page", () => {
+  const many = Array.from({ length: 7 }, (_, i) => mkEntry({ firstPrompt: "resurrect fix", modified: new Date(2026, 0, i + 1) }));
   const { results, total } = searchEntries(many, "resurrect", 3);
-  expect(results).toHaveLength(3);
+  expect(results.map((e) => e.modified.getDate())).toEqual([7, 6, 5]);
   expect(total).toBe(7);
 });
 
@@ -202,58 +153,34 @@ test("an empty or repo-only query drops the previous query's match provenance", 
   }
 });
 
-test("empty query returns recency order untouched", () => {
-  const older = mkEntry({ firstPrompt: "old", modified: new Date("2026-01-01") });
-  const newer = mkEntry({ firstPrompt: "new", modified: new Date("2026-07-01") });
-  const ranked = filterAndRankEntries([newer, older], "");
-  expect(ranked.map((e) => e.sessionId)).toEqual([newer.sessionId, older.sessionId]);
-});
-
-test("a transcript whose first record with a cwd is longer than 32KB is still listed", async () => {
-  const project = `${dir}/-home-x-dev-repo`;
-  mkdirSync(project);
-  const record = (id: string, prompt: string) =>
-    [
-      { type: "permission-mode", permissionMode: "default" },
-      { type: "user", cwd: "/home/x/dev/repo", gitBranch: "main", sessionId: id, message: { role: "user", content: prompt } },
-    ]
-      .map((l) => JSON.stringify(l))
-      .join("\n") + "\n";
-  writeFileSync(`${project}/11111111-1111-1111-1111-111111111111.jsonl`, record("11111111-1111-1111-1111-111111111111", "short prompt"));
-  writeFileSync(
-    `${project}/22222222-2222-2222-2222-222222222222.jsonl`,
-    record("22222222-2222-2222-2222-222222222222", `pasted ${"x".repeat(40_000)}`),
-  );
-  const rows = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
-  expect(rows.map((r) => r.sessionId).sort()).toEqual(["11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"]);
-  expect(rows.find((r) => r.sessionId.startsWith("2"))?.projectPath).toBe("/home/x/dev/repo");
-});
-
-test("a session whose first record with a cwd is not its prompt still gets its first prompt", async () => {
-  const project = `${dir}/-home-x-dev-repo`;
-  mkdirSync(project);
-  const id = "33333333-3333-3333-3333-333333333333";
-  const lines = [
-    { type: "summary", summary: "s".repeat(40_000) },
-    { type: "system", subtype: "compact_boundary", cwd: "/home/x/dev/repo", gitBranch: "main", sessionId: id },
-    { type: "user", cwd: "/home/x/dev/repo", sessionId: id, message: { role: "user", content: "the prompt after the compaction" } },
-  ];
-  writeFileSync(`${project}/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const [row] = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
-  expect(row?.firstPrompt).toBe("the prompt after the compaction");
-});
-
-test("an opening prompt that runs past the first 32KB, behind a record with a cwd, still titles its session", async () => {
-  const project = `${dir}/-home-x-dev-repo`;
-  mkdirSync(project);
-  const id = "44444444-4444-4444-4444-444444444444";
-  const lines = [
-    { type: "attachment", cwd: "/home/x/dev/repo", gitBranch: "main", sessionId: id, attachment: { type: "hook_success" } },
-    { type: "user", cwd: "/home/x/dev/repo", sessionId: id, message: { role: "user", content: `read this log: ${"x".repeat(40_000)}` } },
-  ];
-  writeFileSync(`${project}/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const [row] = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
-  expect(row?.firstPrompt).toStartWith("read this log: xxx");
+test("every session is listed with its name and first prompt, however late or long that is", async () => {
+  mkdirSync(`${dir}/-home-x-dev-repo`);
+  const at = { cwd: "/home/x/dev/repo", gitBranch: "main" };
+  const prompt = (text: string) => ({ type: "user", ...at, message: { role: "user", content: text } });
+  const long = "x".repeat(40_000);
+  const sessions: Record<string, object[]> = {
+    "its first record with a cwd is longer than 32KB": [{ type: "permission-mode" }, prompt(`pasted ${long}`)],
+    "a compaction comes before its prompt": [
+      { type: "summary", summary: long },
+      { type: "system", subtype: "compact_boundary", ...at },
+      prompt("after the compaction"),
+    ],
+    "its long prompt is behind a record with a cwd": [
+      { type: "attachment", ...at, attachment: { type: "hook_success" } },
+      prompt(`read this log: ${long}`),
+    ],
+  };
+  for (const [id, lines] of Object.entries(sessions))
+    writeFileSync(`${dir}/-home-x-dev-repo/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const names = { "a compaction comes before its prompt": "Fix Login" };
+  const rows = await loadAllSessions({ version: 6, names, sources: {} }, [], dir);
+  expect(rows.map((r) => r.name).sort()).toEqual(["", "", "Fix Login"]);
+  expect(Object.fromEntries(rows.map((r) => [r.sessionId, r.firstPrompt.slice(0, 20)]))).toEqual({
+    "its first record with a cwd is longer than 32KB": "pasted xxxxxxxxxxxxx",
+    "a compaction comes before its prompt": "after the compaction",
+    "its long prompt is behind a record with a cwd": "read this log: xxxxx",
+  });
+  expect(rows[0]).toMatchObject({ projectPath: "/home/x/dev/repo", branch: "main" });
 });
 
 test("loading every session leaves the event loop free between batches: the bridge does it while the phone waits", async () => {

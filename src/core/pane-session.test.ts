@@ -17,10 +17,6 @@ const proc = (tty: string, extra: Partial<ClaudeProcess> = {}): ClaudeProcess =>
   isFork: false,
   ...extra,
 });
-const on = (paneId: string, extra: Partial<ClaudeProcess> = {}): ClaudePane => ({
-  pane: pane(paneId, "/dev/pts/1"),
-  proc: proc("pts/1", extra),
-});
 
 describe("claudePanes", () => {
   test("joins tmux's /dev/ tty to ps's bare one, and drops panes with no Claude", () => {
@@ -28,51 +24,25 @@ describe("claudePanes", () => {
     expect(out.map((c) => [c.pane.paneId, c.proc.pid])).toEqual([["%2", 7]]);
   });
 
-  test("a shell wrapper sharing the tty and command line never hides the claude under it", () => {
-    const wrapper = proc("pts/1", { pid: 1, launchId: "s1" });
-    const claude = proc("pts/1", { pid: 2, launchId: "s1", nativeId: "s2" });
-    for (const procs of [
-      [wrapper, claude],
-      [claude, wrapper],
-    ])
-      expect(claudePanes([pane("%1", "/dev/pts/1")], procs)[0]!.proc.pid).toBe(2);
-  });
-
-  test("with no native file yet, the process naming a session wins", () => {
-    const bare = proc("pts/1", { pid: 1 });
-    const named = proc("pts/1", { pid: 2, launchId: "s1" });
-    for (const procs of [
-      [bare, named],
-      [named, bare],
-    ])
-      expect(claudePanes([pane("%1", "/dev/pts/1")], procs)[0]!.proc.pid).toBe(2);
+  // A shell wrapper shares its Claude's tty and command line.
+  test.each<[string, Partial<ClaudeProcess>, Partial<ClaudeProcess>]>([
+    ["the one with a native file", { launchId: "s1", nativeId: "s2" }, { launchId: "s1" }],
+    ["with no native file yet, the one naming a session", { launchId: "s1" }, {}],
+  ])("of two processes on a tty, takes %s", (_, claude, wrapper) => {
+    const procs = [proc("pts/1", { pid: 1, ...wrapper }), proc("pts/1", { pid: 2, ...claude })];
+    for (const order of [procs, procs.toReversed()]) expect(claudePanes([pane("%1", "/dev/pts/1")], order)[0]!.proc.pid).toBe(2);
   });
 });
 
-describe("paneSessionId", () => {
-  test("Claude's own file wins over a hook record left by the pane's previous session", () => {
-    expect(paneSessionId(on("%651", { nativeId: "current", launchId: "launched" }), { "%651": "previous" })).toBe("current");
-  });
-
-  test("a fork that was /cleared is its new session, not the fork it launched as", () => {
-    const fork = on("%146", { nativeId: "cleared", launchId: "fork", isFork: true });
-    expect(paneSessionId(fork, { "%146": "cleared" })).toBe("cleared");
-  });
-
-  test("before Claude writes its file, the hook's record wins over the launch id, which a /clear leaves stale", () => {
-    expect(paneSessionId(on("%651", { launchId: "old" }), { "%651": "new" })).toBe("new");
-  });
-
-  test("a pane the hook never recorded falls back to the launch id, else has none", () => {
-    expect(paneSessionId(on("%9", { launchId: "cmdId" }), {})).toBe("cmdId");
-    expect(paneSessionId(on("%9"), {})).toBeUndefined();
-  });
-
-  test("a booting fork's own launch id wins over the parent id its hook recorded", () => {
-    expect(paneSessionId(on("%146", { launchId: "fork", isFork: true }), { "%146": "parent" })).toBe("fork");
-  });
-
-  test("a fork whose real id isn't known yet keeps the hook's", () => {
-    expect(paneSessionId(on("%146", { isFork: true }), { "%146": "parent" })).toBe("parent");
-  });
+test.each<[string, Partial<ClaudeProcess>, string | undefined, string | undefined]>([
+  ["Claude's own file wins over a hook record left by the pane's last session", { nativeId: "own", launchId: "launched" }, "last", "own"],
+  ["a fork that was /cleared is its new session", { nativeId: "cleared", launchId: "fork", isFork: true }, "cleared", "cleared"],
+  ["with no file yet, the hook wins over a launch id a /clear left stale", { launchId: "old" }, "new", "new"],
+  ["the launch id serves a pane the hook never recorded", { launchId: "launched" }, undefined, "launched"],
+  ["nothing names the session", {}, undefined, undefined],
+  ["a booting fork's launch id wins over the parent its hook recorded", { launchId: "fork", isFork: true }, "parent", "fork"],
+  ["a fork whose id isn't known yet keeps the hook's", { isFork: true }, "parent", "parent"],
+])("paneSessionId: %s", (_, process, hooked, id) => {
+  const on: ClaudePane = { pane: pane("%1", "/dev/pts/1"), proc: proc("pts/1", process) };
+  expect(paneSessionId(on, hooked ? { "%1": hooked } : {})).toBe(id);
 });

@@ -42,7 +42,7 @@ const unquote = (s: string) => s.replace(/^(['"])(.*)\1$/, "$2");
 // The shell expands only an unquoted ~.
 const shellPath = (s: string) => (/^['"]/.test(s) ? unquote(s) : s.replace(/^~(?=\/|$)/, homedir()));
 
-export function worktreeOf(filePath: string): string | null {
+function worktreeOf(filePath: string): string | null {
   const i = filePath.indexOf(WT_MARK);
   if (i <= 0) return null;
   const name = filePath.slice(i + WT_MARK.length).split("/")[0];

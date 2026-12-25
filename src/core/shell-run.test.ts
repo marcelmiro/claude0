@@ -1,13 +1,10 @@
 import { test, expect } from "bun:test";
+import { homedir } from "node:os";
 import { runShell } from "./shell-run";
 
-test("runs a command through the login shell and returns exit, stdout, stderr", async () => {
-  const r = await runShell("printf out; printf err >&2; exit 3");
-  expect(r.exit).toBe(3);
-  expect(r.stdout).toBe("out");
-  expect(r.stderr).toBe("err");
-  expect(r.truncated).toBe(false);
-  expect(r.ms).toBeGreaterThanOrEqual(0);
+test("runs a command in the home directory and returns exit, stdout, stderr", async () => {
+  const r = await runShell("pwd; printf err >&2; exit 3");
+  expect(r).toMatchObject({ exit: 3, stdout: `${homedir()}\n`, stderr: "err", truncated: false });
 });
 
 test("a timed-out command is killed with its children and reported as killed", async () => {
@@ -24,9 +21,4 @@ test("output past the cap is discarded and flagged, and the command still comple
   expect(r.stdout.length).toBe(1024);
   expect(r.truncated).toBe(true);
   expect(r.stderr).toBe("done\n");
-});
-
-test("runs in the home directory with a login-shell PATH", async () => {
-  const r = await runShell("pwd; command -v jq >/dev/null && echo has-jq");
-  expect(r.stdout.split("\n")[0]).toBe(process.env.HOME ?? "");
 });

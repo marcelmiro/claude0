@@ -1,22 +1,17 @@
-/**
- * `../../test/helpers/home` MUST stay the first import: it redirects CLAUDE0_HOME before `config`
- * and `hook-events` freeze their paths. Sends to a live pane are checked by hand.
- */
+/** `../../test/helpers/home` MUST stay the first import: it redirects CLAUDE0_HOME before `config` freezes its paths. */
 
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
-import { mkdirSync, readdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   pickPane,
   staleDialog,
   landedOnChoice,
-  hasOpenQuestion,
-  buildSessionTranscript,
   pendingToolFields,
+  getTranscript,
   transcriptRevAt,
   slimTurns,
-  composeMessageSteps,
   buildSendPlan,
   inputPending,
   inputBox,
@@ -29,7 +24,6 @@ import {
   parseQueuedPending,
   namedQueued,
   rememberQueuedSend,
-  getTranscript,
   sendMessage,
   answerSessionQuestion,
   clarifySessionQuestion,
@@ -47,7 +41,6 @@ import {
   modeDowns,
   parseStatusline,
   readPaneStatusline,
-  extractConfirmation,
   commandConfirmation,
   liveDialog,
   isModelSwitchConfirm,
@@ -60,8 +53,6 @@ import {
   promptIsFor,
   isModelArg,
   isEffortArg,
-  MODEL_ARGS,
-  EFFORT_ARGS,
   createSession,
   openFork,
   restoreSession,
@@ -74,478 +65,219 @@ import { deadPid } from "../../test/helpers/dead-pid";
 import { PATHS } from "./config";
 import type { ClaudePane } from "./pane-session";
 import { fixture } from "../../test/helpers/fixture";
-import type { PendingToolCall, SlimTurn, SessionStatus } from "../types";
-
-function toolUses(turn: SlimTurn | undefined) {
-  return (turn?.content ?? []).filter((b) => b.type === "tool_use");
-}
+import type { MacDraft, PaneDialog, PendingToolCall, RecordContent, SessionStatus, TranscriptBlock, TranscriptTurn } from "../types";
 
 beforeEach(() => {
-  rmSync(EVENTS_DIR, { recursive: true, force: true });
-  mkdirSync(EVENTS_DIR, { recursive: true });
-  mkdirSync(PATHS.dir, { recursive: true });
-  rmSync(join(PATHS.dir, "panes"), { recursive: true, force: true });
-  rmSync(PENDING_DIR, { recursive: true, force: true });
-  rmSync(DECISIONS_DIR, { recursive: true, force: true });
+  for (const dir of [EVENTS_DIR, PENDING_DIR, DECISIONS_DIR]) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+  }
 });
 
-function seedQuestionEvent(id: string, toolUseId: string): void {
-  writeFileSync(
-    join(EVENTS_DIR, `${id}.jsonl`),
-    JSON.stringify({
-      session_id: id,
-      hook_event_name: "PreToolUse",
-      tool_name: "AskUserQuestion",
-      tool_use_id: toolUseId,
-      tool_input: {
-        questions: [{ question: "Pick", header: "H", options: [{ label: "A" }, { label: "B" }], multiSelect: false }],
-      },
-    }) + "\n",
-  );
-}
+const RULE = "─".repeat(40);
+const screen = (...rows: string[]) => rows.join("\n");
+/** The input box, 36 columns of text wide. */
+const box = (...rows: string[]) => screen(RULE, ...rows, RULE);
+const SHELL_HINT = "  ! for shell mode";
+// Claude Code draws these rows BELOW the statusline.
+const NOTIFICATION = "❯ ⧉  dial-priority-score · Enter to open · x to dismiss";
+
+const record = (type: string, content: string | object[], more = {}) =>
+  JSON.stringify({ type, timestamp: "2026-12-22T10:00:00.000Z", message: { role: type, content }, ...more });
 
 const claudeIn = (paneId: string, nativeId?: string): ClaudePane => ({
   pane: { paneId, tty: `/dev/pts/${paneId}`, sessionName: "main", windowIndex: 1, windowName: "", currentPath: "/" },
   proc: { pid: 1, tty: `pts/${paneId}`, command: "claude", nativeId, isFork: false },
 });
 
-test("pickPane: a pane whose Claude has exited to the shell is no longer the session's", () => {
-  expect(pickPane("s1", [], { "%1": "s1" }, [])).toBeNull();
-  // Resumed elsewhere: the old pane's record is still there.
-  expect(pickPane("s1", [claudeIn("%2", "s1")], { "%1": "s1", "%2": "s1" }, [])).toBe("%2");
+test.each<[string, Parameters<typeof pickPane>, string | null]>([
+  ["none once its Claude has exited to the shell", ["s1", [], { "%1": "s1" }, []], null],
+  ["the new one when resumed, though the old pane's record remains", ["s1", [claudeIn("%2", "s1")], { "%1": "s1", "%2": "s1" }, []], "%2"],
+  ["by the pane's record while Claude boots", ["s2", [claudeIn("%1", "s1"), claudeIn("%2")], { "%1": "s1", "%2": "s2" }, []], "%2"],
+  ["a parked job's is its parent's", ["job", [claudeIn("%1", "s1")], {}, [["s1", "job"]]], "%1"],
+  ["none for a parked job whose parent exited", ["job", [], { "%1": "s1" }, [["s1", "job"]]], null],
+])("pickPane: %s", (_, args, paneId) => {
+  expect(pickPane(...args)).toBe(paneId);
 });
 
-test("pickPane: a Claude still booting, with no file of its own, goes by the pane's record", () => {
-  expect(pickPane("s2", [claudeIn("%1", "s1"), claudeIn("%2")], { "%1": "s1", "%2": "s2" }, [])).toBe("%2");
+test("pendingToolFields: a question fills the card's fields; nothing pending sends no key that would overwrite a client's merge", () => {
+  const question = { question: "q", header: "h", options: [{ label: "A" }], multiSelect: false, toolUseId: "t" };
+  const ask: PendingToolCall = { name: "AskUserQuestion", toolUseId: "t", question, questions: [question] };
+  const bash: PendingToolCall = { name: "Bash", toolUseId: "t", command: "ls" };
+  expect(pendingToolFields(ask)).toStrictEqual({ pendingTool: ask, openQuestion: question, openQuestions: [question] });
+  expect(pendingToolFields(bash)).toStrictEqual({ pendingTool: bash });
+  expect(pendingToolFields(null)).toStrictEqual({});
 });
 
-test("pickPane: a parked job answers through its parent's pane", () => {
-  expect(pickPane("job", [claudeIn("%1", "s1")], {}, [["s1", "job"]])).toBe("%1");
-  expect(pickPane("job", [], { "%1": "s1" }, [["s1", "job"]])).toBeNull();
+test("a transcript's rev holds until something is written, so the phone downloads it only then", async () => {
+  mkdirSync(join(PATHS.transcripts, "-repo"), { recursive: true });
+  const path = join(PATHS.transcripts, "-repo", "rev-session.jsonl");
+  writeFileSync(path, record("user", "hi") + "\n");
+  const { rev } = await getTranscript("rev-session");
+  expect((await transcriptRevAt("rev-session"))?.rev).toBe(rev);
+  appendFileSync(path, record("assistant", "hello") + "\n");
+  expect((await transcriptRevAt("rev-session"))?.rev).not.toBe(rev);
+  expect(await transcriptRevAt("no-such-session")).toBeNull();
 });
 
-test("hasOpenQuestion: AskUserQuestion+question→true; Bash/null→false", () => {
-  const ask: PendingToolCall = {
-    name: "AskUserQuestion",
-    toolUseId: "t",
-    question: { question: "q", header: "h", options: [{ label: "a" }], multiSelect: false, toolUseId: "t" },
-  };
-  expect(hasOpenQuestion(ask)).toBe(true);
-  expect(hasOpenQuestion({ name: "Bash", toolUseId: "t", command: "ls" })).toBe(false);
-  expect(hasOpenQuestion(null)).toBe(false);
-});
+const claude = (...content: TranscriptBlock[]): TranscriptTurn => ({ role: "assistant", content });
+const call = (name: string, input: Record<string, unknown>, id = "1"): TranscriptBlock => ({ type: "tool_use", id, name, input });
 
-test("buildSessionTranscript: ordered turns, no pending", () => {
-  const turns = slimTurns(parseTranscript(fixture("transcripts/approved-tool.jsonl")));
-  const t = buildSessionTranscript(turns, null);
-  expect(t.turns.map((x) => x.role)).toEqual(["user", "assistant", "assistant", "assistant"]); // the tool_result-only user turn is slimmed away
-  expect(t.pendingTool).toBeUndefined();
-  expect(t.openQuestion).toBeUndefined();
-});
-
-test("buildSessionTranscript: AskUserQuestion pending → openQuestion derived from it (A3)", () => {
-  const turns = slimTurns(parseTranscript(fixture("transcripts/askuserquestion.jsonl")));
-  const ask: PendingToolCall = {
-    name: "AskUserQuestion",
-    toolUseId: "t",
-    question: { question: "q", header: "h", options: [{ label: "Apple" }, { label: "Banana" }], multiSelect: false, toolUseId: "t" },
-  };
-  const t = buildSessionTranscript(turns, ask);
-  expect(t.pendingTool).toBe(ask);
-  expect(t.openQuestion?.options.map((o) => o.label)).toEqual(["Apple", "Banana"]);
-});
-
-test("buildSessionTranscript: non-question pending → pendingTool set, no openQuestion", () => {
-  const pending: PendingToolCall = { name: "Bash", toolUseId: "t", command: "ls" };
-  const t = buildSessionTranscript([], pending);
-  expect(t.pendingTool).toBe(pending);
-  expect(t.openQuestion).toBeUndefined();
-});
-
-test("getTranscript: unknown session → empty turns, no throw", async () => {
-  const t = await getTranscript("never-existed-uuid-xyz");
-  expect(t.turns).toEqual([]);
-});
-
-test("pendingToolFields: null → empty object (no keys to overwrite a client merge)", () => {
-  expect(pendingToolFields(null)).toEqual({});
-});
-
-test("pendingToolFields: question pending → pendingTool + openQuestion(s)", () => {
-  const q = { question: "q", header: "h", options: [{ label: "A" }], multiSelect: false, toolUseId: "t" };
-  const ask: PendingToolCall = { name: "AskUserQuestion", toolUseId: "t", question: q, questions: [q] };
-  const f = pendingToolFields(ask);
-  expect(f.pendingTool).toBe(ask);
-  expect(f.openQuestion).toBe(q);
-  expect(f.openQuestions).toEqual([q]);
-});
-
-test("pendingToolFields: non-question pending → pendingTool only", () => {
-  const pending: PendingToolCall = { name: "Bash", toolUseId: "t", command: "ls" };
-  const f = pendingToolFields(pending);
-  expect(f.pendingTool).toBe(pending);
-  expect(f.openQuestion).toBeUndefined();
-  expect(f.openQuestions).toBeUndefined();
-});
-
-test("transcriptRevAt: unknown session → null", async () => {
-  expect(await transcriptRevAt("never-existed-uuid-xyz")).toBeNull();
-});
-
-test("slimTurns: drops thinking + tool_result, keeps text + tool_use", () => {
-  const turns = [
-    {
-      role: "assistant" as const,
-      content: [
-        { type: "thinking" as const, text: "secret reasoning" },
-        { type: "text" as const, text: "hello" },
-        { type: "tool_use" as const, id: "1", name: "Bash", input: { command: "ls" } },
-        { type: "tool_result" as const, tool_use_id: "1", content: "x".repeat(50000) },
-      ],
-    },
-  ];
-  const [t] = slimTurns(turns);
-  expect(t!.content.map((b) => b.type)).toEqual(["text", "tool_use"]);
-});
-
-test("slimTurns: a tool input field ships only when it holds a string (an MCP tool may send any type)", () => {
-  const turns = [
-    {
-      role: "assistant" as const,
-      content: [{ type: "tool_use" as const, id: "1", name: "mcp__x__run", input: { command: 5, args: ["-v"], file_path: "/a/b.ts" } }],
-    },
-  ];
-  const [t] = slimTurns(turns);
-  const b = t!.content[0];
-  expect(b?.type === "tool_use" && b.input).toEqual({ file_path: "/a/b.ts" });
-});
-
-test("slimTurns: a question or plan approval carries when its result landed; other calls don't", () => {
-  const turns = [
-    {
-      role: "assistant" as const,
-      at: "2026-01-01T10:00:00.000Z",
-      content: [
-        { type: "tool_use" as const, id: "q", name: "AskUserQuestion", input: {} },
-        { type: "tool_use" as const, id: "b", name: "Bash", input: { command: "ls" } },
-      ],
-    },
-    {
-      role: "user" as const,
-      at: "2026-01-01T10:03:00.000Z",
-      content: [
-        { type: "tool_result" as const, tool_use_id: "q", content: "ok" },
-        { type: "tool_result" as const, tool_use_id: "b", content: "ok" },
-      ],
-    },
-  ];
-  const [t] = slimTurns(turns);
-  const [q, b] = t!.content;
-  expect(q).toMatchObject({ name: "AskUserQuestion", answeredAt: "2026-01-01T10:03:00.000Z" });
-  expect(b).not.toHaveProperty("answeredAt");
-});
-
-test("slimTurns: a background task's marker turn keeps its summary", () => {
-  expect(slimTurns([{ role: "user", content: [], taskNotice: "bench finished" }])).toEqual([
-    { role: "user", content: [], taskNotice: "bench finished" },
+test("slimTurns drops what the phone never draws, and a turn only that leaves empty", () => {
+  const drawn: TranscriptBlock[] = [{ type: "text", text: "[Image #1] look" }, { type: "image" }];
+  expect<unknown>(
+    slimTurns([
+      claude({ type: "thinking", text: "secret reasoning" }, ...drawn, { type: "tool_result", tool_use_id: "1", content: "x" }),
+      claude({ type: "thinking", text: "x" }),
+      claude(),
+    ]),
+  ).toEqual([
+    { role: "assistant", content: drawn },
+    { role: "assistant", content: [] },
   ]);
 });
 
-test("slimTurns: tool_use input trimmed to the capped chip fields", () => {
-  const long = "echo " + "a".repeat(500);
-  const turns = [
-    {
-      role: "assistant" as const,
-      content: [
-        {
-          type: "tool_use" as const,
-          id: "1",
-          name: "Bash",
-          input: { command: long, description: "List files", timeout: 9999, content: "x".repeat(9000) },
-        },
-      ],
-    },
-  ];
-  const { input } = toolUses(slimTurns(turns)[0])[0]!;
-  expect(Object.keys(input ?? {})).toEqual(["command", "description"]);
-  expect(input?.command?.length).toBeLessThanOrEqual(201); // 200 + "…"
-  expect(input?.command?.endsWith("…")).toBe(true);
-});
-
-test("slimTurns: a SubagentHandback call becomes the agent's report as a text block", () => {
-  const report = "## Findings\n" + "r".repeat(5000);
-  const turns = [
-    {
-      role: "assistant" as const,
-      content: [{ type: "tool_use" as const, id: "h", name: "SubagentHandback", input: { message: report } }],
-    },
-    {
-      role: "user" as const,
-      content: [{ type: "tool_result" as const, tool_use_id: "h", content: "Report delivered to your caller." }],
-    },
-  ];
-  const out = slimTurns(turns);
-  expect(out).toHaveLength(1);
-  expect(out[0]!.content).toEqual([{ type: "text", text: report }]); // uncapped
-});
-
-test("slimTurns: SendMessage keeps recipient, summary and the full message body", () => {
-  const body = "UX audit, rest of the findings\n" + "f".repeat(9000);
-  const turns = [
-    {
-      role: "assistant" as const,
-      content: [
-        {
-          type: "tool_use" as const,
-          id: "m",
-          name: "SendMessage",
-          input: { to: "team-lead", summary: "Resend fixes 5-14", message: body, content: body.slice(0, 50) + "…" },
-        },
-      ],
-    },
-  ];
-  const block = toolUses(slimTurns(turns)[0])[0]!;
-  expect(block.input).toEqual({ to: "team-lead", summary: "Resend fixes 5-14", message: body });
-});
-
-test("slimTurns: Agent/WebFetch/Skill chips get their describing fields; empty strings dropped", () => {
-  const turns = [
-    {
-      role: "assistant" as const,
-      content: [
-        {
-          type: "tool_use" as const,
-          id: "a",
-          name: "Agent",
-          input: { description: "Trace the cookie path", subagent_type: "Explore", prompt: "p".repeat(5000) },
-        },
-        { type: "tool_use" as const, id: "w", name: "WebFetch", input: { url: "https://x.y/z", prompt: "" } },
-        { type: "tool_use" as const, id: "s", name: "Skill", input: { skill: "code-review", args: "HEAD~1" } },
-      ],
-    },
-  ];
-  const [agent, fetch, skill] = toolUses(slimTurns(turns)[0]);
-  expect(agent!.input).toEqual({ description: "Trace the cookie path", subagent_type: "Explore" });
-  expect(fetch!.input).toEqual({ url: "https://x.y/z" });
-  expect(skill!.input).toEqual({ skill: "code-review", args: "HEAD~1" });
-});
-
-test("slimTurns: tool_result (next user turn) is folded into its tool_use as a summary", () => {
-  const turns = [
-    {
-      role: "assistant" as const,
-      content: [
-        { type: "tool_use" as const, id: "ok", name: "Bash", input: { command: "bun test" } },
-        { type: "tool_use" as const, id: "bad", name: "Bash", input: { command: "tsc" } },
-        { type: "tool_use" as const, id: "open", name: "Bash", input: { command: "sleep 9" } },
-      ],
-    },
-    {
-      role: "user" as const,
-      content: [
-        { type: "tool_result" as const, tool_use_id: "ok", content: "\n  12 pass\n 0 fail\n\n" },
-        {
-          type: "tool_result" as const,
-          tool_use_id: "bad",
-          is_error: true,
-          content: [{ type: "text" as const, text: "src/x.ts(4,2): error TS2322 " + "y".repeat(300) + "\nmore" }],
-        },
-      ],
-    },
-  ];
-  const out = slimTurns(turns);
-  expect(out).toHaveLength(1); // the result-only user turn is still dropped
-  const [ok, bad, open] = toolUses(out[0]);
-  expect(ok!.result).toEqual({ ok: true, head: "12 pass", lines: 2 });
-  expect(bad!.result!.ok).toBe(false);
-  expect(bad!.result!.lines).toBe(2);
-  expect(bad!.result!.head.length).toBe(121); // 120 + "…"
-  expect(open!.result).toBeUndefined();
-});
-
-test("slimTurns: answered AskUserQuestion → qa pairs + question lifted into description", () => {
-  const turns = [
-    {
-      role: "assistant" as const,
-      content: [
-        {
-          type: "tool_use" as const,
-          id: "q1",
-          name: "AskUserQuestion",
-          input: { questions: [{ question: "Which storage?" }, { question: "Block until live?" }] },
-        },
-      ],
-    },
-    {
-      role: "user" as const,
-      content: [
-        {
-          type: "tool_result" as const,
-          tool_use_id: "q1",
-          content:
-            'Your questions have been answered: "Which storage?"="HttpOnly cookie", "Block until live?"="Yes, block". You can now continue with these answers in mind.',
-        },
-      ],
-    },
-  ];
-  const block = toolUses(slimTurns(turns)[0])[0]!;
-  expect(block.qa).toEqual([
-    { q: "Which storage?", a: "HttpOnly cookie" },
-    { q: "Block until live?", a: "Yes, block" },
-  ]);
-  expect(block.input?.description).toBe("Which storage?");
-});
-
-test("slimTurns: declined/unparseable AskUserQuestion → no qa, chip fallback keeps the result", () => {
-  const turns = [
-    {
-      role: "assistant" as const,
-      content: [{ type: "tool_use" as const, id: "q1", name: "AskUserQuestion", input: { questions: [{ question: "Pick one" }] } }],
-    },
-    {
-      role: "user" as const,
-      content: [{ type: "tool_result" as const, tool_use_id: "q1", is_error: true, content: "User declined to answer" }],
-    },
-  ];
-  const block = toolUses(slimTurns(turns)[0])[0]!;
-  expect(block.qa).toBeUndefined();
-  expect(block.result).toEqual({ ok: false, head: "User declined to answer", lines: 1 });
-  expect(block.input?.description).toBe("Pick one");
-});
-
-test("slimTurns: the turn timestamp rides along", () => {
-  const out = slimTurns([{ role: "user", content: [{ type: "text", text: "hi" }], at: "2026-08-25T10:00:00.000Z" }]);
-  expect(out[0]!.at).toBe("2026-08-25T10:00:00.000Z");
-});
-
-test("slimTurns: a turn emptied only by stripping is dropped; genuinely-empty kept", () => {
-  const stripped = slimTurns([{ role: "assistant", content: [{ type: "thinking", text: "x" }] }]);
-  expect(stripped).toEqual([]);
-  const empty = slimTurns([{ role: "user", content: [] }]);
-  expect(empty).toEqual([{ role: "user", content: [] }]);
-});
-
-test("slimTurns: keeps the byte-free image marker alongside text", () => {
-  const [t] = slimTurns([{ role: "user", content: [{ type: "text", text: "[Image #1] look" }, { type: "image" }] }]);
-  expect(t!.content).toEqual([{ type: "text", text: "[Image #1] look" }, { type: "image" }]);
-});
-
-test("slimTurns: per-turn flags (queued, compactSummary, command, bash, teammate) survive the rebuild", () => {
-  const out = slimTurns([
-    { role: "user", content: [{ type: "text", text: "queued msg" }], queued: true },
-    { role: "user", content: [{ type: "text", text: "summary" }], compactSummary: true },
-    { role: "user", content: [], command: "/pr-triage" },
-    { role: "user", content: [{ type: "text", text: "plain" }] },
-    { role: "user", content: [], bash: { command: "git pull", stdout: "ok", stderr: "" } },
-    { role: "user", content: [], teammate: [{ id: "p0-ui", summary: "2 findings", body: "{}" }] },
-  ]);
-  expect(out[0]!.queued).toBe(true);
-  expect(out[1]!.compactSummary).toBe(true);
-  expect(out[2]).toEqual({ role: "user", content: [], command: "/pr-triage" });
-  expect(out[3]).toEqual({ role: "user", content: [{ type: "text", text: "plain" }] });
-  expect(out[4]).toEqual({
+test("slimTurns: everything a turn says about itself reaches the phone", () => {
+  const turn: TranscriptTurn = {
     role: "user",
-    content: [],
+    content: [{ type: "text", text: "hi" }],
+    at: "2026-08-25T10:00:00.000Z",
+    compactSummary: true,
+    compact: { trigger: "manual" },
+    queued: true,
+    command: "/pr-triage",
     bash: { command: "git pull", stdout: "ok", stderr: "" },
-  });
-  expect(out[5]).toEqual({
-    role: "user",
-    content: [],
     teammate: [{ id: "p0-ui", summary: "2 findings", body: "{}" }],
+    taskNotice: "bench finished",
+    taskFailed: true,
+    turnIndex: 0,
+  };
+  const plain: TranscriptTurn = { role: "user", content: [{ type: "text", text: "plain" }] };
+  expect<unknown>(slimTurns([turn, plain])).toStrictEqual([turn, plain]);
+});
+
+const REPORT = "## Findings\n" + "r".repeat(5000);
+test.each<[string, TranscriptBlock, unknown]>([
+  [
+    "a long command is cut, and fields no chip shows are dropped",
+    call("Bash", { command: "a".repeat(500), description: "List files", timeout: 9999, content: "x".repeat(9000) }),
+    { command: "a".repeat(200) + "…", description: "List files" },
+  ],
+  [
+    "a field an MCP tool sends as another type is dropped",
+    call("mcp__x__run", { command: 5, args: ["-v"], file_path: "/a.ts" }),
+    { file_path: "/a.ts" },
+  ],
+  [
+    "an agent's type",
+    call("Agent", { description: "Trace it", subagent_type: "Explore", prompt: "p" }),
+    { description: "Trace it", subagent_type: "Explore" },
+  ],
+  ["a page's url, no empty field", call("WebFetch", { url: "https://x.y/z", prompt: "", query: "" }), { url: "https://x.y/z" }],
+  ["a skill and its arguments", call("Skill", { skill: "code-review", args: "HEAD~1" }), { skill: "code-review", args: "HEAD~1" }],
+  [
+    "a message to an agent, whole",
+    call("SendMessage", { to: "team-lead", summary: "Resend", message: REPORT, content: "## Find…" }),
+    { to: "team-lead", summary: "Resend", message: REPORT },
+  ],
+])("slimTurns keeps %s", (_, block, input) => {
+  expect<unknown>(slimTurns([claude(block)])[0]!.content).toEqual([{ ...block, input }]);
+});
+
+test("slimTurns: a subagent's hand-back is its report, whole", () => {
+  const result: TranscriptBlock = { type: "tool_result", tool_use_id: "h", content: "Report delivered to your caller." };
+  expect(slimTurns([claude(call("SubagentHandback", { message: REPORT }, "h")), { role: "user", content: [result] }])).toEqual([
+    { role: "assistant", content: [{ type: "text", text: REPORT }] },
+  ]);
+});
+
+test("slimTurns folds each result into its call: a summary, and a question's answers and when they came", () => {
+  const at = "2026-01-01T10:03:00.000Z";
+  const result = (tool_use_id: string, content: RecordContent, is_error = false): TranscriptBlock => ({
+    type: "tool_result",
+    tool_use_id,
+    content,
+    is_error,
   });
-});
-
-test("composeMessageSteps: text-only → literal + enter (no paste)", () => {
-  expect(composeMessageSteps("hello", [])).toEqual([{ kind: "literal", text: "hello" }, { kind: "enter" }]);
-});
-
-test("composeMessageSteps: image-only → paste + enter (no literal)", () => {
-  expect(composeMessageSteps("", ["/u/a.png"])).toEqual([{ kind: "paste", text: "/u/a.png" }, { kind: "enter" }]);
-});
-
-test("composeMessageSteps: image + caption → paste, space-prefixed caption, enter", () => {
-  expect(composeMessageSteps("what is this", ["/u/a.png"])).toEqual([
-    { kind: "paste", text: "/u/a.png" },
-    { kind: "literal", text: " what is this" }, // leading space separates from [Image #N]
-    { kind: "enter" },
+  const ask = (id: string, ...questions: string[]) =>
+    call("AskUserQuestion", { questions: questions.map((question) => ({ question })) }, id);
+  const answered = 'Your questions have been answered: "Which storage?"="HttpOnly cookie", "Block until live?"="Yes, block".';
+  const calls = claude(
+    call("Bash", { command: "bun test" }, "ok"),
+    call("Bash", { command: "tsc" }, "bad"),
+    call("Bash", { command: "sleep 9" }, "running"),
+    ask("asked", "Which storage?", "Block until live?"),
+    ask("declined", "Pick one"),
+  );
+  const results: TranscriptTurn = {
+    role: "user",
+    at,
+    content: [
+      result("ok", "\n  12 pass\n 0 fail\n\n"),
+      result("bad", [{ type: "text", text: "e".repeat(300) + "\nmore" }], true),
+      result("asked", answered),
+      result("declined", "User declined to answer", true),
+    ],
+  };
+  const slim = slimTurns([calls, results]);
+  expect(slim).toHaveLength(1);
+  expect(slim[0]!.content).toEqual([
+    { type: "tool_use", id: "ok", name: "Bash", input: { command: "bun test" }, result: { ok: true, head: "12 pass", lines: 2 } },
+    { type: "tool_use", id: "bad", name: "Bash", input: { command: "tsc" }, result: { ok: false, head: "e".repeat(120) + "…", lines: 2 } },
+    { type: "tool_use", id: "running", name: "Bash", input: { command: "sleep 9" } },
+    {
+      type: "tool_use",
+      id: "asked",
+      name: "AskUserQuestion",
+      input: { description: "Which storage?" },
+      result: { ok: true, head: answered, lines: 1 },
+      qa: [
+        { q: "Which storage?", a: "HttpOnly cookie" },
+        { q: "Block until live?", a: "Yes, block" },
+      ],
+      answeredAt: at,
+    },
+    {
+      type: "tool_use",
+      id: "declined",
+      name: "AskUserQuestion",
+      input: { description: "Pick one" },
+      result: { ok: false, head: "User declined to answer", lines: 1 },
+      answeredAt: at,
+    },
   ]);
 });
 
-test("composeMessageSteps: multiple images paste in order before the single terminal enter", () => {
-  const steps = composeMessageSteps("", ["/u/a.png", "/u/b.png"]);
-  expect(steps).toEqual([{ kind: "paste", text: "/u/a.png" }, { kind: "paste", text: "/u/b.png" }, { kind: "enter" }]);
-});
-
-test("composeMessageSteps: whitespace-only caption is dropped", () => {
-  expect(composeMessageSteps("   ", ["/u/a.png"])).toEqual([{ kind: "paste", text: "/u/a.png" }, { kind: "enter" }]);
-});
-
-test("buildSendPlan: text-only, no draft → just the coalescing-safe text step", () => {
-  expect(buildSendPlan("hello", [], "none")).toEqual([{ kind: "text", text: "hello" }]);
-});
-
-test("buildSendPlan: text-only WITH draft → stash, then text", () => {
-  expect(buildSendPlan("hello", [], "stash")).toEqual([{ kind: "stash" }, { kind: "text", text: "hello" }]);
-});
-
-test("buildSendPlan: image-only, no draft → paste then verify-retry submit", () => {
-  expect(buildSendPlan("", ["/u/a.png"], "none")).toEqual([
-    { kind: "paste", text: "/u/a.png" },
-    { kind: "submit" }, // composeMessageSteps' terminal `enter` becomes the retry submit
+test("slimTurns: a real question still open shows its first question", () => {
+  const [turn] = slimTurns(parseTranscript(fixture("transcripts/askuserquestion.jsonl")));
+  expect(turn!.content).toMatchObject([
+    { name: "AskUserQuestion", input: { description: "Where should this executable plan file live?" } },
   ]);
 });
 
-test("buildSendPlan: image + caption WITH draft → stash, then paste/literal/submit", () => {
-  expect(buildSendPlan("what is this", ["/u/a.png"], "stash")).toEqual([
-    { kind: "stash" },
-    { kind: "paste", text: "/u/a.png" },
-    { kind: "literal", text: " what is this" },
-    { kind: "submit" },
-  ]);
+const A = "/u/a.png";
+const paste = (text: string) => ({ kind: "paste", text });
+test.each<[string, Parameters<typeof buildSendPlan>, unknown[]]>([
+  ["text", ["hello", [], "none"], [{ kind: "text", text: "hello" }]],
+  ["text over a draft", ["hello", [], "stash", true], [{ kind: "stash" }, { kind: "text", text: "hello" }]],
+  // Cut, so it can never come back as a draft of the user's.
+  ["text over a leftover of a sent prompt", ["hello", [], "discard"], [{ kind: "discard" }, { kind: "text", text: "hello" }]],
+  ["images alone, in order", ["", [A, "/u/b.png"], "none"], [paste(A), paste("/u/b.png"), { kind: "submit" }]],
+  ["an image with a blank caption", ["   ", [A], "discard"], [{ kind: "discard" }, paste(A), { kind: "submit" }]],
+  // Claude pops a held stash into the box on submit: a retry Enter there would send the Mac's draft.
+  // The caption's space parts it from [Image #1].
+  [
+    "an image with a caption over a draft",
+    ["what is this", [A], "stash", true],
+    [{ kind: "stash" }, paste(A), { kind: "literal", text: " what is this" }, { kind: "submit", held: true }],
+  ],
+])("buildSendPlan: %s", (_, args, steps) => {
+  expect<unknown>(buildSendPlan(...args)).toEqual(steps);
 });
 
-test("buildSendPlan: a draft only prepends the stash — the body is exactly the no-draft plan", () => {
-  for (const [text, imgs] of [
-    ["hi", []],
-    ["", ["/u/a.png"]],
-    ["cap", ["/u/a.png", "/u/b.png"]],
-  ] as const) {
-    const withDraft = buildSendPlan(text, [...imgs], "stash");
-    const noDraft = buildSendPlan(text, [...imgs], "none");
-    expect(withDraft).toEqual([{ kind: "stash" }, ...noDraft]);
-    expect(noDraft.some((s) => s.kind === "stash")).toBe(false);
-  }
-});
-
-test("buildSendPlan: with a stash held, the image submit knows the box will refill with it", () => {
-  // Claude pops a held stash into the box on submit; a retry Enter there would send the Mac's draft.
-  expect(buildSendPlan("what is this", ["/u/a.png"], "stash", true).at(-1)).toEqual({ kind: "submit", held: true });
-  expect(buildSendPlan("", ["/u/a.png"], "none", true).at(-1)).toEqual({ kind: "submit", held: true });
-  expect(buildSendPlan("", ["/u/a.png"], "none").at(-1)).toEqual({ kind: "submit" });
-  expect(buildSendPlan("hello", [], "stash", true)).toEqual([{ kind: "stash" }, { kind: "text", text: "hello" }]);
-});
-
-test("buildSendPlan: a submitted-prompt leftover is discarded — cut first, never restored", () => {
-  expect(buildSendPlan("hello", [], "discard")).toEqual([{ kind: "discard" }, { kind: "text", text: "hello" }]);
-  expect(buildSendPlan("", ["/u/a.png"], "discard")).toEqual([
-    { kind: "discard" },
-    { kind: "paste", text: "/u/a.png" },
-    { kind: "submit" },
-  ]);
-});
-
-// /rewind put a prompt like this back into the input; a later phone rewind typed onto it and
-// submitted `<leftover>/rewind` as a message.
-
-const LONG_PROMPT =
-  "- i'd remove the last pain from the table or refine it because it looks like a fillter right now\n" +
-  "- shape graph is horizontal rather than vertical, which makes it smaller and harder to read.\n" +
-  '- when you say things like "nothing is edited in place" it\'s hard for a reader';
-
-test("draftText: keeps typed newlines, joins wrapped rows, and a mid-word wrap with no space", () => {
+test("draftText keeps typed newlines and joins what the box wrapped", () => {
   // Real 69-col capture: a blank row, an indented row, a word wrap, and a URL wider than a row.
-  const typed = flattenStyled(fixture("viewport/multiline-draft.txt"), true);
-  expect(draftText(typed)).toBe(
+  expect(draftText(flattenStyled(fixture("viewport/multiline-draft.txt"), true))).toBe(
     "first line short\n" +
       "second line that is long enough that it wraps around the edge of the box, then a few more words\n" +
       "\n" +
@@ -554,250 +286,183 @@ test("draftText: keeps typed newlines, joins wrapped rows, and a mid-word wrap w
       "a".repeat(103) +
       "/end ok",
   );
+  const full = "word ".repeat(7) + "w"; // fills its row to a word boundary
+  expect(draftText(box(`❯ ${full}`, "  next"))).toBe(`${full} next`);
+  expect(draftText(box("❯ hi", "  ────── x", "  more"))).toBe("hi\n────── x\nmore");
 });
 
-test("draftText: a row filled exactly to a word boundary is a wrap, not a mid-word split", () => {
-  // RULE is 40 cols, so rows hold 36.
-  const full = "word ".repeat(7) + "w"; // 36 cols
-  expect(draftText([RULE, `❯ ${full}`, "  next", RULE].join("\n"))).toBe(`${full} next`);
+// /rewind put a prompt like this back into the input; a later phone rewind typed onto it and
+// submitted `<leftover>/rewind` as a message.
+const LONG_PROMPT =
+  "- i'd remove the last pain from the table or refine it because it looks like a fillter right now\n" +
+  "- shape graph is horizontal rather than vertical, which makes it smaller and harder to read.\n" +
+  '- when you say things like "nothing is edited in place" it\'s hard for a reader';
+const MIDDLE = LONG_PROMPT.slice(10, 60);
+
+test.each<[string, Parameters<typeof isSubmittedText>, boolean]>([
+  ["a whole prompt", [LONG_PROMPT.replace(/\n/g, " "), ["other", LONG_PROMPT]], true],
+  ["what a partial cut left, wrapped mid-word", ["- i'd remove the last pain from the ta ble or refine", [LONG_PROMPT]], true],
+  ["a scrolled box showing any part of it", [MIDDLE, [LONG_PROMPT], true], true],
+  ["not that part in a whole box", [MIDDLE, [LONG_PROMPT]], false],
+  ["not a scrolled part that was edited", [`${MIDDLE} edited`, [LONG_PROMPT], true], false],
+  ["not new text", ["something I am typing right now at the Mac", [LONG_PROMPT]], false],
+  ["not a prompt typed onto", [`${LONG_PROMPT} and one more thing`, [LONG_PROMPT]], false],
+  ["not a draft too short to tell", ["yes", ["yes, ship it"]], false],
+])("isSubmittedText: %s", (_, args, is) => {
+  expect(isSubmittedText(...args)).toBe(is);
 });
 
-test("isSubmittedText: a rewound prompt (whole, or a prefix left by a partial kill) is a leftover", () => {
-  expect(isSubmittedText(LONG_PROMPT.replace(/\n/g, " "), ["other", LONG_PROMPT])).toBe(true);
-  // The capture wraps mid-word.
-  expect(isSubmittedText("- i'd remove the last pain from the ta ble or refine", [LONG_PROMPT])).toBe(true);
-});
-
-test("isSubmittedText: new or extended text is a real draft", () => {
-  expect(isSubmittedText("something I am typing right now at the Mac", [LONG_PROMPT])).toBe(false);
-  // A prompt the user kept typing onto is no longer a prefix.
-  expect(isSubmittedText(LONG_PROMPT + " and one more thing", [LONG_PROMPT])).toBe(false);
-  expect(isSubmittedText("- i'd remove the last pain", [])).toBe(false);
-});
-
-test("isSubmittedText: a short draft is never a leftover, even when it prefixes a past prompt", () => {
-  expect(isSubmittedText("1. a", ["1. a\n2. b"])).toBe(false);
-  expect(isSubmittedText("yes", ["yes, ship it"])).toBe(false);
-});
-
-test("commandConfirmation: ultracode's own line, under its echo or as the toast mid-turn", () => {
-  const line = "Ultracode on (this session only): dynamic workflows on every task. Effort stays medium.";
-  for (const above of [
-    ["❯ /effort ultracode", `  ⎿  ${line}`, ""],
-    ["  331", " ".repeat(31) + line],
-  ])
-    expect(commandConfirmation([...above, RULE, "❯ ", RULE].join("\n"), "/effort ultracode")).toBe(line);
-});
-
-test("isSubmittedText: a scrolled box shows any part of the prompt", () => {
-  const middle = LONG_PROMPT.slice(10, 60);
-  expect(isSubmittedText(middle, [LONG_PROMPT])).toBe(false);
-  expect(isSubmittedText(middle, [LONG_PROMPT], true)).toBe(true);
-  expect(isSubmittedText(`${middle} edited`, [LONG_PROMPT], true)).toBe(false);
-});
-
-test("inputPending: true while the prompt still holds the unsent message", () => {
-  const cap = ["⏺ earlier reply", "────", "❯ [Image #1] what color", "────", "  0/1000k (0%)"].join("\n");
-  expect(inputPending(cap)).toBe(true);
-});
-
-test("inputPending: false once the input cleared (an earlier ❯ echo is not the box)", () => {
-  const cap = ["❯ [Image #1] what color", "  ⎿ [Image #1]", "⏺ Purple.", "────", "❯ ", "────"].join("\n");
-  expect(inputPending(cap)).toBe(false);
-});
-
-// Lab captures: Downs moved focus into the list, and the C-e/C-u walk then left the draft untouched.
-
-const agentFooter = (selected: "none" | "main" | "agent") =>
+// The rule above can carry a label; an echoed prompt, a dialog's option and a notification are `❯` rows too.
+test.each<[string, string, ReturnType<typeof inputBox>]>([
+  ["empty", screen("⏺ ok", box("❯ "), "  ⏸ manual mode on"), { row: 2, rows: 1, above: 0, below: 0 }],
+  ["recalling history", screen("── History 2/3 " + RULE, "❯ /model sonnet", RULE), { row: 1, rows: 1, above: 0, below: 0 }],
+  ["in shell mode", screen(box("! "), SHELL_HINT), { row: 1, rows: 1, above: 0, below: 0 }],
+  ["several rows over a notification", screen(box("❯ one", "  two"), NOTIFICATION), { row: 1, rows: 2, above: 0, below: 0 }],
+  ["a dialog in its place", fixture("viewport/model-switch-dialog.plain.txt"), null],
   [
-    RULE,
-    "❯ 1. first row draft text",
-    "  2. dismiss",
-    "  3. third row end",
-    RULE,
-    "  34.9k/200k (17%) •  • Haiku 4.5",
-    { none: "  ⏸ manual mode on · ← for agents", main: "  ↑/↓ to select · Enter to view", agent: "  Enter to view · x to stop" }[selected],
-    (selected === "main" ? "❯ " : "  ") + "● main",
-    (selected === "agent" ? "❯ " : "  ") + "◯ adr-summarizer  Read every file in /home/marcel/dev/claude0/docs/a...   idle",
-  ].join("\n");
-
-test("agentListFocused: true with the selection on an agent row or the main row", () => {
-  expect(agentListFocused(agentFooter("agent"))).toBe(true);
-  expect(agentListFocused(agentFooter("main"))).toBe(true);
+    "a question's 'Chat about this' row, which sits under a rule too",
+    fixture("viewport/ask-user-question.plain.txt").replace("❯ 1. Red", "  1. Red").replace("  5. Chat about this", "❯ 5. Chat about this"),
+    null,
+  ],
+])("inputBox: %s", (_, capture, found) => {
+  expect(inputBox(capture.split("\n"))).toEqual(found);
 });
 
-test("agentListFocused: false with the list shown but focus in the input", () => {
-  expect(agentListFocused(agentFooter("none"))).toBe(false);
+test("a box Claude scrolls: its rows in view count as part of a longer draft", () => {
+  const footer = "  0/1M (0%) • master • Sonnet 5.6 (medium)";
+  const end = ["● done", `─── ↑ 46 more ${RULE}`, "  draft 60", "", "  draft 61", RULE, footer];
+  const middle = [`─── ↑ 12 more ${RULE}`, "  draft 12", "  draft 13", `─── ↓ 13 more ${RULE}`, footer];
+  const start = [RULE, "❯ ", "  draft 1", `─── ↓ 25 more ${RULE}`, footer];
+  expect(inputBox(end)).toEqual({ row: 2, rows: 3, above: 46, below: 0 });
+  expect(inputBox(middle)).toEqual({ row: 1, rows: 2, above: 12, below: 13 });
+  expect(inputBox(start)).toEqual({ row: 1, rows: 2, above: 0, below: 25 });
+  for (const box of [end, middle, start]) expect(inputPending(box.join("\n"))).toBe(true);
+  // The phone can't "use" what it sees only part of.
+  expect(parseMacDraft(end.join("\n"))).toEqual({ text: "draft 60\n\ndraft 61", stashed: false, shell: false, macOnly: true });
+  expect(inputCursor(middle.join("\n").replace("draft 13", "draft 1\x1b[7m3\x1b[0m"))).toEqual({ row: 13, rows: 27 });
+  const shell = [`─── ↑ 5 more ${RULE}`, "!\u00a0echo 5", "  echo 6", RULE, footer, SHELL_HINT].join("\n");
+  expect(parseMacDraft(shell)).toMatchObject({ shell: true, macOnly: true });
+  expect(inputPending(shell)).toBe(false);
+  // A send typed onto this would submit the hidden draft with it.
+  expect(inputPending([`─── ↑ 7 more ${RULE}`, "", "", "", RULE, footer].join("\n"))).toBe(true);
 });
 
-test("agentListFocused: a selected-row shape in the transcript above the input box doesn't count", () => {
-  const cap = ["⏺ the pane showed:", "❯ ◯ adr-summarizer  Read every file", agentFooter("none")].join("\n");
-  expect(agentListFocused(cap)).toBe(false);
+test.each<[string, string, boolean]>([
+  ["an unsent message", screen("⏺ earlier reply", box("❯ [Image #1] what color"), "  0/1000k (0%)"), true],
+  ["cleared, its echo above", screen("❯ [Image #1] what color", "  ⎿ [Image #1]", "⏺ Purple.", box("❯ ")), false],
+  ["empty over a notification", screen(box("❯ "), "  346.9k/1000k (34%) • main", NOTIFICATION), false],
+  ["a draft over a notification", screen(box("❯ half-typed draft"), "  ⏸ manual mode on", NOTIFICATION), true],
+  ["the hint shown while a message is queued", screen("  ❯ say guava", box("❯ Press up to edit queued messages")), false],
+  ["a shell draft, which only shellModeInput sees", screen(box("! rm -rf build"), SHELL_HINT), false],
+])("inputPending: %s", (_, capture, pending) => {
+  expect(inputPending(capture)).toBe(pending);
 });
 
-// An EMPTY input box renders a queued message dim, which a plain capture flattens into a phantom draft.
-
-test("flattenStyled drops a dim queued-message ghost; inputPending reads the box empty", () => {
-  const cap = [
-    "\x1b[38;5;246m✻\x1b[39m \x1b[38;5;246mBrewed for 38s\x1b[39m",
-    "\x1b[38;5;244m" + "─".repeat(80),
-    "\x1b[39m❯ \x1b[2mcommit that batch\x1b[0m",
-    "\x1b[38;5;244m" + "─".repeat(80),
-    "\x1b[39m  \x1b[38;5;246m⏸ manual mode on\x1b[39m",
-  ].join("\n");
-  expect(inputPending(flattenStyled(cap, true))).toBe(false);
-  expect(inputPending(flattenStyled(cap, false))).toBe(true);
+test.each<[string, string, string | null]>([
+  ["an empty prompt left by a queued command", screen("⏺ done.", box("! "), SHELL_HINT), ""],
+  ["a draft", screen(box("! echo hi there"), SHELL_HINT), "echo hi there"],
+  // The notification starts with ❯: read as a live normal prompt, it would let a send execute as bash.
+  ["a draft over a notification", screen(box("! rm -rf build"), SHELL_HINT, NOTIFICATION), "rm -rf build"],
+  ["not a normal prompt under ! output", screen("❯ !ls -la", "!remember: legacy syntax", "⏺ ok", box("❯ "), SHELL_HINT), null],
+  ["not a ! row without the hint", screen("⏺ running", "! some stray output line", RULE, "  esc to interrupt"), null],
+])("shellModeInput: %s", (_, capture, text) => {
+  expect(shellModeInput(capture)).toEqual(text === null ? null : { text });
 });
 
-test("flattenStyled keeps real typed input (never rendered dim)", () => {
-  const cap = ["\x1b[38;5;244m" + "─".repeat(80), "\x1b[39m❯ commit that batch", "\x1b[38;5;244m" + "─".repeat(80)].join("\n");
-  expect(inputPending(flattenStyled(cap, true))).toBe(true);
+// Lab captures: Downs moved focus into the list, and the cut then left the draft untouched.
+test.each<[string, string, string, boolean]>([
+  ["an agent's row", "  ● main", "❯ ◯ adr-summarizer  Read every file   idle", true],
+  ["the main row", "❯ ● main", "  ◯ adr-summarizer  Read every file   idle", true],
+  ["neither", "  ● main", "  ◯ adr-summarizer  Read every file   idle", false],
+])("agentListFocused: %s selected", (_, main, agent, focused) => {
+  const quoted = "❯ ◯ adr-summarizer  Read every file"; // in the transcript, above the box
+  expect(agentListFocused(screen(quoted, box("❯ 1. draft", "  2. dismiss"), "  34.9k/200k (17%)", main, agent))).toBe(focused);
 });
 
-test("flattenStyled: dim ended by SGR 22 (normal intensity), not only full reset", () => {
-  expect(flattenStyled("❯ \x1b[2mghost\x1b[22m typed", true)).toBe("❯  typed");
+// Claude draws ghost text dim inside an EMPTY box; read as a draft, it stops every send.
+test.each<[string, string, string]>([
+  ["a queued message's ghost", "\x1b[39m❯ \x1b[2mcommit that batch\x1b[0m\n\x1b[38;5;244m──", "❯ \n──"],
+  ["a ghost under the cursor cell", "\x1b[38;5;246m❯ \x1b[7m\x1b[39mP\x1b[0;2mress up to edit\x1b[0m", "❯ "],
+  ["a ghost ended by normal intensity", "❯ \x1b[2mghost\x1b[22m typed", "❯  typed"],
+  ["a ghost over two rows", "❯ \x1b[2mlong ghost\nwrapped tail\x1b[0m end", "❯ \n end"],
+  // The "2" in both is a color component, and so is the 22, which must not end a dim span.
+  ["not text after a true color", "\x1b[38;2;255;199;153mheader\x1b[39m\n❯ typed", "header\n❯ typed"],
+  ["not text after an indexed color", "\x1b[48;5;2mstatus\x1b[0m\n❯ typed", "status\n❯ typed"],
+  ["a ghost past a color inside it", "❯ \x1b[2mghost \x1b[38;5;22mstill ghost\x1b[0m typed", "❯  typed"],
+  ["not the character under the cursor", "\x1b[39m❯ hel\x1b[7ml\x1b[0mo\n  end\x1b[7m \x1b[0m", "❯ hello\n  end "],
+  ["a hyperlink's address, not its text", "\x1b]8;id=1;https://example.com\x1b\\/rc\x1b]8;;\x1b\\ tail", "/rc tail"],
+])("flattenStyled drops %s", (_, styled, typed) => {
+  expect(flattenStyled(styled, true)).toBe(typed);
 });
 
-test("flattenStyled: dim persists across a wrapped line until reset", () => {
-  expect(flattenStyled("❯ \x1b[2mlong ghost\nwrapped tail\x1b[0m end", true)).toBe("❯ \n end");
-});
+const op = (operation: string, content?: string | null, timestamp = "2026-12-20T21:43:30.187Z") =>
+  JSON.stringify({ type: "queue-operation", operation, content, timestamp });
+const enqueue = (...messages: string[]) => messages.map((m) => op("enqueue", m));
+const DEQUEUE = op("dequeue", null);
+const NOTICE = "<task-notification>\n<task-id>b1</task-id></task-notification>";
+const ENQUEUED = Date.parse("2026-12-20T21:43:30.187Z");
+const landedAt = (sentAtMs: number) => record("user", "x", { promptSource: "queued", sentAtMs });
+const ran = (name: string, args: string) =>
+  record("user", `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`);
 
-test("flattenStyled: extended-color sub-params never read as dim", () => {
-  // The "2" in both sequences is a color component, not dim; a component of 22 must not end a dim span.
-  expect(flattenStyled("\x1b[38;2;255;199;153mheader\x1b[39m\n❯ typed draft", true)).toBe("header\n❯ typed draft");
-  expect(flattenStyled("\x1b[48;5;2mstatus\x1b[0m\n❯ typed draft", true)).toBe("status\n❯ typed draft");
-  expect(flattenStyled("❯ \x1b[2mghost \x1b[38;5;22mstill ghost\x1b[0m typed", true)).toBe("❯  typed");
-});
-
-test("flattenStyled strips OSC 8 hyperlinks without eating following text", () => {
-  const cap = "\x1b]8;id=1;https://example.com\x1b\\/rc\x1b]8;;\x1b\\ tail";
-  expect(flattenStyled(cap, true)).toBe("/rc tail");
-});
-
-test("flattenStyled(…, false) preserves the dim shell-mode hint for shellModeInput", () => {
-  const cap = ["! ", "  \x1b[2m! for shell mode\x1b[0m"].join("\n");
-  expect(shellModeInput(flattenStyled(cap, false))).toEqual({ text: "" });
-});
-
-// Shapes taken from a live pane.
-
-const RULE = "─".repeat(40);
-
-test("shellModeInput: empty shell prompt (the lingering queued-bang shape)", () => {
-  const cap = ["⏺ done.", RULE, "! ", RULE, "  ! for shell mode"].join("\n");
-  expect(shellModeInput(cap)).toEqual({ text: "" });
-});
-
-test("shellModeInput: shell prompt holding a Mac-side draft", () => {
-  const cap = [RULE, "! echo hi there", RULE, "  ! for shell mode"].join("\n");
-  expect(shellModeInput(cap)).toEqual({ text: "echo hi there" });
-});
-
-test("shellModeInput: null on a normal ❯ prompt, even after echoed bang output", () => {
-  // Output lines starting with "!" and echoed ❯ lines sit ABOVE the live prompt.
-  const cap = ["❯ !ls -la", "!remember: legacy syntax", "⏺ ok", RULE, "❯ ", RULE, "  0/200k (0%)"].join("\n");
-  expect(shellModeInput(cap)).toBe(null);
-});
-
-test("shellModeInput: a bare ! output line without the hint is not shell mode", () => {
-  const cap = ["⏺ running", "! some stray output line", RULE, "  esc to interrupt"].join("\n");
-  expect(shellModeInput(cap)).toBe(null);
-});
-
-test("shellModeInput: null on a spinner capture with no prompt at all", () => {
-  expect(shellModeInput("✶ Deliberating… (3s · 1.2k tokens)")).toBe(null);
-});
-
-test("inputPending is blind to a shell-mode draft (why the guard is its own step)", () => {
-  const cap = [RULE, "! rm -rf build", RULE, "  ! for shell mode"].join("\n");
-  expect(inputPending(cap)).toBe(false);
-  expect(shellModeInput(cap)).toEqual({ text: "rm -rf build" });
-});
-
-// Live capture: Claude Code renders these rows BELOW the statusline, and one read as a draft made
-// every phone send abort.
-
-const NOTIF_ROW = "❯ ⧉  dial-priority-score · Enter to open · x to dismiss";
-
-test("inputPending: false with a notification row below an empty prompt", () => {
-  const cap = ["⏺ done.", RULE, "❯ ", RULE, "  346.9k/1000k (34%) • main", NOTIF_ROW].join("\n");
-  expect(inputPending(cap)).toBe(false);
-});
-
-test("inputPending: a real draft above a notification row still reads pending", () => {
-  const cap = [RULE, "❯ half-typed draft", RULE, "  ⏸ manual mode on", NOTIF_ROW].join("\n");
-  expect(inputPending(cap)).toBe(true);
-});
-
-test("shellModeInput: notification row doesn't mask a live shell prompt", () => {
-  // The row starts with ❯: read as a live normal prompt, it would let a plain send execute as bash.
-  const cap = [RULE, "! rm -rf build", RULE, "  ! for shell mode", NOTIF_ROW].join("\n");
-  expect(shellModeInput(cap)).toEqual({ text: "rm -rf build" });
-});
-
-test("inputPending: false on the queued-messages placeholder (hint text, not a draft)", () => {
-  // Real capture: the queued message echoes above the rule, and the empty input renders the placeholder.
-  const cap = [
-    "  ❯ MID-TURN-MSG please also say the word guava",
-    "────",
-    "❯ Press up to edit queued messages",
-    "────",
-    "  32.5k/200k (16%) •  • Haiku 4.5",
-  ].join("\n");
-  expect(inputPending(cap)).toBe(false);
-});
-
-const qop = (operation: string, content: string | null) => JSON.stringify({ type: "queue-operation", operation, content, timestamp: "t" });
-
-test("parseQueuedPending: enqueue/dequeue is FIFO, remove deletes by content", () => {
-  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b")].join("\n"))).toEqual(["a", "b"]);
-  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("dequeue", null)].join("\n"))).toEqual(["b"]);
-  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("remove", "a")].join("\n"))).toEqual(["b"]);
-});
-
-test("parseQueuedPending: popAll drains everything; task-notifications never surface", () => {
-  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("popAll", "a"), qop("popAll", "b")].join("\n"))).toEqual([]);
-  // The notification still holds a slot: the dequeue takes it, not the message behind it.
-  expect(
-    parseQueuedPending(
-      [qop("enqueue", "<task-notification>\n<task-id>b1</task-id>"), qop("enqueue", "real msg"), qop("dequeue", null)].join("\n"),
+test.each<[string, string[], ReturnType<typeof parseQueuedPending>]>([
+  ["each message, oldest first", enqueue("a", "b"), ["a", "b"]],
+  ["a dequeue takes the oldest", [...enqueue("a", "b"), DEQUEUE], ["b"]],
+  ["a remove takes the one it names", [...enqueue("a", "b", "c"), op("remove", "c"), op("remove", "a")], ["b"]],
+  ["popAll takes all", [...enqueue("a", "b"), op("popAll", "a"), op("popAll", "b")], []],
+  ["a task notification is not shown, but holds its place", [...enqueue(NOTICE, "mine"), DEQUEUE], ["mine"]],
+  [
+    "nor is another session's message, with the usual line above it or bare",
+    enqueue(
+      'Another Claude session sent a message:\n<agent-message from="x">report</agent-message>',
+      '<agent-message from="a1">\n[Subagent hand-back] …\n  Report\n</agent-message>',
+      '<cross-session-message from="uds:/1.sock" from-name="throxy-8a" from-mode="prompting">\nAck.\n</cross-session-message>',
+      "mine",
     ),
-  ).toEqual(["real msg"]);
-});
-
-test("parseQueuedPending: an enqueued teams delivery never surfaces as the user's queued message", () => {
-  const delivery = 'Another Claude session sent a message:\n<agent-message from="x">report</agent-message>';
-  expect(parseQueuedPending([qop("enqueue", delivery), qop("enqueue", "real msg")].join("\n"))).toEqual(["real msg"]);
-  // A backgrounded subagent's hand-back is enqueued as a bare tagged block, no prefix.
-  const handBack = '<agent-message from="a1">\n[Subagent hand-back] …\n  Report\n</agent-message>';
-  expect(parseQueuedPending([qop("enqueue", handBack), qop("enqueue", "real msg")].join("\n"))).toEqual(["real msg"]);
-});
-
-test("parseQueuedPending: an enqueued peer-session message is not the user's queued message", () => {
-  const peer =
-    '<cross-session-message from="uds:/run/user/1001/cc-socks/1.sock" from-name="throxy-8a" from-mode="prompting">\nAck.\n</cross-session-message>';
-  expect(parseQueuedPending([qop("enqueue", peer), qop("enqueue", "real msg")].join("\n"))).toEqual(["real msg"]);
-});
-
-test("parseQueuedPending: tolerates torn lines and unknown ops", () => {
-  const raw = [qop("enqueue", "kept"), '{"type":"queue-operation","operation":"enq', qop("compact", "x")].join("\n");
-  expect(parseQueuedPending(raw)).toEqual(["kept"]);
-});
-
-test("parseQueuedPending: an enqueue Claude wrote without text (queued during a compaction) keeps its slot", () => {
-  const at = Date.parse("2026-12-20T21:43:30.187Z");
-  const textless = JSON.stringify({ type: "queue-operation", operation: "enqueue", timestamp: "2026-12-20T21:43:30.187Z" });
-  expect(parseQueuedPending([textless].join("\n"))).toEqual([{ enqueuedAt: at }]);
-  // its dequeue shifts it, not the entry queued after it
-  expect(parseQueuedPending([textless, qop("enqueue", "b"), qop("dequeue", null)].join("\n"))).toEqual(["b"]);
-  // delivered: the user record's `sentAtMs` is the enqueue's time, or up to ~16ms before it
-  const landed = (sentAtMs: number) =>
-    JSON.stringify({ type: "user", message: { role: "user", content: "x" }, promptSource: "queued", sentAtMs });
-  expect(parseQueuedPending([textless, landed(at)].join("\n"))).toEqual([]);
-  // a stale head entry takes the dequeue, so only the delivery check clears it
-  const stale = qop("enqueue", "<task-notification>x</task-notification>");
-  expect(parseQueuedPending([stale, textless, qop("dequeue", null), landed(at - 16)].join("\n"))).toEqual([]);
-  expect(parseQueuedPending([textless, landed(at - 500)].join("\n"))).toEqual([{ enqueuedAt: at }]); // another message
+    ["mine"],
+  ],
+  [
+    "a torn line and an unknown operation are skipped",
+    [...enqueue("kept"), '{"type":"queue-operation","operation":"enq', op("compact", "x")],
+    ["kept"],
+  ],
+  // Claude's dequeue can take a NEWER entry than the oldest, which the record doesn't say: what has
+  // arrived in the conversation since is no longer queued.
+  [
+    "one that arrived as a prompt is gone",
+    [...enqueue("old", "new"), DEQUEUE, op("remove", "old"), record("user", [{ type: "text", text: "new" }])],
+    [],
+  ],
+  [
+    "one that arrived mid-turn is gone",
+    [
+      ...enqueue("a", "b"),
+      DEQUEUE,
+      JSON.stringify({ type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: "b" } }),
+    ],
+    [],
+  ],
+  ["the same words sent again have not arrived", [...enqueue("again"), DEQUEUE, ...enqueue("again")], ["again"]],
+  ["a command that ran is gone", [...enqueue("stale", "/x:grill-me if needed"), DEQUEUE, ran("x:grill-me", "if needed")], []],
+  ["one without arguments too", [...enqueue("stale", "/compact"), DEQUEUE, ran("compact", "")], []],
+  ["one queued without its plugin's name too", [...enqueue("stale", "/grill-me now"), DEQUEUE, ran("x:grill-me", "now")], []],
+  [
+    "the same command with other arguments is not it",
+    [...enqueue("stale", "/grill-me now"), DEQUEUE, ran("x:grill-me", "later")],
+    ["/grill-me now"],
+  ],
+  // Claude writes no text for a message queued during a compaction.
+  ["one without text is its time", [op("enqueue")], [{ enqueuedAt: ENQUEUED }]],
+  ["one without text takes its own dequeue", [op("enqueue"), ...enqueue("b"), DEQUEUE], ["b"]],
+  [
+    "one without text arrived when a prompt was sent just before it",
+    [...enqueue(NOTICE), op("enqueue"), DEQUEUE, landedAt(ENQUEUED - 16)],
+    [],
+  ],
+  ["or at that very moment", [op("enqueue"), landedAt(ENQUEUED)], []],
+  ["another prompt's time is not it", [op("enqueue"), landedAt(ENQUEUED - 500)], [{ enqueuedAt: ENQUEUED }]],
+])("parseQueuedPending: %s", (_, lines, pending) => {
+  expect(parseQueuedPending(lines)).toEqual(pending);
 });
 
 test("namedQueued: a text-less entry takes the text of the bridge's send that queued it, else drops", () => {
@@ -817,114 +482,30 @@ test("namedQueued: a text-less entry takes the text of the bridge's send that qu
   expect(namedQueued([{ enqueuedAt: at + 900 }], ["/t/c.jsonl"])).toEqual(["B"]);
 });
 
-test("parseQueuedPending: a desync survivor delivered later is not queued", () => {
-  const userRec = (text: string) => JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } });
-  const attachRec = (text: string) =>
-    JSON.stringify({ type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: text } });
-  // Claude's dequeue took the NEWER entry, which the op doesn't say, so the replay keeps "new msg"
-  // though it landed as a user record.
-  expect(
-    parseQueuedPending(
-      [qop("enqueue", "old msg"), qop("enqueue", "new msg"), qop("dequeue", null), qop("remove", "old msg"), userRec("new msg")].join("\n"),
-    ),
-  ).toEqual([]);
-  // Mid-turn consumption lands as a queued_command attachment.
-  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("dequeue", null), attachRec("b")].join("\n"))).toEqual([]);
-  // A later queue-operation on identical re-sent text is NOT delivery.
-  expect(parseQueuedPending([qop("enqueue", "again"), qop("dequeue", null), qop("enqueue", "again")].join("\n"))).toEqual(["again"]);
-  expect(parseQueuedPending([qop("enqueue", "still waiting")].join("\n"))).toEqual(["still waiting"]);
-});
+const tokens = (input_tokens: number, more = {}) =>
+  JSON.stringify({ type: "assistant", message: { role: "assistant", usage: { input_tokens, ...more } } });
+const compacted = (postTokens?: number) =>
+  JSON.stringify({ type: "system", subtype: "compact_boundary", compactMetadata: { preTokens: 141_560, postTokens } });
+const SUMMARY = JSON.stringify({ type: "user", isCompactSummary: true, message: { role: "user", content: 'the "usage" so far' } });
+// Claude Code's <synthetic> replies, and replies it writes again after a compaction.
+const UNMEASURED = tokens(0, { cache_creation_input_tokens: 0, cache_read_input_tokens: 0 });
 
-test("parseQueuedPending: a desync survivor slash command delivered as command tags is not queued", () => {
-  const cmdRec = (name: string, args: string) =>
-    JSON.stringify({
-      type: "user",
-      message: {
-        role: "user",
-        content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`,
-      },
-    });
-  // A stale head took the dequeue, and the command landed as tags, never as its queued text.
-  const desync = (rec: string) =>
-    parseQueuedPending([qop("enqueue", "stale"), qop("enqueue", "/x:grill-me if needed"), qop("dequeue", null), rec].join("\n"));
-  expect(desync(cmdRec("x:grill-me", "if needed"))).toEqual([]);
-  expect(
-    parseQueuedPending([qop("enqueue", "stale"), qop("enqueue", "/compact"), qop("dequeue", null), cmdRec("compact", "")].join("\n")),
-  ).toEqual([]);
-  // A bare plugin command lands under its namespaced name.
-  expect(
-    parseQueuedPending(
-      [qop("enqueue", "stale"), qop("enqueue", "/grill-me now"), qop("dequeue", null), cmdRec("x:grill-me", "now")].join("\n"),
-    ),
-  ).toEqual([]);
-  // The same command with other args is a different message.
-  expect(desync(cmdRec("x:grill-me", "something else"))).toEqual(["/x:grill-me if needed"]);
-});
-
-const txLine = (usage: object) => JSON.stringify({ type: "assistant", message: { role: "assistant", usage } });
-
-test("contextUsageFromLines: sums input + cache_creation + cache_read of the LAST assistant turn", () => {
-  expect(
-    contextUsageFromLines([
-      txLine({ input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }),
-      txLine({ input_tokens: 552, cache_creation_input_tokens: 365, cache_read_input_tokens: 177862 }),
-    ]),
-  ).toEqual({ tokens: 178779 });
-});
-
-test("contextUsageFromLines: skips a reply whose usage is all zeros (Claude Code's <synthetic> errors and no-response replies)", () => {
-  const synthetic = JSON.stringify({
-    type: "assistant",
-    message: {
-      role: "assistant",
-      model: "<synthetic>",
-      usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
-    },
-  });
-  expect(contextUsageFromLines([txLine({ input_tokens: 88_370 }), synthetic])).toEqual({ tokens: 88_370 });
-});
-
-test("contextUsageFromLines: a zero-usage reply Claude Code re-writes after a compaction doesn't hide its postTokens", () => {
-  const boundary = JSON.stringify({
-    type: "system",
-    subtype: "compact_boundary",
-    compactMetadata: { preTokens: 467_000, postTokens: 15_428 },
-  });
-  const preserved = JSON.stringify({
-    type: "assistant",
-    message: {
-      role: "assistant",
-      model: "claude-opus-5-5",
-      usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
-    },
-  });
-  expect(contextUsageFromLines([txLine({ input_tokens: 467_000 }), boundary, preserved])).toEqual({ tokens: 15_428 });
-});
-
-test("contextUsageFromLines: a compaction newer than the last reply reads its postTokens", () => {
-  const boundary = (post?: number) =>
-    JSON.stringify({
-      type: "system",
-      subtype: "compact_boundary",
-      compactMetadata: { preTokens: 141_560, ...(post ? { postTokens: post } : {}) },
-    });
-  const summary = JSON.stringify({ type: "user", isCompactSummary: true, message: { role: "user", content: 'the "usage" so far' } });
-  expect(contextUsageFromLines([txLine({ input_tokens: 141_301 }), boundary(4_640), summary])).toEqual({ tokens: 4_640 });
-  // The next reply measures the context again.
-  expect(contextUsageFromLines([txLine({ input_tokens: 141_301 }), boundary(4_640), summary, txLine({ input_tokens: 9_000 })])).toEqual({
-    tokens: 9_000,
-  });
-  // A boundary without postTokens says nothing — never the stale pre-compaction count.
-  expect(contextUsageFromLines([txLine({ input_tokens: 141_301 }), boundary()])).toBeNull();
-});
-
-test("contextUsageFromLines: no usage → null", () => {
-  expect(contextUsageFromLines([])).toBeNull();
-  expect(contextUsageFromLines([JSON.stringify({ type: "user", message: { role: "user", content: "hi" } })])).toBeNull();
+test.each<[string, string[], number | null]>([
+  [
+    "the last reply's, cached or not",
+    [tokens(10), tokens(552, { cache_creation_input_tokens: 365, cache_read_input_tokens: 177862 })],
+    178779,
+  ],
+  ["a reply that measured nothing doesn't count", [tokens(88_370), UNMEASURED], 88_370],
+  ["a compaction's, when newer", [tokens(141_301), compacted(4_640), SUMMARY, UNMEASURED], 4_640],
+  ["the first reply after a compaction measures again", [tokens(141_301), compacted(4_640), SUMMARY, tokens(9_000)], 9_000],
+  ["unknown after a compaction that doesn't say, never the count before it", [tokens(141_301), compacted()], null],
+  ["unknown before any reply", [record("user", "hi")], null],
+])("contextUsageFromLines: %s", (_, lines, used) => {
+  expect(contextUsageFromLines(lines)).toEqual(used === null ? null : { tokens: used });
 });
 
 test("contextWindow: the hook log's size wins over the statusline's; the statusline fills in without it", () => {
-  mkdirSync(EVENTS_DIR, { recursive: true });
   writeFileSync(
     join(EVENTS_DIR, "cw-hook.jsonl"),
     JSON.stringify({ session_id: "cw-hook", hook_event_name: "Stop", logged_at: 1, context_window: { context_window_size: 200_000 } }) +
@@ -980,200 +561,108 @@ test("cursorMatches: truncated cursor text is accepted as a prefix of the full m
   expect(cursorMatches("ab", "abcdef")).toBe(false); // too short to trust
 });
 
-test("parseModeMenu: extracts numbered restore options", () => {
-  expect(parseModeMenu(MENU_WITH_CODE)).toEqual([
-    { num: 1, label: "Restore code and conversation" },
-    { num: 2, label: "Restore conversation" },
-    { num: 3, label: "Restore code" },
-    { num: 4, label: "Summarize from here" },
-    { num: 5, label: "Summarize up to here" },
-  ]);
+test("modeDowns: how far each restore mode is down the menu, with and without changed files", () => {
+  const downs = (menu: string, mode: "conversation" | "both") => modeDowns(parseModeMenu(menu), mode);
+  expect(downs(MENU_NO_CODE, "conversation")).toBe(0);
+  expect(downs(MENU_NO_CODE, "both")).toBe(0); // no file changed, so it does the same
+  expect(downs(MENU_WITH_CODE, "both")).toBe(0);
+  expect(downs(MENU_WITH_CODE, "conversation")).toBe(1);
+  expect(downs("no menu", "conversation")).toBe(-1);
 });
 
-test("modeDowns: maps a requested mode to Down-presses for both menu layouts", () => {
-  expect(modeDowns(parseModeMenu(MENU_NO_CODE), "conversation")).toBe(0);
-  expect(modeDowns(parseModeMenu(MENU_NO_CODE), "both")).toBe(0);
-  expect(modeDowns(parseModeMenu(MENU_WITH_CODE), "both")).toBe(0);
-  expect(modeDowns(parseModeMenu(MENU_WITH_CODE), "conversation")).toBe(1);
-  expect(modeDowns([], "conversation")).toBe(-1);
+test("a session with no Claude running takes no keys", async () => {
+  for (const act of [(id: string) => sendMessage(id, "hi"), interruptSession, clearPaneInput])
+    expect(await act("ghost-session")).toEqual({ ok: false, reason: "no-pane" });
 });
 
-test("sendMessage: no pane mapping → no-pane, sends nothing", async () => {
-  const r = await sendMessage("ghost-session", "hi");
-  expect(r).toEqual({ ok: false, reason: "no-pane" });
+/** An open question in the hook log and, with a `hookPid`, the hook that holds it for the phone. */
+function askQuestion(id: string, hookPid?: number): void {
+  const questions = [{ question: "Pick", header: "H", options: [{ label: "A" }, { label: "B" }], multiSelect: false }];
+  const event = { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "tu", tool_input: { questions } };
+  writeFileSync(join(EVENTS_DIR, `${id}.jsonl`), JSON.stringify({ session_id: id, ...event }) + "\n");
+  const hold = { sessionId: id, kind: "question", tool_use_id: "tu", pid: hookPid };
+  if (hookPid) writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify(hold));
+}
+const decision = (id: string): unknown => JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
+
+test("the hook holding a question takes its answer, or that it goes unanswered, with no pane", async () => {
+  askQuestion("answered", process.pid);
+  expect(await answerSessionQuestion("answered", [1], "tu")).toEqual({ ok: true });
+  expect(decision("answered")).toMatchObject({ kind: "question", tool_use_id: "tu", answers: { Pick: "B" } });
+  askQuestion("clarified", process.pid);
+  expect(await clarifySessionQuestion("clarified", "tu")).toEqual({ ok: true });
+  expect(decision("clarified")).toMatchObject({ kind: "question", tool_use_id: "tu", clarify: true });
+  expect(decision("clarified")).not.toHaveProperty("answers");
 });
 
-test("answerSessionQuestion: no open question → no-question (gates before the pane check)", async () => {
-  const r = await answerSessionQuestion("ghost-session", [0], "tuq_1");
-  expect(r).toEqual({ ok: false, reason: "no-question" });
+test("no decision is written for a question that is gone, isn't the card's, or that no live hook holds", async () => {
+  askQuestion("held", process.pid);
+  askQuestion("on-screen");
+  askQuestion("abandoned", await deadPid());
+  for (const act of [(id: string, tu: string) => answerSessionQuestion(id, [0], tu), clarifySessionQuestion]) {
+    expect(await act("ghost-session", "tu")).toEqual({ ok: false, reason: "no-question" });
+    expect(await act("held", "tu-stale")).toEqual({ ok: false, reason: "stale-question" });
+    // Both go on to the pane, and there is none.
+    expect(await act("on-screen", "tu")).toEqual({ ok: false, reason: "no-pane" });
+    expect(await act("abandoned", "tu")).toEqual({ ok: false, reason: "no-pane" });
+  }
+  expect(readdirSync(DECISIONS_DIR)).toEqual([]);
 });
 
-test("answerSessionQuestion: open question, no hook holding, no pane → no-pane (send-keys fallback)", async () => {
-  const id = "q-nopane";
-  seedQuestionEvent(id, "tuq_1");
-  const r = await answerSessionQuestion(id, [0], "tuq_1");
-  expect(r).toEqual({ ok: false, reason: "no-pane" });
-});
-
-test("answerSessionQuestion: hook holding → decideQuestion resolves via the file channel, no pane needed", async () => {
-  const id = "q-intercept";
-  seedQuestionEvent(id, "tuq_1");
-  mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", pid: process.pid }),
-  );
-  const r = await answerSessionQuestion(id, [1], "tuq_1");
-  expect(r).toEqual({ ok: true });
-  const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
-  expect(dec).toMatchObject({ kind: "question", tool_use_id: "tuq_1", answers: { Pick: "B" } });
-});
-
-test("answerSessionQuestion: toolUseId mismatch → stale-question, current question untouched", async () => {
-  const id = "q-stale";
-  seedQuestionEvent(id, "tuq_current");
-  mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_current", pid: process.pid }),
-  );
-  expect(await answerSessionQuestion(id, [0], "tuq_stale")).toEqual({ ok: false, reason: "stale-question" });
-  expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
-});
-
-test("answerSessionQuestion: matching toolUseId → answers via the file channel as before", async () => {
-  const id = "q-pinned";
-  seedQuestionEvent(id, "tuq_1");
-  mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", pid: process.pid }),
-  );
-  expect(await answerSessionQuestion(id, [1], "tuq_1")).toEqual({ ok: true });
-  const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
-  expect(dec).toMatchObject({ tool_use_id: "tuq_1", answers: { Pick: "B" } });
-});
-
-test("answerSessionQuestion: abandoned hold (hook process gone) → send-keys fallback, no decision written", async () => {
-  const id = "q-abandoned";
-  seedQuestionEvent(id, "tuq_1");
-  // A dead hook reads no decision file, so the answer must take the pane path.
-  mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", ts: Date.now(), pid: await deadPid() }),
-  );
-  expect(await answerSessionQuestion(id, [1], "tuq_1")).toEqual({ ok: false, reason: "no-pane" });
-  expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
-});
-
-test("clarifySessionQuestion: abandoned hold → pane path (no decision written into the void)", async () => {
-  const id = "q-clarify-abandoned";
-  seedQuestionEvent(id, "tuq_1");
-  mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", ts: Date.now(), pid: await deadPid() }),
-  );
-  expect(await clarifySessionQuestion(id, "tuq_1")).toEqual({ ok: false, reason: "no-pane" });
-  expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
-});
-
-test("clarifySessionQuestion: no open question → no-question", async () => {
-  expect(await clarifySessionQuestion("ghost-session", "tuq_1")).toEqual({ ok: false, reason: "no-question" });
-});
-
-test("clarifySessionQuestion: open question but no hook holding → pane path (native widget)", async () => {
-  const id = "q-clarify-native";
-  seedQuestionEvent(id, "tuq_1");
-  expect(await clarifySessionQuestion(id, "tuq_1")).toEqual({ ok: false, reason: "no-pane" });
-});
-
-test("clarifySessionQuestion: hook holding → writes a clarify decision, no pane needed", async () => {
-  const id = "q-clarify";
-  seedQuestionEvent(id, "tuq_1");
-  mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", pid: process.pid }),
-  );
-  expect(await clarifySessionQuestion(id, "tuq_1")).toEqual({ ok: true });
-  const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
-  expect(dec).toMatchObject({ kind: "question", tool_use_id: "tuq_1", clarify: true });
-  expect(dec).not.toHaveProperty("answers");
-});
-
-test("clarifySessionQuestion: a stale card's question id → stale-question, the current question untouched", async () => {
-  const id = "q-clarify-stale";
-  seedQuestionEvent(id, "tuq_current");
-  mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_current", pid: process.pid }),
-  );
-  expect(await clarifySessionQuestion(id, "tuq_stale")).toEqual({ ok: false, reason: "stale-question" });
-  expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
-});
-
-test("interruptSession: no pane mapping → no-pane, sends nothing", async () => {
-  const r = await interruptSession("ghost-session");
-  expect(r).toEqual({ ok: false, reason: "no-pane" });
-});
-
-test("userEnqueueAfter: an enqueue appended past the mark, even if already drained; none → false", async () => {
+test("userEnqueueAfter: a user's message queued past the mark, even if already drained", async () => {
   const path = join(PATHS.dir, "q-live.jsonl");
-  const before = JSON.stringify({ type: "queue-operation", operation: "enqueue", content: "earlier" }) + "\n";
-  writeFileSync(path, before);
+  const before = op("enqueue", "earlier") + "\n";
   const mark = { path, size: before.length };
-  expect(await userEnqueueAfter(mark, 100)).toBe(false); // the earlier enqueue predates the send
-  const op = (operation: string) => JSON.stringify({ type: "queue-operation", operation, content: "M" });
-  writeFileSync(path, before + [op("enqueue"), op("dequeue")].join("\n") + "\n");
-  expect(await userEnqueueAfter(mark, 600)).toBe(true);
+  const queuedBy = (...lines: string[]) => {
+    writeFileSync(path, before + lines.map((l) => l + "\n").join(""));
+    return userEnqueueAfter(mark, 100);
+  };
+  expect(await queuedBy()).toBe(false);
+  expect(await queuedBy(op("enqueue", "M"), DEQUEUE)).toBe(true);
+  expect(await queuedBy(op("enqueue"))).toBe(true); // Claude writes no text for one queued during a compaction
+  expect(await queuedBy(op("enqueue", NOTICE))).toBe(false);
   expect(await userEnqueueAfter({ path: join(PATHS.dir, "missing.jsonl"), size: 0 }, 100)).toBe(false);
   // Claude's write lands mid-poll, the first read seeing only a torn line
   writeFileSync(path, before + '{"type":"queue-oper');
   const pending = userEnqueueAfter(mark, 500);
   await Bun.sleep(120);
-  writeFileSync(path, before + op("enqueue") + "\n");
+  writeFileSync(path, before + op("enqueue", "M") + "\n");
   expect(await pending).toBe(true);
-  // Claude writes a message queued during a compaction with no text
-  writeFileSync(path, before + JSON.stringify({ type: "queue-operation", operation: "enqueue" }) + "\n");
-  expect(await userEnqueueAfter(mark, 100)).toBe(true);
-  // a harness entry still doesn't count
-  writeFileSync(
-    path,
-    before + JSON.stringify({ type: "queue-operation", operation: "enqueue", content: "<task-notification>x</task-notification>" }) + "\n",
-  );
-  expect(await userEnqueueAfter(mark, 100)).toBe(false);
 });
 
 test("queuedAtMark: the queue as it stood at the mark — the drain the Escape writes after it is ignored", async () => {
   const path = join(PATHS.dir, "q-escape.jsonl");
-  const op = (operation: string, content: string | null = null) => JSON.stringify({ type: "queue-operation", operation, content }) + "\n";
-  const queued = op("enqueue", "M");
-  writeFileSync(path, queued + op("dequeue") + JSON.stringify({ type: "user", message: { content: "M" } }) + "\n");
+  const queued = op("enqueue", "M") + "\n";
+  writeFileSync(path, queued + DEQUEUE + "\n" + record("user", "M") + "\n");
   expect(await queuedAtMark({ path, size: queued.length })).toBe(true); // Escape before Claude took M
   expect(await queuedAtMark({ path, size: Bun.file(path).size })).toBe(false); // M already dequeued
   expect(await queuedAtMark({ path: join(PATHS.dir, "missing.jsonl"), size: 0 })).toBeUndefined();
   // A text-less enqueue doesn't count: the op log can leave one undrained for good.
-  const textless = JSON.stringify({ type: "queue-operation", operation: "enqueue", timestamp: "2026-12-20T21:43:30.187Z" }) + "\n";
-  writeFileSync(path, textless);
-  expect(await queuedAtMark({ path, size: textless.length })).toBe(false);
+  writeFileSync(path, op("enqueue") + "\n");
+  expect(await queuedAtMark({ path, size: Bun.file(path).size })).toBe(false);
 });
 
-test("queuedAtEscape: an enqueue Claude flushes only with the Escape's auto-submit still counts", async () => {
+test("queuedAtEscape: a message Claude writes only with the Escape's auto-submit, or whose compaction the Escape canceled", async () => {
   const path = join(PATHS.dir, "q-late.jsonl");
-  const op = (operation: string, content: string | null = null) => JSON.stringify({ type: "queue-operation", operation, content }) + "\n";
-  writeFileSync(path, "");
-  const mark = { path, size: 0 };
-  expect(await queuedAtEscape(mark)).toBe(false); // a revert writes no queue record
-  // A Monitor's notification queued right after a revert is not the user's message.
-  writeFileSync(path, op("enqueue", "<task-notification>tick</task-notification>"));
-  expect(await queuedAtEscape(mark)).toBe(false);
-  writeFileSync(path, "");
-  const pending = queuedAtEscape(mark);
+  const before = op("enqueue") + "\n"; // queued during a compaction, before the mark
+  const mark = { path, size: before.length };
+  const canceled = JSON.stringify({
+    type: "system",
+    subtype: "local_command",
+    content: "<local-command-stdout>Compaction canceled.</local-command-stdout>",
+  });
+  const queuedBy = (...lines: string[]) => {
+    writeFileSync(path, before + lines.map((l) => l + "\n").join(""));
+    return queuedAtEscape(mark);
+  };
+  expect(await queuedBy(op("enqueue", NOTICE))).toBe(false); // a Monitor's, right after a revert
+  // Shapes from a Claude Code 2.1.329 lab run.
+  expect(await queuedBy(DEQUEUE, canceled)).toBe(true);
+  expect(await queuedBy(canceled)).toBe(false); // nothing was queued
+  expect(await queuedBy(DEQUEUE)).toBe(false); // taken at the compaction's end, then reverted
+  const pending = queuedBy();
   await Bun.sleep(80);
-  writeFileSync(path, op("enqueue", "M") + op("dequeue")); // both land after the Escape
+  writeFileSync(path, before + op("enqueue", "M") + "\n" + DEQUEUE + "\n");
   expect(await pending).toBe(true);
 });
 
@@ -1181,8 +670,7 @@ test("queuedAtEscape: an enqueue Claude flushes only with the Escape's auto-subm
 test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only once Claude is idle", async () => {
   const path = join(PATHS.dir, "esc-outcome.jsonl");
   const at = "2026-12-22T10:00:00.000Z";
-  const rec = (type: string, content: string | object[], more = {}) =>
-    JSON.stringify({ type, timestamp: at, message: { role: type, content }, ...more }) + "\n";
+  const rec = (...args: Parameters<typeof record>) => record(...args) + "\n";
   const prompt = rec("user", "write a story");
   const marker = rec("user", [{ type: "text", text: "[Request interrupted by user]" }]);
   const reply = rec("assistant", [{ type: "text", text: "Once" }]);
@@ -1241,87 +729,20 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
   expect(await early).toMatchObject({ outcome: "reverted", text: "and another" });
 });
 
-test("queuedAtEscape: an Escape that cancels a compaction with a message queued counts as queued", async () => {
-  const path = join(PATHS.dir, "q-compact.jsonl");
-  // Shapes from a Claude Code 2.1.329 lab run: the message is enqueued with no text, before the mark.
-  const before = JSON.stringify({ type: "queue-operation", operation: "enqueue" }) + "\n";
-  const dequeue = JSON.stringify({ type: "queue-operation", operation: "dequeue" }) + "\n";
-  const canceled =
-    JSON.stringify({
-      type: "system",
-      subtype: "local_command",
-      content: "<local-command-stdout>Compaction canceled.</local-command-stdout>",
-    }) + "\n";
-  const mark = { path, size: before.length };
-  writeFileSync(path, before + dequeue + canceled);
-  expect(await queuedAtEscape(mark)).toBe(true);
-  writeFileSync(path, before + canceled); // canceled with nothing queued: no dequeue
-  expect(await queuedAtEscape(mark)).toBe(false);
-  writeFileSync(path, before + dequeue); // taken at the compaction's end, then reverted
-  expect(await queuedAtEscape(mark)).toBe(false);
-});
-
-test("clearPaneInput: no pane mapping → no-pane, sends nothing", async () => {
-  const r = await clearPaneInput("ghost-session");
-  expect(r).toEqual({ ok: false, reason: "no-pane" });
-});
-
-test("parseStatusline: full line → 1M-Opus arg key + effort level", () => {
-  expect(parseStatusline("0/1000k (0%) • master • Opus 5.6 (1M context) • high")).toEqual({
-    model: "opus[1m]",
-    effort: "high",
-  });
-});
-
-test("parseStatusline: unsuffixed current Opus → the menu's opus[1m]", () => {
+test.each<[string, string, ReturnType<typeof parseStatusline>]>([
+  ["the current Opus", "0/1000k (0%) • master • Opus 5.6 (1M context) • high", { model: "opus[1m]", effort: "high" }],
   // Bare `/model opus` renders without "(1M context)" yet runs 1M.
-  expect(parseStatusline("0/1000k (0%) • main • Opus 5.6 • medium").model).toBe("opus[1m]");
-});
-
-test("parseStatusline: previous Opus is its own arg key, not the current one", () => {
-  // The `opus` alias now resolves to Opus 5.6, so "Opus 5" must not mark the Opus row.
-  expect(parseStatusline("0/1000k (0%) • main • Opus 5 (1M context) • high").model).toBe("claude-opus-5[1m]");
-  expect(parseStatusline("• b • Opus 5").model).toBe("claude-opus-5");
-  expect(parseStatusline("• b • Opus 5.5 (high)").model).toBe("claude-opus-5-5");
-});
-
-test("parseStatusline: missing effort segment → model only, no effort", () => {
-  expect(parseStatusline("12.3k/200k (6%) • feat/x • Sonnet 5")).toEqual({ model: "sonnet" });
-});
-
-test("parseStatusline: every family maps to its arg key", () => {
-  expect(parseStatusline("• b • Opus 5.6 (1M context)").model).toBe("opus[1m]");
-  expect(parseStatusline("• b • Sonnet 5").model).toBe("sonnet");
-  expect(parseStatusline("• b • Haiku 4.5").model).toBe("haiku");
-  expect(parseStatusline("• b • Fable 5.2").model).toBe("fable");
-});
-
-test("parseStatusline: 'Default' renders as 1M Opus → resolves to opus[1m]", () => {
-  expect(parseStatusline("0/1000k (0%) • main • Opus 5.6 (1M context) • medium").model).toBe("opus[1m]");
-});
-
-test("parseStatusline: garbled/foreign line → {} (no throw)", () => {
-  expect(parseStatusline("some unrelated text with no bullets")).toEqual({});
-  expect(parseStatusline("")).toEqual({});
-});
-
-test("parseStatusline: effort takes the trailing segment (last match wins)", () => {
-  expect(parseStatusline("0/1k (0%) • high • Opus 5.6 • max").effort).toBe("max");
-});
-
-test("parseStatusline: parenthesized effort after the model → model + effort", () => {
-  expect(parseStatusline("30.0k/1M (3%) • main • Opus 5.6 (high)")).toEqual({
-    model: "opus[1m]",
-    effort: "high",
-  });
-  expect(parseStatusline("12.3k/200k (6%) • feat/x • Sonnet 5.5 (xhigh)")).toEqual({
-    model: "sonnet",
-    effort: "xhigh",
-  });
-});
-
-test("parseStatusline: a branch ending in a level word is not an effort", () => {
-  expect(parseStatusline("12.3k/200k (6%) • feat/high • Haiku 4.5")).toEqual({ model: "haiku" });
+  ["the current Opus, unsuffixed, effort in brackets", "30.0k/1M (3%) • main • Opus 5.6 (high)", { model: "opus[1m]", effort: "high" }],
+  // The `opus` alias resolves to the current one, so an older one must not mark its row.
+  ["an older Opus", "0/1000k (0%) • main • Opus 5 (1M context) • high", { model: "claude-opus-5[1m]", effort: "high" }],
+  ["an older Opus with a minor version", "• b • Opus 5.5 (high)", { model: "claude-opus-5-5", effort: "high" }],
+  ["Sonnet", "12.3k/200k (6%) • feat/x • Sonnet 5.5 (xhigh)", { model: "sonnet", effort: "xhigh" }],
+  ["Fable, no effort", "• b • Fable 5.2", { model: "fable" }],
+  ["a branch ending in an effort's name", "12.3k/200k (6%) • feat/high • Haiku 4.5", { model: "haiku" }],
+  ["a branch that is one", "0/1k (0%) • high • Opus 5.6 • max", { model: "opus[1m]", effort: "max" }],
+  ["another statusline", "some unrelated text with no bullets", {}],
+])("parseStatusline: %s", (_, line, shown) => {
+  expect(parseStatusline(line)).toStrictEqual(shown);
 });
 
 test("readPaneStatusline: anchors on a 1M-sized token fragment", async () => {
@@ -1333,38 +754,58 @@ test("readPaneStatusline: anchors on a 1M-sized token fragment", async () => {
   });
 });
 
-test("extractConfirmation: model set globally", () => {
-  const cap = "❯ /model sonnet\n  ⎿  Set model to Sonnet 5 and saved as your default for new sessions\n";
-  expect(extractConfirmation(cap)).toBe("Set model to Sonnet 5 and saved as your default for new sessions");
+const LOW = "Set effort level to low (saved as your default for new sessions)";
+const TOAST = fixture("viewport/effort-toast-running.plain.txt");
+const TOASTED =
+  "Set effort level to medium (saved as your default for new sessions): Balanced approach with standard implementation and testing";
+const EARLIER = screen("❯ /effort medium", "  ⎿  Set effort level to medium", "❯ /model sonnet");
+
+const ULTRA = "Ultracode on (this session only): dynamic workflows on every task. Effort stays medium.";
+test.each<[string, Parameters<typeof commandConfirmation>, string | null]>([
+  [
+    "its line, wrapped, without the effort indicator under it",
+    [
+      screen(
+        "❯ /effort low",
+        "  ⎿  Set effort level to low (saved as your default for new",
+        "     sessions): Quick, straightforward implementation with",
+        "     minimal overhead",
+        " ".repeat(43) + "○ low · /effort",
+        RULE,
+      ),
+      "/effort low",
+    ],
+    `${LOW}: Quick, straightforward implementation with minimal overhead`,
+  ],
+  ["its own line, not an earlier switch's", [`${EARLIER}\n  ⎿  Set model to Sonnet 5.5`, "/model sonnet"], "Set model to Sonnet 5.5"],
+  ["nothing while only an earlier switch's shows", [EARLIER, "/model sonnet"], null],
+  [
+    "nothing for a command that only starts the same",
+    [screen("❯ /model opus[1m]", "  ⎿  Set model to Opus 5.5 (1M context)", "❯ /model opu"), "/model opus"],
+    null,
+  ],
+  [
+    "nothing for the same command before a later prompt",
+    [screen("❯ /effort low", `  ⎿  ${LOW}`, "❯ run the tests", "✻ Working…", "", box("❯ ")), "/effort low"],
+    null,
+  ],
+  ["ultracode's own line", [screen("❯ /effort ultracode", `  ⎿  ${ULTRA}`, "", box("❯ ")), "/effort ultracode"], ULTRA],
+  ["ultracode's toast mid-turn", [screen("  331", " ".repeat(31) + ULTRA, box("❯ ")), "/effort ultracode"], ULTRA],
+  // Mid-turn nothing is echoed: the line is a toast above the box, which lingers.
+  ["the toast mid-turn", [TOAST, "/effort medium"], TOASTED],
+  ["nothing for a toast that was already up", [TOAST, "/effort medium", TOASTED], null],
+  ["nothing for another's toast under its echo", [screen("❯ /effort low", "", `                 ${LOW}`, box("❯ ")), "/effort low"], null],
+])("commandConfirmation: %s", (_, args, line) => {
+  expect(commandConfirmation(...args)).toBe(line);
 });
 
-test("extractConfirmation: effort set globally", () => {
-  const cap = "  ⎿  Set effort level to high (saved as your default for new sessions): Balanced";
-  expect(extractConfirmation(cap)).toBe("Set effort level to high (saved as your default for new sessions): Balanced");
-});
-
-test("extractConfirmation: ultracode reports session-only scope verbatim", () => {
-  const cap = "  ⎿  Set effort level to ultracode (this session only): xhigh + dynamic workflow orchestration\n";
-  expect(extractConfirmation(cap)).toBe("Set effort level to ultracode (this session only): xhigh + dynamic workflow orchestration");
-});
-
-test("extractConfirmation: wrapped continuation line is joined, not truncated", () => {
-  const cap = "  ⎿  Set model to Opus 5.5 (1M context) (default) and saved as your default\n     for new sessions\n";
-  expect(extractConfirmation(cap)).toBe("Set model to Opus 5.5 (1M context) (default) and saved as your default for new sessions");
-});
-
-test("extractConfirmation: no confirmation present → null", () => {
-  expect(extractConfirmation("❯ \n  0/1000k (0%) • main • Opus 5.5 • medium\n")).toBeNull();
-});
-
-test("createSession: a directory that is gone is refused, not opened in $HOME (no tmux)", async () => {
-  const r = await createSession(join(PATHS.dir, "does-not-exist-repo"), "x", "00000000-0000-4000-8000-000000000000");
-  expect(r).toEqual({ ok: false, reason: "no-repo" });
-});
-
-test("openFork: a directory that is gone is refused, not opened in $HOME (no tmux)", async () => {
-  const r = await openFork(null, "00000000-0000-4000-8000-000000000000", join(PATHS.dir, "does-not-exist-repo"), {});
-  expect(r).toEqual({ ok: false, reason: "no-repo" });
+test("a directory that is gone is refused, never opened in $HOME; so is a session with no transcript", async () => {
+  const id = "00000000-0000-4000-8000-000000000000";
+  const gone = join(PATHS.dir, "does-not-exist-repo");
+  expect(await createSession(gone, "x", id)).toEqual({ ok: false, reason: "no-repo" });
+  expect(await openFork(null, id, gone, {})).toEqual({ ok: false, reason: "no-repo" });
+  expect(await restoreSession(id, gone)).toEqual({ ok: false, reason: "no-repo" });
+  expect(await restoreSession(id, PATHS.dir)).toEqual({ ok: false, reason: "no-transcript" });
 });
 
 test("seedForkTranscript: the fork starts with its parent's history, and a file Claude already wrote stays", async () => {
@@ -1380,342 +821,195 @@ test("seedForkTranscript: the fork starts with its parent's history, and a file 
   expect(readdirSync(join(projects, "-repo")).sort()).toEqual(["fork.jsonl", "parent.jsonl"]);
 });
 
-test("restoreSession: missing repo dir short-circuits to no-repo (no tmux)", async () => {
-  const r = await restoreSession("00000000-0000-4000-8000-000000000000", join(PATHS.dir, "does-not-exist-repo"));
-  expect(r).toEqual({ ok: false, reason: "no-repo" });
+test("only a listed model or effort is typed into a pane", () => {
+  expect(["opus[1m]", "default", "opus ", "gpt4", ""].filter(isModelArg)).toEqual(["opus[1m]", "default"]);
+  expect(["max", "ultracode", "extreme", ""].filter(isEffortArg)).toEqual(["max", "ultracode"]);
 });
 
-test("restoreSession: real repo dir but unknown session → no-transcript (no tmux)", async () => {
-  const r = await restoreSession("11111111-1111-4111-8111-111111111111", PATHS.dir);
-  expect(r).toEqual({ ok: false, reason: "no-transcript" });
+// Claude Code 2.1.281 opens the gate on "No, exit", where a blind Enter quits claude; 2.1.353 reworded it.
+const REWORDED =
+  " Trust this folder?\n\n /tmp/project\n\n Files here can run code without asking. Learn more\n\n ❯ No, exit\n   Yes, I trust this folder";
+test.each<[string, string, string | null]>([
+  ["on No", fixture("viewport/trust-gate.plain.txt"), "No, exit"],
+  ["on No, reworded", REWORDED, "No, exit"],
+  ["on Yes", REWORDED.replace("❯ No", "  No").replace("  Yes", "❯ Yes"), "Yes, I trust this folder"],
+  ["not a prompt that quotes it", "The message was Trust this folder?\n❯ No, exit", null],
+  ["not an echoed prompt", screen("❯ yes, trust it", "⏺ ok", box("❯ ")), null],
+])("trustCursor: %s", (_, capture, option) => {
+  expect(trustCursor(capture)).toBe(option);
 });
 
-test("isModelArg/isEffortArg: allowlist members pass, others reject", () => {
-  for (const m of MODEL_ARGS) expect(isModelArg(m)).toBe(true);
-  for (const e of EFFORT_ARGS) expect(isEffortArg(e)).toBe(true);
-  expect(isModelArg("gpt4")).toBe(false);
-  expect(isModelArg("")).toBe(false);
-  expect(isModelArg("opus ")).toBe(false);
-  expect(isEffortArg("extreme")).toBe(false);
-  expect(isEffortArg("")).toBe(false);
-});
+const viewport = (name: string) => fixture(`viewport/${name}.plain.txt`);
+const PERMISSION = ["/permissions to let auto mode decide", "Do you want to proceed?"];
 
-// Live capture, Claude Code 2.1.281: the gate opens on "No, exit", where a blind Enter quits claude.
-
-const trustGate = (selected: "no" | "yes") =>
+test.each<[string, string, PaneDialog | null]>([
   [
-    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or",
-    " work from your team). If not, take a moment to review what's in this folder first.",
-    "",
-    " Security guide",
-    "",
-    selected === "no" ? " ❯ No, exit" : "   No, exit",
-    selected === "yes" ? " ❯ Yes, I trust this folder" : "   Yes, I trust this folder",
-    "",
-    " Enter to confirm · Esc to cancel",
-  ].join("\n");
-
-test("trustCursor: reads the selected option, whichever it is", () => {
-  expect(trustCursor(trustGate("no"))).toBe("No, exit");
-  expect(trustCursor(trustGate("yes"))).toBe("Yes, I trust this folder");
+    "a model switch's confirm",
+    viewport("model-switch-dialog"),
+    {
+      text: [
+        "Switch model?",
+        "Your next response will be slower and use more tokens",
+        "This conversation is cached for the current model. Switching to Sonnet 5.5 means the full history gets re-read on your next message.",
+      ],
+      options: ["Yes, switch to Sonnet 5.5", "No, go back"],
+      cursor: 0,
+    },
+  ],
+  [
+    "the model picker, its cursor on the current one",
+    viewport("model-picker"),
+    {
+      text: [
+        "Select model",
+        "Switch between Claude models. Your pick becomes the default for new sessions. For other/previous model names, specify with --model.",
+      ],
+      options: [
+        "Default (recommended) Opus 5.5 · Best for everyday, complex tasks",
+        "Opus Opus 5.5 · Best for everyday, complex tasks",
+        "Fable Fable 5.1 · Most capable for your hardest and longest-running tasks",
+        "Sonnet Sonnet 5.5 · Efficient for routine tasks",
+        "Haiku ✔ Haiku 4.5 · Fastest for quick answers",
+      ],
+      cursor: 4,
+    },
+  ],
+  [
+    "a permission prompt from its header through its framed command",
+    viewport("permission-prompt-main-rule"),
+    {
+      text: [
+        "Bash command",
+        "Create empty file lab-main.txt",
+        "touch lab-main.txt",
+        "Rule Bash(touch *) from project local settings overrides auto mode.",
+        ...PERMISSION,
+      ],
+      options: ["Yes", "No"],
+      cursor: 0,
+    },
+  ],
+  [
+    "a subagent's prompt to write a file",
+    viewport("permission-prompt-subagent-write"),
+    {
+      text: ["Create file · from the general-purpose agent", "notes.md", "1 hi", "Do you want to create notes.md?"],
+      options: ["Yes", "No"],
+      cursor: 0,
+    },
+  ],
+  [
+    "a prompt taller than the pane, with the command rows left on screen",
+    viewport("permission-prompt-ask-rule"),
+    {
+      text: [
+        '"""',
+        `open(B+'cro-registry-update-v3.sql','w').write(sql); print("sql ready", len(sql))`,
+        "EOF",
+        "dbq-write throxy @/home/marcel/dev/throxy/.plans/nacar-l1-sourcing/cro-registry-update-v3.sql",
+        "Ask rule Bash(dbq-write *) overrides auto mode for this command.",
+        ...PERMISSION,
+      ],
+      options: ["Yes", "Yes, and don’t ask again for: python3 -", "No"],
+      cursor: 0,
+      clipped: true,
+    },
+  ],
+  [
+    "a list without numbers",
+    viewport("trust-gate"),
+    {
+      text: [
+        "Accessing workspace:",
+        "/home/marcel/dev/lab",
+        "Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If",
+        "not, take a moment to review what's in this folder first.",
+        "Claude Code'll be able to read, edit, and execute files here.",
+        "Security guide",
+      ],
+      options: ["No, exit", "Yes, I trust this folder"],
+      cursor: 0,
+    },
+  ],
+  [
+    "a plan, whose numbered steps are text",
+    screen(
+      "❯ plan it",
+      RULE,
+      " Here is Claude's plan:",
+      " 1. Edit a",
+      " 2. Edit b",
+      "",
+      " Proceed?",
+      " ❯ 1. Yes, auto-accept",
+      "   2. No, keep planning",
+    ),
+    {
+      text: ["Here is Claude's plan:", "1. Edit a", "2. Edit b", "Proceed?"],
+      options: ["Yes, auto-accept", "No, keep planning"],
+      cursor: 0,
+    },
+  ],
+  [
+    "a notice without options, never an echoed prompt as its cursor",
+    screen("❯ my earlier prompt", "● reply", RULE, " File sync is offline", " Enter to continue"),
+    { text: ["File sync is offline"], options: [], cursor: -1 },
+  ],
+  // A /model switch once captured the confirm's border as the last row.
+  ["none caught mid-paint, with nothing under its border", screen("⏺ ok", "▔▔▔▔▔▔▔▔▔▔", "", "  "), null],
+  ["none while the input box shows", viewport("running"), null],
+])("parseDialog: %s", (_, capture, dialog) => {
+  expect(parseDialog(capture)).toEqual(dialog);
 });
 
-test("trustCursor: Claude 2.1.353 can pause a new handoff before SessionStart", () => {
-  const screen =
-    " Trust this folder?\n\n /tmp/project\n\n Files here can run code without asking. Learn more\n\n ❯ No, exit\n   Yes, I trust this folder";
-  expect(trustCursor(screen)).toBe("No, exit");
-  expect(trustCursor("The message was Trust this folder?\n❯ No, exit")).toBeNull();
-});
-
-test("trustCursor: null without the gate — a transcript ❯ line is never read as an option", () => {
-  expect(trustCursor(["❯ yes, trust it", "⏺ ok", RULE, "❯ ", RULE].join("\n"))).toBeNull();
-});
-
-// Lab captures (Claude Code 2.1.284). With the input box gone the last `❯` row is an echoed prompt,
-// and a message typed into the dialog answers it (a "1" confirmed the switch).
-
-test("inputBox: the framed prompt row, incl. a labelled history rule and shell mode", () => {
-  expect(inputBox(["⏺ ok", RULE, "❯ ", RULE, "  ⏸ manual mode on"])?.row).toBe(2);
-  expect(inputBox(["⏺ ok", "─── History 2/3 " + "─".repeat(30), "❯ /model sonnet", RULE])?.row).toBe(2);
-  expect(inputBox([RULE, "! ", RULE, "  ! for shell mode"])?.row).toBe(1);
-  expect(inputBox([RULE, "❯ first row", "  second row", RULE])?.row).toBe(1);
-});
-
-test("model-switch dialog: no input box, so the echoed prompt is not a draft", () => {
-  const cap = fixture("viewport/model-switch-dialog.plain.txt");
-  expect(cap).toContain("❯ Reply with just the word ok.");
-  expect(inputBox(cap.split("\n"))).toBe(null);
-  expect(inputPending(cap)).toBe(false);
-  expect(draftText(cap)).toBe("");
-});
-
-test("a box Claude scrolls: its rows in view count as part of a longer draft", () => {
-  const footer = "  0/1M (0%) • master • Sonnet 5.6 (medium)";
-  const end = ["● done", `─── ↑ 46 more ${RULE}`, "  draft 60", "", "  draft 61", RULE, footer];
-  const middle = [`─── ↑ 12 more ${RULE}`, "  draft 12", "  draft 13", `─── ↓ 13 more ${RULE}`, footer];
-  const start = [RULE, "❯ ", "  draft 1", `─── ↓ 25 more ${RULE}`, footer];
-  expect(inputBox(end)).toEqual({ row: 2, rows: 3, above: 46, below: 0 });
-  expect(inputBox(middle)).toEqual({ row: 1, rows: 2, above: 12, below: 13 });
-  expect(inputBox(start)).toEqual({ row: 1, rows: 2, above: 0, below: 25 });
-  for (const box of [end, middle, start]) expect(inputPending(box.join("\n"))).toBe(true);
-  // The phone can't "use" what it sees only part of.
-  expect(parseMacDraft(end.join("\n"))).toEqual({ text: "draft 60\n\ndraft 61", stashed: false, shell: false, macOnly: true });
-  expect(inputCursor(middle.join("\n").replace("draft 13", "draft 1\x1b[7m3\x1b[0m"))).toEqual({ row: 13, rows: 27 });
-  const shell = [`─── ↑ 5 more ${RULE}`, "!\u00a0echo 5", "  echo 6", RULE, footer, "  ! for shell mode"].join("\n");
-  expect(parseMacDraft(shell)).toMatchObject({ shell: true, macOnly: true });
-  expect(inputPending(shell)).toBe(false);
-  // A send typed onto this would submit the hidden draft with it.
-  expect(inputPending([`─── ↑ 7 more ${RULE}`, "", "", "", RULE, footer].join("\n"))).toBe(true);
-});
-
-test("inputBox: AskUserQuestion's 'Chat about this' row sits under a rule but isn't the box", () => {
-  const cap = fixture("viewport/ask-user-question.plain.txt")
-    .replace("❯ 1. Red", "  1. Red")
-    .replace("  5. Chat about this", "❯ 5. Chat about this");
-  expect(cap).toContain("❯ 5. Chat about this");
-  expect(inputBox(cap.split("\n"))).toBe(null);
-});
-
-test("flattenStyled: the cursor cell on a queued placeholder's first char is ghost, not a draft", () => {
-  // Real row: Claude's reverse-video cursor sits on the dim placeholder's first letter.
-  const row = "\x1b[38;5;246m❯ \x1b[7m\x1b[39mP\x1b[0;2mress up to edit queued messages\x1b[0m";
-  expect(inputPending(flattenStyled([RULE, row, RULE].join("\n"), true))).toBe(false);
-});
-
-test("flattenStyled: a cursor at the end of or inside a real draft keeps every typed char", () => {
-  const end = [RULE, "\x1b[39m❯ hello draft text\x1b[7m \x1b[0m", RULE].join("\n");
-  expect(draftText(flattenStyled(end, true))).toBe("hello draft text");
-  expect(flattenStyled("❯ hel\x1b[7ml\x1b[0mo", true)).toBe("❯ hello");
-});
-
-test("parseDialog: model-switch confirm", () => {
-  expect(parseDialog(fixture("viewport/model-switch-dialog.plain.txt"))).toEqual({
-    text: [
-      "Switch model?",
-      "Your next response will be slower and use more tokens",
-      "This conversation is cached for the current model. Switching to Sonnet 5.5 means the full history gets re-read on your next message.",
-    ],
-    options: ["Yes, switch to Sonnet 5.5", "No, go back"],
+test("parseDialog: a tall prompt anchors on its own rule, however far above the options", () => {
+  const body = Array.from({ length: 50 }, (_, i) => `${i + 1} + line ${i + 1}`);
+  const capture = screen(RULE, " Edit file", ...body.map((l) => `   ${l}`), " Do you want to make this edit?", " ❯ 1. Yes", "   2. No");
+  expect(parseDialog(capture)).toEqual({
+    text: ["Edit file", ...body, "Do you want to make this edit?"],
+    options: ["Yes", "No"],
     cursor: 0,
   });
 });
 
-test("parseDialog: /model picker — cursor on the current model", () => {
-  const d = parseDialog(fixture("viewport/model-picker.plain.txt"))!;
-  expect(d.options).toHaveLength(5);
-  expect(d.options[4]).toBe("Haiku ✔ Haiku 4.5 · Fastest for quick answers");
-  expect(d.cursor).toBe(4);
-  expect(d.text.join(" ")).not.toContain("Esc to cancel"); // the key hint row is not prose
-});
+const PYTHON = { name: "Bash", command: "python3 -c 'import time; time.sleep(90)'" };
+const HEREDOC = screen(
+  "python3 - <<'EOF'",
+  '"""',
+  `open(B+'cro-registry-update-v3.sql','w').write(sql); print("sql ready", len(sql))`,
+  "EOF",
+  "dbq-write throxy @/home/marcel/dev/throxy/.plans/nacar-l1-sourcing/cro-registry-update-v3.sql",
+);
+const ECHOES = screen(...Array.from({ length: 34 }, (_, i) => `echo line ${i + 1}`), "rm -rf scratchdir");
+const SUBAGENT = viewport("permission-prompt-subagent");
+const from = (agent: string) => SUBAGENT.replace(" · from the general-purpose agent", agent);
+const WRITE_ROWS = viewport("permission-prompt-subagent-write").split("\n");
+/** Header and top rule scrolled off, with no `│` gutter left. */
+const NO_HEADER = screen(...WRITE_ROWS.slice(WRITE_ROWS.findIndex((l) => l.startsWith("╌"))));
 
-test("parseDialog: tool permission prompt", () => {
-  const d = parseDialog(fixture("viewport/permission-prompt.plain.txt"))!;
-  expect(d.options).toEqual(["Yes", "Yes, and always allow access to scrapes/ from this project", "No"]);
-  expect(d.cursor).toBe(0);
-  expect(d.text).toContain("Do you want to proceed?");
-});
-
-test("parseDialog: a prompt taller than the pane keeps the command rows left on screen, gutter stripped", () => {
-  const d = parseDialog(fixture("viewport/permission-prompt-ask-rule.plain.txt"))!;
-  expect(d.options).toEqual(["Yes", "Yes, and don’t ask again for: python3 -", "No"]);
-  expect(d.cursor).toBe(0);
-  expect(d.text).toContain("Do you want to proceed?");
-  expect(d.text[0]).toBe('"""');
-  expect(d.text).toContain("Ask rule Bash(dbq-write *) overrides auto mode for this command.");
-  const tall = parseDialog(fixture("viewport/permission-prompt-subagent-tall.plain.txt"))!;
-  expect(tall.text[0]).toBe("echo line 4");
-  expect(tall.text).toContain("rm -rf scratchdir");
-  expect(tall.clipped).toBe(true);
-  expect(parseDialog(fixture("viewport/permission-prompt-main-rule.plain.txt"))!.clipped).toBeUndefined();
-});
-
-test("parseDialog: a permission prompt's text runs from its header through the dashed-framed command", () => {
-  const main = parseDialog(fixture("viewport/permission-prompt-main-rule.plain.txt"))!;
-  expect(main.text).toEqual([
-    "Bash command",
-    "Create empty file lab-main.txt",
-    "touch lab-main.txt",
-    "Rule Bash(touch *) from project local settings overrides auto mode.",
-    "/permissions to let auto mode decide",
-    "Do you want to proceed?",
-  ]);
-  expect(main.options).toEqual(["Yes", "No"]);
-  const write = parseDialog(fixture("viewport/permission-prompt-subagent-write.plain.txt"))!;
-  expect(write.text).toEqual(["Create file · from the general-purpose agent", "notes.md", "1 hi", "Do you want to create notes.md?"]);
-});
-
-test("promptIsFor: the pending tool's prompt only with no subagent header and a matching framed command", () => {
-  const python = { name: "Bash", command: "python3 -c 'import time; time.sleep(90)'" };
-  // The header names the subagent asking, whatever the command.
-  expect(promptIsFor(fixture("viewport/permission-prompt-subagent.plain.txt"), { name: "Bash", command: "touch lab-probe.txt" })).toBe(
-    false,
-  );
-  expect(promptIsFor(fixture("viewport/permission-prompt-subagent-write.plain.txt"), { name: "Write" })).toBe(false);
-  // The main thread's own tool still running under a subagent's prompt.
-  expect(promptIsFor(fixture("viewport/permission-prompt-subagent-over-tool.plain.txt"), python)).toBe(false);
-  expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Bash", command: "touch lab-main.txt" })).toBe(
-    true,
-  );
-  expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Bash", command: "touch other.txt" })).toBe(false);
-  // Taller than the pane: the header is off screen, so the visible command rows decide.
-  const tall = fixture("viewport/permission-prompt-subagent-tall.plain.txt");
-  expect(promptIsFor(tall, python)).toBe(false);
-  const echoes = Array.from({ length: 34 }, (_, i) => `echo line ${i + 1}`);
-  expect(promptIsFor(tall, { name: "Bash", command: [...echoes, "rm -rf scratchdir"].join("\n") })).toBe(true);
-  const heredoc = [
-    "python3 - <<'EOF'",
-    '"""',
-    `open(B+'cro-registry-update-v3.sql','w').write(sql); print("sql ready", len(sql))`,
-    "EOF",
-    "dbq-write throxy @/home/marcel/dev/throxy/.plans/nacar-l1-sourcing/cro-registry-update-v3.sql",
-  ].join("\n");
-  const askRule = fixture("viewport/permission-prompt-ask-rule.plain.txt");
-  expect(promptIsFor(askRule, { name: "Bash", command: heredoc })).toBe(true);
-  expect(promptIsFor(askRule, python)).toBe(false);
-  // No framed command to compare: a command fails closed, a tool without one passes.
-  expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), python)).toBe(false);
-  expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), { name: "WebFetch" })).toBe(true);
+test.each<[string, string, Parameters<typeof promptIsFor>[1], boolean]>([
+  ["its own command", viewport("permission-prompt-main-rule"), { name: "Bash", command: "touch lab-main.txt" }, true],
+  ["not another command", viewport("permission-prompt-main-rule"), { name: "Bash", command: "touch other.txt" }, false],
+  ["a tool without a command, under a header that names no subagent", viewport("permission-prompt-main-rule"), { name: "Write" }, true],
+  ["not a subagent's, even for the same command", SUBAGENT, { name: "Bash", command: "touch lab-probe.txt" }, false],
+  ["not a subagent's over the main thread's running tool", viewport("permission-prompt-subagent-over-tool"), PYTHON, false],
+  ["not a subagent's without a command", viewport("permission-prompt-subagent-write"), { name: "Write" }, false],
+  ["not a subagent's whose header a narrow pane wraps", from(" · from the general-purpose\n agent"), { name: "Write" }, false],
+  ["not a subagent's with a dot in its type", from(" · from the .plan-reviewer agent"), { name: "Write" }, false],
+  ["not a subagent's from a plugin", from(" · from the plugin:reviewer agent"), { name: "Write" }, false],
+  // Taller than the pane: the header is off screen, so the command rows in view decide.
+  ["a tall one whose rows are the command's", viewport("permission-prompt-subagent-tall"), { name: "Bash", command: ECHOES }, true],
+  ["not a tall one of another command", viewport("permission-prompt-subagent-tall"), PYTHON, false],
+  ["a tall one of a heredoc", viewport("permission-prompt-ask-rule"), { name: "Bash", command: HEREDOC }, true],
+  ["not a tall one, for a tool without a command", viewport("permission-prompt-subagent-tall"), { name: "Write" }, false],
+  ["not one with its header scrolled off", NO_HEADER, { name: "Write" }, false],
+  ["not a command with no framed rows to compare", viewport("permission-prompt"), PYTHON, false],
+  ["a tool without a command, with no framed rows", viewport("permission-prompt"), { name: "WebFetch" }, true],
   // A pending Agent call is the subagent itself, never the tool a prompt asks about.
-  expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), { name: "Agent" })).toBe(false);
-  // Clipped, with no command to compare: nothing on screen ties the prompt to the pending tool.
-  expect(promptIsFor(tall, { name: "Write" })).toBe(false);
-  // The header in view and naming no subagent: the main thread's own prompt, whatever the tool.
-  expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Write" })).toBe(true);
-  // A narrow pane wraps the header: the subagent mark spans two rows.
-  const wrapped = fixture("viewport/permission-prompt-subagent.plain.txt").replace(
-    " Bash command · from the general-purpose agent",
-    " Bash command · from the general-purpose\n agent",
-  );
-  expect(promptIsFor(wrapped, { name: "Write" })).toBe(false);
-  // Its header and top rule scrolled off with no `│` gutter left: still clipped, still unmatched.
-  const write = fixture("viewport/permission-prompt-subagent-write.plain.txt").split("\n");
-  const noGutter = write.slice(write.findIndex((l) => l.startsWith("╌"))).join("\n");
-  expect(parseDialog(noGutter)!.clipped).toBe(true);
-  expect(promptIsFor(noGutter, { name: "Write" })).toBe(false);
-  // Agent types can start with a dot or carry a plugin namespace.
-  for (const type of [".plan-reviewer", "plugin:reviewer"]) {
-    const named = fixture("viewport/permission-prompt-subagent.plain.txt").replace(
-      " · from the general-purpose agent",
-      ` · from the ${type} agent`,
-    );
-    expect(promptIsFor(named, { name: "Write" })).toBe(false);
-  }
-  // No dialog parsed off the pane: nothing to check the pending tool against.
-  expect(promptIsFor(["⏺ ok", RULE, "❯ ", RULE].join("\n"), python)).toBe(false);
-});
-
-test("parseDialog: unnumbered list (trust gate) — the rows aligned with the cursor row", () => {
-  const d = parseDialog(fixture("viewport/trust-gate.plain.txt"))!;
-  expect(d.options).toEqual(["No, exit", "Yes, I trust this folder"]);
-  expect(d.cursor).toBe(0);
-  expect(d.text.join(" ")).not.toContain("Esc to cancel");
-});
-
-test("parseDialog: null while the input box is on screen", () => {
-  expect(parseDialog(["⏺ ok", RULE, "❯ ", RULE, "  ⏸ manual mode on"].join("\n"))).toBe(null);
-  expect(parseDialog(fixture("viewport/running.plain.txt"))).toBe(null);
-});
-
-test("commandConfirmation: an earlier switch's line on screen is not this command's", () => {
-  const cap = ["❯ /effort medium", "  ⎿  Set effort level to medium (saved as your default for new sessions)", "❯ /model sonnet"].join(
-    "\n",
-  );
-  expect(commandConfirmation(cap, "/model sonnet")).toBe(null);
-  const done = cap + "\n  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions";
-  expect(commandConfirmation(done, "/model sonnet")).toBe("Set model to Sonnet 5.5 and saved as your default for new sessions");
-});
-
-test("parseDialog: numbered prose above the options stays text (plan steps, command lines)", () => {
-  const cap = [
-    "❯ plan it",
-    RULE,
-    " Ready to code?",
-    " Here is Claude's plan:",
-    " 1. Edit a",
-    " 2. Edit b",
-    "",
-    " Would you like to proceed?",
-    " ❯ 1. Yes, auto-accept edits",
-    "   2. Yes, manually approve edits",
-    "   3. No, keep planning",
-  ].join("\n");
-  const d = parseDialog(cap)!;
-  expect(d.options).toEqual(["Yes, auto-accept edits", "Yes, manually approve edits", "No, keep planning"]);
-  expect(d.text).toContain("1. Edit a");
-});
-
-test("parseDialog: a tall prompt anchors on its own rule, however far above the options", () => {
-  const body = Array.from({ length: 50 }, (_, i) => `   ${i + 1} + line ${i + 1}`);
-  const cap = [RULE, " Edit file", ...body, " Do you want to make this edit?", " ❯ 1. Yes", "   2. No"].join("\n");
-  expect(parseDialog(cap)!.options).toEqual(["Yes", "No"]);
-});
-
-test("parseDialog: a border with nothing under it yet → null (dialog caught mid-paint)", () => {
-  // Live crash: a /model switch captured the confirm's border as the last row.
-  expect(parseDialog(["⏺ ok", "▔▔▔▔▔▔▔▔▔▔", "", "  "].join("\n"))).toBe(null);
-});
-
-test("parseDialog: an echoed prompt is never a text-only notice's cursor", () => {
-  const cap = ["❯ my earlier prompt", "● reply", RULE, " File sync is offline", " Enter to continue"].join("\n");
-  expect(parseDialog(cap)).toEqual({ text: ["File sync is offline"], options: [], cursor: -1 });
-});
-
-test("inputBox: a two-dash labelled top rule; a draft's own box-drawing row doesn't end it", () => {
-  expect(inputBox(["── History 2/3 " + "─".repeat(30), "❯ recalled", RULE])?.row).toBe(1);
-  expect(draftText([RULE, "❯ hi", "  ────── x", "  more", RULE].join("\n"))).toBe("hi\n────── x\nmore");
-});
-
-test("commandConfirmation: another command's echo that merely starts the same doesn't count", () => {
-  const cap = ["❯ /model opus[1m]", "  ⎿  Set model to Opus 5.5 (1M context)", "❯ /model opu"].join("\n");
-  expect(commandConfirmation(cap, "/model opus")).toBe(null);
-});
-
-test("commandConfirmation: mid-turn the line is a toast above the input box, counted only if it wasn't already up", () => {
-  const cap = fixture("viewport/effort-toast-running.plain.txt");
-  const line =
-    "Set effort level to medium (saved as your default for new sessions): Balanced approach with standard implementation and testing";
-  expect(commandConfirmation(cap, "/effort medium")).toBe(line);
-  expect(commandConfirmation(cap, "/effort medium", line)).toBe(null);
-});
-
-test("commandConfirmation: an identical earlier command's echo doesn't count once a later prompt follows it", () => {
-  const cap = [
-    "❯ /effort low",
-    "  ⎿  Set effort level to low (saved as your default for new sessions)",
-    "❯ run the tests",
-    "✻ Working…",
-    "",
-    RULE,
-    "❯ ",
-    RULE,
-  ];
-  expect(commandConfirmation(cap.join("\n"), "/effort low")).toBe(null);
-});
-
-test("commandConfirmation: at the prompt, a toast still up doesn't stand in for the echo's own line", () => {
-  const cap = [
-    "❯ /effort low",
-    "",
-    "                 Set effort level to medium (saved as your default for new sessions)",
-    RULE,
-    "❯ ",
-    RULE,
-  ];
-  expect(commandConfirmation(cap.join("\n"), "/effort low")).toBe(null);
-});
-
-test("extractConfirmation: the right-aligned effort indicator under a wrapped line isn't a continuation", () => {
-  const cap = [
-    "❯ /effort low",
-    "  ⎿  Set effort level to low (saved as your default for new",
-    "     sessions): Quick, straightforward implementation with",
-    "     minimal overhead",
-    " ".repeat(43) + "○ low · /effort",
-    RULE,
-  ];
-  expect(extractConfirmation(cap.join("\n"))).toBe(
-    "Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with minimal overhead",
-  );
+  ["not an Agent call", viewport("permission-prompt"), { name: "Agent" }, false],
+  ["not without a dialog", screen("⏺ ok", box("❯ ")), PYTHON, false],
+])("promptIsFor: %s", (_, capture, tool, is) => {
+  expect(promptIsFor(capture, tool)).toBe(is);
 });
 
 test("liveDialog: over a running turn only a dialog with options counts — Ctrl+O's transcript view hides the box too", () => {
@@ -1735,61 +1029,68 @@ test("isModelSwitchConfirm: only the switch confirm with its cursor on Yes", () 
   expect(isModelSwitchConfirm(parseDialog(fixture("viewport/model-picker.plain.txt"))!)).toBe(false);
 });
 
-test("inputCursor: the cursor cell's display row within the box — plain and wrapped drafts", () => {
-  expect(inputCursor(fixture("viewport/input-cursor-top.txt"))).toEqual({ row: 0, rows: 3 });
-  expect(inputCursor(fixture("viewport/input-cursor-wrapped.txt"))).toEqual({ row: 0, rows: 4 });
+const TOP = fixture("viewport/input-cursor-top.txt");
+test.each<[string, string, { cursor: ReturnType<typeof inputCursor>; footer: boolean }]>([
+  ["the input's top row", TOP, { cursor: { row: 0, rows: 3 }, footer: false }],
+  ["a wrapped input", fixture("viewport/input-cursor-wrapped.txt"), { cursor: { row: 0, rows: 4 }, footer: false }],
+  ["nowhere: Claude hides the cell while its terminal is unfocused", TOP.replaceAll("\x1b[7m", ""), { cursor: null, footer: false }],
+  ["the footer's background task", fixture("viewport/footer-focused.txt"), { cursor: null, footer: true }],
+  ["the footer's background task, under a draft", fixture("viewport/footer-focused-draft.txt"), { cursor: null, footer: true }],
+  ["the task manager over the box", fixture("viewport/shell-details.txt"), { cursor: null, footer: false }],
+  // Its own widget, drawn in reverse.
+  ["the input over a notification", `${TOP.trimEnd()}\n\x1b[7m${NOTIFICATION}\x1b[0m\n`, { cursor: { row: 0, rows: 3 }, footer: false }],
+])("focus on %s", (_, styled, { cursor, footer }) => {
+  expect(inputCursor(styled)).toEqual(cursor);
+  expect(footerFocused(styled)).toBe(footer);
 });
 
-test("inputCursor: null when Claude hides the cell (terminal unfocused) or focus left the input", () => {
-  expect(inputCursor(fixture("viewport/input-cursor-top.txt").replaceAll("\x1b[7m", ""))).toBe(null);
-  expect(inputCursor(fixture("viewport/footer-focused.txt"))).toBe(null);
-  expect(inputCursor(fixture("viewport/shell-details.txt"))).toBe(null);
-});
-
-test("footerFocused: the background-task item selected under the box, with or without a draft", () => {
-  expect(footerFocused(fixture("viewport/footer-focused.txt"))).toBe(true);
-  expect(footerFocused(fixture("viewport/footer-focused-draft.txt"))).toBe(true);
-  expect(footerFocused(fixture("viewport/input-cursor-top.txt"))).toBe(false);
-  expect(footerFocused(fixture("viewport/shell-details.txt"))).toBe(false);
-  // A reverse-drawn notification row below the box is its own widget, not footer focus.
-  const notif = fixture("viewport/input-cursor-top.txt").trimEnd() + "\n\x1b[7m❯ ⧉  a-task · Enter to open · x to dismiss\x1b[0m\n";
-  expect(footerFocused(notif)).toBe(false);
-});
-
-test("stashPresent: the marker is under the box, or above it on older releases", () => {
-  // Claude 2.1.358: at the end of the status line, or on its own row when the pane is narrow.
-  expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-below.txt"), false))).toBe(true);
-  expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-below-narrow.txt"), false))).toBe(true);
-  expect(stashPresent(flattenStyled(fixture("viewport/stash-marker.txt"), false))).toBe(true);
-  // Whatever Claude may draw after it on that row, a stash is never missed.
-  const more = flattenStyled(fixture("viewport/stash-marker-below.txt"), false).replace("draft stashed", "draft stashed · 1 shell");
-  expect(more).toContain("1 shell");
-  expect(stashPresent(more)).toBe(true);
+const plainOf = (name: string) => flattenStyled(fixture(`viewport/${name}.txt`), false);
+const BELOW = plainOf("stash-marker-below");
+test.each<[string, string, boolean]>([
+  ["at the end of the status line (2.1.358)", BELOW, true],
+  ["on its own row in a narrow pane", plainOf("stash-marker-below-narrow"), true],
+  ["with more drawn after it", BELOW.replace("draft stashed", "draft stashed · 1 shell"), true],
   // A draft that fills the window leaves no row above the box's top rule.
-  const full = more.split("\n");
-  expect(stashPresent(full.slice(full.findIndex((l) => l.startsWith("❯\u00a0")) - 1).join("\n"))).toBe(true);
-  // Claude 2.1.326 reworded the marker to `draft stashed`.
-  expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-draft.txt"), false))).toBe(true);
-  expect(stashPresent(flattenStyled(fixture("viewport/input-cursor-top.txt"), false))).toBe(false);
-  expect(stashPresent(flattenStyled(fixture("viewport/shell-details.txt"), false))).toBe(false);
+  [
+    "under a box at the window's top",
+    screen(...BELOW.split("\n").slice(BELOW.split("\n").findIndex((l) => l.startsWith("❯\u00a0")) - 1)),
+    true,
+  ],
+  ["above the box (2.1.326)", plainOf("stash-marker-draft"), true],
+  ["above the box, as `› stashed` before that", plainOf("stash-marker"), true],
+  ["none", plainOf("input-cursor-top"), false],
+  ["no box", plainOf("shell-details"), false],
+])("stashPresent: %s", (_, capture, present) => {
+  expect(stashPresent(capture)).toBe(present);
 });
 
-test("parseMacDraft: a typed draft, a stash, both, or nothing", () => {
-  expect(parseMacDraft(fixture("viewport/input-cursor-top.txt"))).toEqual({
-    text: "row one text\nrow two text\nrow three text",
-    stashed: false,
-    shell: false,
-    macOnly: false,
-  });
-  expect(parseMacDraft(fixture("viewport/stash-marker.txt"))).toEqual({ text: "", stashed: true, shell: false, macOnly: false });
-  const both = fixture("viewport/stash-marker-draft.txt").replace("❯\u00a0\x1b[7m", "❯\u00a0typed at the Mac\x1b[7m");
-  expect(both).toContain("typed at the Mac");
-  expect(parseMacDraft(both)).toEqual({ text: "typed at the Mac", stashed: true, shell: false, macOnly: false });
-  // Ghost text (a dim placeholder under the cursor cell) is an empty box.
-  const ghost = "\x1b[38;5;246m❯ \x1b[7m\x1b[39mP\x1b[0;2mress up to edit queued messages\x1b[0m";
-  expect(parseMacDraft([RULE, ghost, RULE].join("\n"))).toBeNull();
-  // A dialog covers the box: the echoed prompt above it is not a draft.
-  expect(parseMacDraft(fixture("viewport/model-switch-dialog.plain.txt"))).toBeNull();
+const DIM_HINT = "  \x1b[2m! for shell mode\x1b[0m";
+const draft = (text: string, more: Partial<MacDraft> = {}): MacDraft => ({ text, stashed: false, shell: false, macOnly: false, ...more });
+test.each<[string, string, MacDraft | null]>([
+  ["typed text", TOP, draft("row one text\nrow two text\nrow three text")],
+  ["a stash", fixture("viewport/stash-marker.txt"), draft("", { stashed: true })],
+  [
+    "text over a stash",
+    fixture("viewport/stash-marker-draft.txt").replace("❯\u00a0\x1b[7m", "❯\u00a0typed at the Mac\x1b[7m"),
+    draft("typed at the Mac", { stashed: true }),
+  ],
+  ["none under a ghost", box("❯ \x1b[7mP\x1b[0;2mress up to edit queued messages\x1b[0m"), null],
+  ["none under a dialog, whose echoed prompt isn't one", viewport("model-switch-dialog"), null],
+  // The capture lacks what a placeholder stands for.
+  ["a paste is the Mac's only", box("❯ see [Pasted text #1 +48 lines]"), draft("see [Pasted text #1 +48 lines]", { macOnly: true })],
+  ["an image is the Mac's only", box("❯ see [Image #2] why"), draft("see [Image #2] why", { macOnly: true })],
+  ["a shell command", screen(box("! git push"), DIM_HINT), draft("git push", { shell: true })],
+  ["a shell command behind a dim `!`", screen(box("\x1b[2m!\x1b[0m git push"), DIM_HINT), draft("git push", { shell: true })],
+  // It reads as its `!` row alone: a copy would run it truncated.
+  [
+    "a wrapped shell command is the Mac's only",
+    screen(box("! rm -rf /tmp/some/long", "/path"), DIM_HINT),
+    draft("rm -rf /tmp/some/long", { shell: true, macOnly: true }),
+  ],
+  ["none in an empty shell prompt", screen(box("! "), DIM_HINT), null],
+  ["only the stash over an empty shell prompt", screen("  draft stashed", box("! "), DIM_HINT), draft("", { stashed: true })],
+])("parseMacDraft: %s", (_, styled, found) => {
+  expect(parseMacDraft(styled)).toEqual(found);
 });
 
 test("isOutgoingEcho: the box mid-send holds a prefix of the message, after any paste placeholders", () => {
@@ -1803,40 +1104,6 @@ test("isOutgoingEcho: the box mid-send holds a prefix of the message, after any 
   // A bash-mode send: the shell prompt shows the command without its `!`.
   expect(isOutgoingEcho({ text: "git sta", shell: true }, "!git status")).toBe(true);
   expect(isOutgoingEcho({ text: "ls", shell: true }, "!git status")).toBe(false);
-});
-
-test("parseMacDraft: a draft holding a paste placeholder is Mac only (the capture lacks its content)", () => {
-  const box = (text: string) => [RULE, `❯ ${text}`, RULE].join("\n");
-  expect(parseMacDraft(box("see [Pasted text #1 +48 lines] why"))?.macOnly).toBe(true);
-  expect(parseMacDraft(box("see [Image #2] why"))?.macOnly).toBe(true);
-  expect(parseMacDraft(box("see why"))?.macOnly).toBe(false);
-});
-
-test("parseMacDraft: a command typed on a shell-mode prompt is a shell draft; an empty one is nothing", () => {
-  const hint = "  \x1b[2m! for shell mode\x1b[0m";
-  expect(parseMacDraft([RULE, "! git push", RULE, hint].join("\n"))).toEqual({
-    text: "git push",
-    stashed: false,
-    shell: true,
-    macOnly: false,
-  });
-  expect(parseMacDraft([RULE, "! ", RULE, hint].join("\n"))).toBeNull();
-  // With a stash held, an empty shell prompt reads as the stash alone (a send goes through).
-  expect(parseMacDraft(["  draft stashed", RULE, "! ", RULE, hint].join("\n"))).toEqual({
-    text: "",
-    stashed: true,
-    shell: false,
-    macOnly: false,
-  });
-  // A dim-rendered prompt glyph still frames the box (the send pre-flight checks the plain view too).
-  expect(parseMacDraft([RULE, "\x1b[2m!\x1b[0m git push", RULE, hint].join("\n"))).toEqual({
-    text: "git push",
-    stashed: false,
-    shell: true,
-    macOnly: false,
-  });
-  // A wrapped command reads as its `!` row alone: a copy would run it truncated, so Mac only.
-  expect(parseMacDraft([RULE, "! rm -rf /tmp/build/cache/some/long", "/path", RULE, hint].join("\n"))?.macOnly).toBe(true);
 });
 
 test("staleDialog refuses a tap from a card for another dialog, even when the option label matches", () => {

@@ -272,7 +272,7 @@ function wordTokens(word: string): { tokens: string[]; exact: boolean } | null {
  * its letter and digit runs with a prefix on the last ("eng-2687" → `"eng 2687"*`). A 1-character
  * last run would prefix-match too much, so that phrase is exact ("gpt-4" → `"gpt 4"`).
  */
-export function ftsQuery(word: string): string | null {
+function ftsQuery(word: string): string | null {
   const w = wordTokens(word);
   if (!w) return null;
   return `"${w.tokens.join(" ")}"${w.exact ? "" : "*"}`;

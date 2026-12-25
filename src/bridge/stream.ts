@@ -115,10 +115,10 @@ const REVS_PER_SESSION = 2;
 const REV_SESSIONS = 16;
 const revKeys = new Map<string, { rev: string; keys: string[] }[]>();
 
-export function rememberRev(sessionId: string, payload: { turns?: unknown; rev?: unknown }, keys?: string[]): void {
-  if (typeof payload.rev !== "string" || !Array.isArray(payload.turns)) return;
-  const list = (revKeys.get(sessionId) ?? []).filter((e) => e.rev !== payload.rev);
-  list.push({ rev: payload.rev, keys: keys ?? payload.turns.map(turnKey) });
+function rememberRev(sessionId: string, rev: unknown, keys: string[] | undefined): void {
+  if (typeof rev !== "string" || !keys) return;
+  const list = (revKeys.get(sessionId) ?? []).filter((e) => e.rev !== rev);
+  list.push({ rev, keys });
   if (list.length > REVS_PER_SESSION) list.shift();
   revKeys.delete(sessionId); // re-insert: Map order is the eviction order
   revKeys.set(sessionId, list);
@@ -137,7 +137,7 @@ export function transcriptGetBody(
   const baseKeys = deltaFrom ? revKeys.get(sessionId)?.find((e) => e.rev === deltaFrom)?.keys : undefined;
   const turns = payload.turns;
   const keys = Array.isArray(turns) ? turns.map(turnKey) : undefined;
-  rememberRev(sessionId, payload, keys);
+  rememberRev(sessionId, payload.rev, keys);
   if (!deltaFrom || !baseKeys || !keys || !turns || typeof payload.rev !== "string") return payload;
   const delta = deltaTurns(baseKeys, keys);
   if (delta.kind !== "append") return payload;
@@ -205,7 +205,7 @@ export function pushTranscript(
     if (sub.sessionId !== sessionId) continue;
     if (!keys) {
       keys = turns.map(turnKey);
-      rememberRev(sessionId, payload, keys);
+      rememberRev(sessionId, payload.rev, keys);
     }
     const held = sub.lastKeys === null && sub.heldRev !== null && sub.heldRev === payload.rev;
     const delta = held ? { kind: "append" as const, fromIndex: keys.length } : deltaTurns(sub.lastKeys, keys);

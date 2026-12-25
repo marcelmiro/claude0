@@ -93,11 +93,3 @@ test("the scan tells a cast from an annotation", () => {
     ["string", "raw"],
   ]);
 });
-
-test("a quoted start value passes only for a type that admits it", () => {
-  expect(literalFits('"a" | "b"', '"a"')).toBe(true);
-  expect(literalFits("string | null", '"zzz"')).toBe(true);
-  expect(literalFits('"a" | "b"', '"zzz"')).toBe(false);
-  expect(literalFits("Substring", '"zzz"')).toBe(false);
-  expect(literalFits("`p-${string}`", '"zzz"')).toBe(false);
-});

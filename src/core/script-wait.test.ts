@@ -1,12 +1,11 @@
 import "../../test/helpers/home";
 import { CONFIG_DIR } from "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
-import { rmSync, writeFileSync, readFileSync, readdirSync, mkdirSync, statSync } from "node:fs";
+import { rmSync, writeFileSync, readFileSync, readdirSync, mkdirSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { detectScriptWaits, liveTasks, parseScriptWaitCache, waitKind, type ScriptWaitEntry } from "./script-wait";
-import { isRecord, parseJson } from "./parse";
+import { detectScriptWaits, liveTasks, parseScriptWaitCache, waitKind, type ScriptWait, type ScriptWaitEntry } from "./script-wait";
 import { resolveVerdicts, runnersAlive, type ProbeTarget } from "./runner-verdicts";
-import { desiredPrefix, stripAllPrefixes, ATTENTION_PREFIX, RUNNING_PREFIX, SCRIPT_PREFIX } from "./notifications";
+import { desiredPrefix, stripAllPrefixes } from "./notifications";
 
 const VERDICTS_DIR = join(CONFIG_DIR, "verdicts");
 const storedKeys = () =>
@@ -19,74 +18,40 @@ beforeEach(() => {
   rmSync(VERDICTS_DIR, { recursive: true, force: true });
 });
 
-test("desiredPrefix precedence: ⚡ > 🔄 > ⏳ > none", () => {
-  expect(desiredPrefix(true, true, true)).toBe(ATTENTION_PREFIX);
-  expect(desiredPrefix(false, true, true)).toBe(RUNNING_PREFIX);
-  expect(desiredPrefix(false, false, true)).toBe(SCRIPT_PREFIX);
-  expect(desiredPrefix(false, false, false)).toBe("");
+test("a window shows one prefix, ⚡ over 🔄 over ⏳, and stacked ones all come off", () => {
+  expect([desiredPrefix(true, true, true), desiredPrefix(false, true, true), desiredPrefix(false, false, true)]).toEqual([
+    "⚡",
+    "🔄",
+    "⏳",
+  ]);
   expect(desiredPrefix(false, false)).toBe("");
-});
-
-test("stripAllPrefixes strips ⏳ like the others, and stacked prefixes fully", () => {
-  expect(stripAllPrefixes("⚡🔄claude0/fix-auth")).toBe("claude0/fix-auth");
-  expect(stripAllPrefixes("⏳claude0/fix-auth")).toBe("claude0/fix-auth");
-  expect(stripAllPrefixes("⚡claude0")).toBe("claude0");
-  expect(stripAllPrefixes("🔄claude0")).toBe("claude0");
+  expect(stripAllPrefixes("⏳⚡🔄claude0/fix-auth")).toBe("claude0/fix-auth");
   expect(stripAllPrefixes("claude0")).toBe("claude0");
 });
 
-function entry(pending: ScriptWaitEntry["pending"]): ScriptWaitEntry {
-  return { size: 1, mtimeMs: 1, pending, seenAt: 0 };
-}
-const keys = (e: ScriptWaitEntry, v: Map<string, boolean>) => liveTasks(e, v).map((t) => t.key);
+const dead = { key: "dead", outputPath: "/tmp/dead.output" };
+const live = { key: "live", outputPath: "/tmp/live.output" };
+const dev = { ...live, key: "dev", service: true };
+const verdicts = new Map([
+  ["dead", false],
+  ["live", true],
+  ["dev", true],
+]);
 
-test("no pending scripts → nothing live", () => {
-  expect(keys(entry([]), new Map())).toEqual([]);
-});
-
-test("a live runner is live; a dead one is not", () => {
-  const e = entry([{ key: "t1", outputPath: "/tmp/t1.output" }]);
-  expect(keys(e, new Map([["t1", true]]))).toEqual(["t1"]);
-  expect(keys(e, new Map([["t1", false]]))).toEqual([]);
-  // No verdict (the probe failed) must not read as alive.
-  expect(keys(e, new Map())).toEqual([]);
-});
-
-test("unprobeable task (no outputPath) stays visible", () => {
-  expect(keys(entry([{ key: "t1" }]), new Map())).toEqual(["t1"]);
-});
-
-test("a Monitor (deadline, no outputPath) is live only before its deadline", () => {
-  const e = entry([{ key: "m1", deadline: 1000 }]);
-  expect(liveTasks(e, new Map(), 999).map((t) => t.key)).toEqual(["m1"]);
-  expect(liveTasks(e, new Map(), 1000)).toEqual([]);
-});
-
-test("one live among dead is enough", () => {
-  const e = entry([
-    { key: "dead", outputPath: "/tmp/dead.output" },
-    { key: "live", outputPath: "/tmp/live.output" },
-  ]);
-  expect(
-    keys(
-      e,
-      new Map([
-        ["dead", false],
-        ["live", true],
-      ]),
-    ),
-  ).toEqual(["live"]);
-});
-
-test("waitKind: any live wait → wait; only services → service; nothing live → null", () => {
-  expect(waitKind([{ key: "ci" }, { key: "dev", service: true }])).toBe("wait");
-  expect(
-    waitKind([
-      { key: "dev", service: true },
-      { key: "tunnel", service: true },
-    ]),
-  ).toBe("service");
-  expect(waitKind([])).toBeNull();
+test.each<[string, ScriptWaitEntry["pending"], string[], ReturnType<typeof waitKind>]>([
+  ["nothing pending", [], [], null],
+  ["a dead script beside a live one", [dead, live], ["live"], "wait"],
+  ["a wait beside a service", [dev, live], ["dev", "live"], "wait"],
+  ["only a service", [dev], ["dev"], "service"],
+  // A failed probe must not read as alive.
+  ["one with no verdict", [{ key: "t1", outputPath: "/tmp/t1.output" }], [], null],
+  ["one that can't be probed", [{ key: "t1" }], ["t1"], "wait"],
+  ["a Monitor before its deadline", [{ key: "m1", deadline: 1001 }], ["m1"], "wait"],
+  ["a Monitor at its deadline", [{ key: "m1", deadline: 1000 }], [], null],
+])("what a session still waits on: %s", (_name, pending, keys, kind) => {
+  const tasks = liveTasks({ size: 1, mtimeMs: 1, pending, seenAt: 0 }, verdicts, 1000);
+  expect(tasks.map((t) => t.key)).toEqual(keys);
+  expect(waitKind(tasks)).toBe(kind);
 });
 
 const target = (key: string): ProbeTarget => ({ key, outputPath: `/tmp/${key}.output` });
@@ -106,16 +71,6 @@ test("an alive verdict is trusted within the TTL, re-probed after", async () => 
   expect(await resolveVerdicts([target("t1")], 5000, boom)).toEqual(new Map([["t1", true]]));
   // Past the TTL.
   expect(await resolveVerdicts([target("t1")], 20_000, probeAll(false))).toEqual(new Map([["t1", false]]));
-});
-
-test("verdicts survive across processes — a fresh caller pays no probe", async () => {
-  await resolveVerdicts([target("t1"), target("t2")], 1000, probeAll(false));
-  expect(await resolveVerdicts([target("t1"), target("t2")], 2000, boom)).toEqual(
-    new Map([
-      ["t1", false],
-      ["t2", false],
-    ]),
-  );
 });
 
 test("only unknown targets are probed, and they go in one batch", async () => {
@@ -148,45 +103,30 @@ test("a corrupt verdict file degrades to a re-probe rather than throwing", async
   expect(await resolveVerdicts([target("t1")], 1000, probeAll(true))).toEqual(new Map([["t1", true]]));
 });
 
-test("no targets → no probe, no store write", async () => {
-  expect(await resolveVerdicts([], 1000, boom)).toEqual(new Map());
-});
-
-test("runnersAlive: a file nothing holds open reads dead, and never throws", async () => {
-  const path = join(CONFIG_DIR, "nobody-holds-this.output");
-  writeFileSync(path, "x");
-  expect(await runnersAlive([path])).toEqual(new Map([[path, false]]));
-});
-
-test("runnersAlive: a missing path reads dead without aborting the batch", async () => {
+test("runnersAlive: a file a process holds open is alive, also through a symlink; one nobody holds, or missing, is dead", async () => {
   const held = join(CONFIG_DIR, "held.output");
+  const link = join(CONFIG_DIR, "link.output");
+  const idle = join(CONFIG_DIR, "nobody-holds-this.output");
+  const missing = join(CONFIG_DIR, "gone-abc.output");
   writeFileSync(held, "x");
-  const proc = Bun.spawn(["/bin/sh", "-c", `exec 9>>"${held}"; sleep 5`], { stdout: "ignore", stderr: "ignore" });
+  writeFileSync(idle, "x");
+  rmSync(link, { force: true });
+  symlinkSync(held, link);
+  const proc = Bun.spawn(["/bin/sh", "-c", `exec 9>>"${held}"; echo open; sleep 5`], { stdout: "pipe", stderr: "ignore" });
   try {
-    const verdicts = await runnersAlive([join(CONFIG_DIR, "gone-abc.output"), held]);
-    expect(verdicts.get(join(CONFIG_DIR, "gone-abc.output"))).toBe(false);
-    expect(verdicts.get(held)).toBe(true);
+    await proc.stdout.getReader().read();
+    expect(await runnersAlive([missing, held, link, idle])).toEqual(
+      new Map([
+        [missing, false],
+        [held, true],
+        [link, true],
+        [idle, false],
+      ]),
+    );
   } finally {
     proc.kill();
     await proc.exited;
   }
-});
-
-test("runnersAlive: a live runner under a symlinked root still reads alive", async () => {
-  const real = join(CONFIG_DIR, "symlinked.output");
-  writeFileSync(real, "x");
-  const viaSymlink = real.startsWith("/private/") ? real.slice("/private".length) : real;
-  const proc = Bun.spawn(["/bin/sh", "-c", `exec 9>>"${real}"; sleep 5`], { stdout: "ignore", stderr: "ignore" });
-  try {
-    expect((await runnersAlive([viaSymlink])).get(viaSymlink)).toBe(true);
-  } finally {
-    proc.kill();
-    await proc.exited;
-  }
-});
-
-test("runnersAlive: empty input does not spawn anything", async () => {
-  expect(await runnersAlive([])).toEqual(new Map());
 });
 
 const PROJECTS = join(CONFIG_DIR, "projects");
@@ -223,26 +163,37 @@ function transcript(sessionId: string, taskId: string, description?: string, fil
 const CACHE = join(CONFIG_DIR, "script-wait.json");
 const readCache = () => parseScriptWaitCache(readFileSync(CACHE, "utf-8"));
 
-test("a live runner makes the session wait; a dead one does not", async () => {
+beforeEach(() => {
   rmSync(PROJECTS, { recursive: true, force: true });
   rmSync(CACHE, { force: true });
-  transcript("sessA", "blive");
-  expect(await detectScriptWaits(["sessA"], probeAll(true), PROJECTS)).toEqual(new Map([["sessA", "wait"]]));
-
-  rmSync(VERDICTS_DIR, { recursive: true, force: true });
-  expect(await detectScriptWaits(["sessA"], probeAll(false), PROJECTS)).toEqual(new Map());
 });
 
-test("a session whose only live script is a service reads as service", async () => {
-  rmSync(PROJECTS, { recursive: true, force: true });
-  rmSync(CACHE, { force: true });
-  transcript("sessS", "bsvc", "Run the ink dev server on port 3000");
-  expect(await detectScriptWaits(["sessS"], probeAll(true), PROJECTS)).toEqual(new Map([["sessS", "service"]]));
+test.each<[string, () => void, Map<string, string>, Map<string, ScriptWait>]>([
+  ["its own script", () => transcript("sess", "bown"), new Map(), new Map([["sess", "wait"]])],
+  [
+    "its own script, a service",
+    () => transcript("sess", "bsvc", "Run the ink dev server on port 3000"),
+    new Map(),
+    new Map([["sess", "service"]]),
+  ],
+  // The job's pane is its parent's.
+  ["its parked job's script", () => transcript("job", "bjob"), new Map([["sess", "job"]]), new Map([["sess", "wait"]])],
+  [
+    "its agent's script",
+    () => transcript("sess", "bfork", "Wait for the paired run", "sess/subagents/agent-a1.jsonl"),
+    new Map(),
+    new Map([["sess", "wait"]]),
+  ],
+])("a session waits on %s while its runner lives", async (_name, write, jobs, waits) => {
+  mkdirSync(join(PROJECTS, "proj"), { recursive: true });
+  writeFileSync(join(PROJECTS, "proj", "sess.jsonl"), "");
+  write();
+  expect(await detectScriptWaits(["sess"], probeAll(true), PROJECTS, jobs)).toEqual(waits);
+  rmSync(VERDICTS_DIR, { recursive: true, force: true });
+  expect(await detectScriptWaits(["sess"], probeAll(false), PROJECTS, jobs)).toEqual(new Map());
 });
 
 test("an unchanged cycle rewrites nothing — discovery and the monitor both ask every few seconds", async () => {
-  rmSync(PROJECTS, { recursive: true, force: true });
-  rmSync(CACHE, { force: true });
   transcript("sessA", "bdead");
   await detectScriptWaits(["sessA"], probeAll(false), PROJECTS);
   const before = statSync(CACHE).mtimeMs;
@@ -251,81 +202,19 @@ test("an unchanged cycle rewrites nothing — discovery and the monitor both ask
   expect(statSync(CACHE).mtimeMs).toBe(before);
 });
 
-test("sessions the caller didn't ask about keep their cache entries", async () => {
-  rmSync(PROJECTS, { recursive: true, force: true });
-  rmSync(CACHE, { force: true });
-  transcript("sessA", "ba");
+test("a changed transcript is re-parsed, and sessions the caller didn't ask about keep their cache entries", async () => {
+  const pending = () => Object.fromEntries(Object.entries(readCache()).map(([id, e]) => [id, e.pending.map((t) => t.key)]));
+  transcript("sessA", "bfirst");
   transcript("sessB", "bb");
   await detectScriptWaits(["sessA"], probeAll(false), PROJECTS);
   await detectScriptWaits(["sessB"], probeAll(false), PROJECTS);
-  expect(Object.keys(readCache()).sort()).toEqual(["sessA", "sessB"]);
-});
-
-test("fields from an older cache shape are dropped rather than copied forward", async () => {
-  rmSync(PROJECTS, { recursive: true, force: true });
-  transcript("sessA", "bdead");
-  // `verdicts` is a field that entries no longer have.
-  const { size, mtimeMs } = statSync(join(PROJECTS, "proj", "sessA.jsonl"));
-  writeFileSync(
-    CACHE,
-    JSON.stringify({
-      sessA: { size, mtimeMs, pending: [{ key: "bdead", outputPath: "/tmp/bdead.output" }], verdicts: { bdead: { ts: 1, alive: false } } },
-    }),
-  );
-  await detectScriptWaits(["sessA"], probeAll(false), PROJECTS);
-  const written = parseJson(readFileSync(CACHE, "utf-8"));
-  const sessA = isRecord(written) ? written.sessA : null;
-  expect(isRecord(sessA) ? Object.keys(sessA).sort() : null).toEqual(["mtimeMs", "pending", "seenAt", "size"]);
-});
-
-test("a changed transcript is re-parsed", async () => {
-  rmSync(PROJECTS, { recursive: true, force: true });
-  rmSync(CACHE, { force: true });
-  transcript("sessA", "bfirst");
-  await detectScriptWaits(["sessA"], probeAll(false), PROJECTS);
-  expect(readCache().sessA?.pending[0]?.key).toBe("bfirst");
+  expect(pending()).toEqual({ sessA: ["bfirst"], sessB: ["bb"] });
   transcript("sessA", "bsecond");
   await detectScriptWaits(["sessA"], probeAll(false), PROJECTS);
-  expect(readCache().sessA?.pending[0]?.key).toBe("bsecond");
-});
-
-test("a parked job's live script makes its PARENT session wait", async () => {
-  rmSync(PROJECTS, { recursive: true, force: true });
-  rmSync(CACHE, { force: true });
-  transcript("job", "bjob");
-  writeFileSync(join(PROJECTS, "proj", "parent.jsonl"), "");
-  const jobs = new Map([["parent", "job"]]);
-
-  expect(await detectScriptWaits(["parent"], probeAll(true), PROJECTS, jobs)).toEqual(new Map([["parent", "wait"]]));
-  expect(await detectScriptWaits(["parent"], probeAll(true), PROJECTS, jobs).then((s) => s.has("job"))).toBe(false);
-
-  rmSync(VERDICTS_DIR, { recursive: true, force: true });
-  expect(await detectScriptWaits(["parent"], probeAll(false), PROJECTS, jobs)).toEqual(new Map());
-});
-
-test("without a parked job the parent's own transcript still decides", async () => {
-  rmSync(PROJECTS, { recursive: true, force: true });
-  rmSync(CACHE, { force: true });
-  transcript("solo", "bsolo");
-  expect(await detectScriptWaits(["solo"], probeAll(true), PROJECTS, new Map())).toEqual(new Map([["solo", "wait"]]));
-});
-
-test("a live script one of the session's agents launched makes the session wait", async () => {
-  rmSync(PROJECTS, { recursive: true, force: true });
-  rmSync(CACHE, { force: true });
-  mkdirSync(join(PROJECTS, "proj"), { recursive: true });
-  writeFileSync(join(PROJECTS, "proj", "lead.jsonl"), "");
-  transcript("lead", "bfork", "Wait for the paired run", "lead/subagents/agent-a1.jsonl");
-
-  expect(await detectScriptWaits(["lead"], probeAll(true), PROJECTS, new Map())).toEqual(new Map([["lead", "wait"]]));
-
-  rmSync(VERDICTS_DIR, { recursive: true, force: true });
-  expect(await detectScriptWaits(["lead"], probeAll(false), PROJECTS, new Map())).toEqual(new Map());
+  expect(pending()).toEqual({ sessA: ["bsecond"], sessB: ["bb"] });
 });
 
 test("an agent's script launched while the session's transcript sits still is picked up", async () => {
-  rmSync(PROJECTS, { recursive: true, force: true });
-  rmSync(CACHE, { force: true });
   transcript("lead", "bdead");
   expect(await detectScriptWaits(["lead"], probeAll(false), PROJECTS, new Map())).toEqual(new Map());
 

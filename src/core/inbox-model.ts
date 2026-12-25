@@ -153,7 +153,7 @@ function localYMD(t: number): string {
 }
 
 /** By calendar day, never 24h multiples: a clock-change day is 23 or 25 hours long. */
-export function addDays(now: number, days: number): string {
+function addDays(now: number, days: number): string {
   const dt = new Date(now);
   dt.setDate(dt.getDate() + days);
   return localYMD(dt.getTime());

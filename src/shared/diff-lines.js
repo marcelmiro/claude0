@@ -62,7 +62,7 @@ export function parseDiffLines(patch) {
  * @param {DiffLine[]} lines
  * @returns {{unit: number, tabs: boolean}}
  */
-export function indentUnit(lines) {
+function indentUnit(lines) {
   /** @type {Map<number, number>} */
   const steps = new Map();
   let tabs = false;

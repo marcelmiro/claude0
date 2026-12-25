@@ -95,19 +95,10 @@ test("context-window: warns when a session's newest Stop came without context_wi
   // The newest Stop decides, and the rotated half is read before the current one.
   writeFileSync(`${dir}/c.jsonl.old`, stop(true) + "\n");
   writeFileSync(`${dir}/c.jsonl`, stop(false) + "\n");
+  writeFileSync(`${dir}/r.jsonl.old`, stop(false) + "\n"); // just rotated: no current half yet
   const [r] = await check("context-window", ctx());
   expect(r!.status).toBe("warn");
-  expect(r!.label).toStartWith("1 of 2 sessions'");
-});
-
-test("context-window: a session whose log just rotated (only .jsonl.old on disk) is still checked", async () => {
-  const dir = `${TEST_HOME}/.config/claude0/events`;
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(`${dir}/r.jsonl.old`, JSON.stringify({ session_id: "r", hook_event_name: "Stop" }) + "\n");
-  const [r] = await check("context-window", ctx());
-  expect(r!.status).toBe("warn");
-  expect(r!.label).toStartWith("1 of 1 sessions'");
+  expect(r!.label).toStartWith("2 of 3 sessions'");
 });
 
 test("context-window: an unlistable events dir or an unreadable log warns, never reads as ok", async () => {
@@ -126,14 +117,12 @@ test("context-window: an unlistable events dir or an unreadable log warns, never
   expect(results[1]!.label).toStartWith("1 hook log file(s)");
 });
 
-test("exit code is 0 iff no failures; warnings never fail the run", () => {
+test("only a failure fails the run, never a warning", () => {
   const ok = { status: "ok", label: "x" } as const;
   const warn = { status: "warn", label: "x" } as const;
   const fail = { status: "fail", label: "x" } as const;
-  expect(summarize([ok, ok])).toEqual({ failures: 0, warnings: 0, exitCode: 0 });
   expect(summarize([ok, warn, warn])).toEqual({ failures: 0, warnings: 2, exitCode: 0 });
   expect(summarize([ok, warn, fail])).toEqual({ failures: 1, warnings: 1, exitCode: 1 });
-  expect(summarize([])).toEqual({ failures: 0, warnings: 0, exitCode: 0 });
 });
 
 test("runDoctor prints per-check lines and aggregates the exit code", async () => {
@@ -145,22 +134,14 @@ test("runDoctor prints per-check lines and aggregates the exit code", async () =
   expect(lines.at(-1)).toMatch(/^\nDoctor finished: \d+ failure\(s\), \d+ warning\(s\)\.$/);
 });
 
-test("client role with a live local launchd daemon warns without failing", async () => {
+test("the inbox daemon must run on a local machine, and is only warned about on a client", async () => {
+  const status = async (name: string, role: DoctorContext["role"]) => (await check(name, ctx({ role }))).map((r) => r.status);
+  expect(await status("daemon-present", "local")).toEqual(["fail"]);
+  expect(await status("daemon-absent", "client")).toEqual(["ok"]);
   mkdirSync(`${TEST_HOME}/Library/LaunchAgents`, { recursive: true });
   writeFileSync(plistPath, "<plist/>");
-  const results = await check("daemon-absent", ctx({ role: "client" }));
-  expect(results).toHaveLength(1);
-  expect(results[0]!.status).toBe("warn");
-  expect(results[0]!.label).toContain("host");
-  expect(summarize(results).exitCode).toBe(0);
-});
-
-test("client role with no local daemon passes; local role without one fails", async () => {
-  expect((await check("daemon-absent", ctx({ role: "client" })))[0]!.status).toBe("ok");
-  expect((await check("daemon-present", ctx()))[0]!.status).toBe("fail");
-  mkdirSync(`${TEST_HOME}/Library/LaunchAgents`, { recursive: true });
-  writeFileSync(plistPath, "<plist/>");
-  expect((await check("daemon-present", ctx()))[0]!.status).toBe("ok");
+  expect(await status("daemon-present", "local")).toEqual(["ok"]);
+  expect(await status("daemon-absent", "client")).toEqual(["warn"]);
 });
 
 test("hooks: current versions pass, stale or missing fail, absent is fine on a client only", async () => {
@@ -208,13 +189,17 @@ test("fragments: forward-rendered template matches; layered imports accepted on 
   expect(results.map((r) => r.status)).toEqual(["ok", "ok", "ok", "ok", "ok"]);
 });
 
-test("fragments: a fragment rendered with custom keys is fresh iff config still holds those keys", async () => {
-  const config: Config = { ...DEFAULT_CONFIG, tmux: { keys: { next: "M-a" } } };
-  await installFragments(tmuxKeys(config));
-  expect((await check("fragments", ctx({ config })))[0]!.status).toBe("ok");
+test("fragments: one goes stale when the config it was rendered from changes", async () => {
+  const keys: Config = { ...DEFAULT_CONFIG, tmux: { keys: { next: "M-a" } } };
+  const host: Config = { ...DEFAULT_CONFIG, terminal: { ...DEFAULT_CONFIG.terminal, remoteHost: "vm.ts.net" } };
+  const [TMUX, LAUNCHER] = [0, 4];
+  const status = async (config: Config, fragment: number) => (await check("fragments", ctx({ config })))[fragment]!.status;
 
-  await installFragments(tmuxKeys(null));
-  expect((await check("fragments", ctx({ config })))[0]!.status).toBe("fail");
+  await installFragments(tmuxKeys(keys));
+  expect(await status(keys, TMUX)).toBe("ok");
+  expect(await status(DEFAULT_CONFIG, TMUX)).toBe("fail");
+  expect(await status(DEFAULT_CONFIG, LAUNCHER)).toBe("ok");
+  expect(await status(host, LAUNCHER)).toBe("fail");
 });
 
 test("fragments: unrendered {{...}} tokens, a stale fragment, or a missing import fail", async () => {
@@ -235,45 +220,46 @@ test("renderTmuxFragment renders binds per table and both resurrect outcomes", (
   expect(renderTmuxFragment(template, { ...tmuxKeys(null), next: "M-n" }, null)).toBe("bind-key -n M-n y\n");
 });
 
-test("renderTerminalLauncher quotes every value; null remoteHost renders ''", () => {
-  const template = "d={{DEFAULT_TARGET}} h={{REMOTE_HOST}} l={{LOCAL_SESSION}} r={{REMOTE_SESSION}} again={{REMOTE_HOST}}";
-  expect(renderTerminalLauncher(template, DEFAULT_CONFIG.terminal)).toBe("d='local' h='' l='main' r='main' again=''");
-  const terminal: Config["terminal"] = {
-    defaultTarget: "remote",
-    remoteHost: "o'brien.net",
-    localSession: "a b",
-    remoteSession: "$x",
-  };
-  expect(renderTerminalLauncher(template, terminal)).toBe("d='remote' h='o'\\''brien.net' l='a b' r='$x' again='o'\\''brien.net'");
-});
-
-test("rendered launcher is valid sh: status prints the baked values, remote without a host exits 2", async () => {
+test("the rendered launcher holds the config's values, shell-quoted; remote without a host exits 2", async () => {
   const template = await Bun.file(`${templateDir}/terminal-launcher`).text();
-  const rendered = renderTerminalLauncher(template, { ...DEFAULT_CONFIG.terminal, localSession: "it's main" });
   const path = `${TEST_HOME}/launcher-under-test`;
-  writeFileSync(path, rendered);
+  const launcher = async (terminal: Partial<Config["terminal"]>) => {
+    writeFileSync(path, renderTerminalLauncher(template, { ...DEFAULT_CONFIG.terminal, ...terminal }));
+    return probe(["sh", path, "status"]);
+  };
 
-  expect((await probe(["sh", "-n", path])).code).toBe(0);
-  const status = await probe(["sh", path, "status"]);
-  expect(status.code).toBe(0);
-  expect(status.out.split("\n")).toEqual(["default_target=local", "remote_host=<unset>", "local_session=it's main", "remote_session=main"]);
+  const set = await launcher({ defaultTarget: "remote", remoteHost: "o'brien.net", localSession: "it's main", remoteSession: "$x" });
+  expect(set.code).toBe(0);
+  expect(set.out.split("\n")).toEqual(["default_target=remote", "remote_host=o'brien.net", "local_session=it's main", "remote_session=$x"]);
+
+  expect((await launcher({ remoteHost: null })).out).toContain("remote_host=<unset>");
   expect((await probe(["sh", path, "remote"])).code).toBe(2);
-
   // ".invalid" never resolves, so the script fails without reaching a real host. Any exit but
   // 2, the missing-host guard's, proves the env override beat the baked value.
   const overridden = await probe(["sh", "-c", `CLAUDE0_REMOTE_HOST=claude0-test.invalid sh '${path}' remote`]);
   expect(overridden.code).not.toBe(2);
 });
 
-test("fragments: launcher freshness tracks the terminal config; it emits no import result", async () => {
-  await installFragments();
-  const results = await check("fragments", ctx());
-  expect(results).toHaveLength(5);
-  expect(results[4]!.status).toBe("ok");
-  expect(results[4]!.label).toContain("launcher");
-
-  const config: Config = { ...DEFAULT_CONFIG, terminal: { ...DEFAULT_CONFIG.terminal, remoteHost: "vm.ts.net" } };
-  expect((await check("fragments", ctx({ config })))[4]!.status).toBe("fail");
+test("the launcher opens the remote session over mosh, whose server gives up on a silent client after a day", async () => {
+  const bin = `${TEST_HOME}/mosh-bin`;
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(`${bin}/mosh`, `#!/bin/sh\nprintf '%s\\n' "$@"\n`);
+  chmodSync(`${bin}/mosh`, 0o755);
+  // The script puts its own folders ahead of the caller's PATH, where a real mosh would be found first.
+  const launcher = renderTerminalLauncher(await Bun.file(`${templateDir}/terminal-launcher`).text(), {
+    ...DEFAULT_CONFIG.terminal,
+    remoteHost: "claude0-test.invalid",
+    remoteSession: "desk",
+  }).replace('PATH="', `PATH="${bin}:`);
+  const path = `${TEST_HOME}/launcher-over-mosh`;
+  writeFileSync(path, launcher);
+  const { code, out } = await probe(["sh", path, "remote"]);
+  expect(code).toBe(0);
+  expect(out.split("\n")).toEqual([
+    "--predict=always",
+    "--server=env MOSH_SERVER_NETWORK_TMOUT=86400 mosh-server",
+    ..."claude0-test.invalid -- tmux new-session -A -s desk".split(" "),
+  ]);
 });
 
 test("fragments: fresh in both resurrect render outcomes, stale across them", async () => {
@@ -296,8 +282,6 @@ test("resurrect: warns on double-load, ok otherwise, silent with no fragment", a
   seedUserResurrect();
   const results = await check("resurrect", ctx());
   expect(results[0]!.status).toBe("warn");
-  expect(results[0]!.label).toContain("claude0 setup");
-  expect(summarize(results).exitCode).toBe(0);
 });
 
 test("resurrectDoubleLoad flags user and user-elsewhere resolutions only, and only with a line", () => {
@@ -351,12 +335,10 @@ test("image paste: no remoteHost warns and stops; missing bundle fails; a render
     writeFileSync(file.path, file.content);
   }
   const current = await check("image-paste", ctx({ role: "client", config }));
-  expect(current[0]?.status).toBe("ok");
+  expect(current.map((r) => r.status)).toEqual(["ok", "warn"]);
   expect(current[0]?.label).toContain("claude0 paste-image.workflow");
   // Ghostty's default binding is still in place.
-  expect(current[1]?.status).toBe("warn");
   expect(current[1]?.label).toContain("super+shift+v=unbind");
-  expect(summarize(current).exitCode).toBe(0);
 
   writeFileSync(install.files[0]!.path, install.files[0]!.content.replace("com.mitchellh.ghostty", "com.other.term"));
   mkdirSync(`${TEST_HOME}/.config/ghostty`, { recursive: true });

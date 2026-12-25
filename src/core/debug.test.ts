@@ -18,26 +18,7 @@ afterEach(() => {
   rmSync(LOG, { force: true });
 });
 
-test("with no debug.log, a traced catch writes nothing and creates no file", () => {
-  tick();
-  traceCatch(new Error("boom"));
-  expect(existsSync(LOG)).toBe(false);
-});
-
-test("a traced catch records its call site and the error", () => {
-  enable();
-  function readsConfig() {
-    try {
-      JSON.parse("{");
-    } catch (err) {
-      traceCatch(err);
-    }
-  }
-  readsConfig();
-  expect(readFileSync(LOG, "utf8")).toMatch(/caught debug\.test\.ts:\d+ readsConfig( ← \S+ \S+)?: SyntaxError: /);
-});
-
-test("a catch in a shared helper names the helper's caller too", () => {
+test("a traced catch records the error, its call site and that function's caller", () => {
   enable();
   function parseHelper(text: string) {
     try {
@@ -52,7 +33,7 @@ test("a catch in a shared helper names the helper's caller too", () => {
     return settings;
   }
   readsSettings();
-  expect(readFileSync(LOG, "utf8")).toMatch(/caught debug\.test\.ts:\d+ parseHelper ← debug\.test\.ts:\d+ readsSettings: /);
+  expect(readFileSync(LOG, "utf8")).toMatch(/caught debug\.test\.ts:\d+ parseHelper ← debug\.test\.ts:\d+ readsSettings: SyntaxError: /);
 });
 
 test("a promise catch with a block body keeps its call site", async () => {

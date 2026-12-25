@@ -4,20 +4,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { Glob } from "bun";
 import { CLAUDE_TITLES_DIR, claudeCommand, shellQuote } from "./launch-command";
 
-describe("shellQuote", () => {
-  test("leaves safe chars (incl. branch slashes) unquoted", () => {
-    expect(shellQuote("cursor/ev-4-x")).toBe("cursor/ev-4-x");
-    expect(shellQuote("/tmp/proj/c0-x")).toBe("/tmp/proj/c0-x");
-  });
-  test("single-quotes anything with shell metachars", () => {
-    expect(shellQuote("a b")).toBe("'a b'");
-    expect(shellQuote("x;rm -rf /")).toBe("'x;rm -rf /'");
-    expect(shellQuote("it's")).toBe("'it'\\''s'");
-  });
-  test("a free-text wake prompt survives the shell unchanged", async () => {
-    const prompt = `it's $HOME; \`id\` "x" && echo pwned`;
-    expect(await Bun.$`sh -c ${`printf %s ${shellQuote(prompt)}`}`.text()).toBe(prompt);
-  });
+test("shellQuote: any text reaches the command as one unchanged word", async () => {
+  for (const text of ["cursor/ev-4-x", "a b", "", "x;rm -rf /", `it's $HOME; \`id\` "x" && echo pwned`])
+    expect(await Bun.$`sh -c ${`printf '%s|' ${shellQuote(text)}`}`.text()).toBe(`${text}|`);
 });
 
 describe("claudeCommand", () => {

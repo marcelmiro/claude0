@@ -9,21 +9,15 @@ function onBuild(build: string) {
 
 afterEach(() => Reflect.deleteProperty(globalThis, "document"));
 
-test("a saved body reads back in the build that saved it", () => {
+test("a saved body reads back only in the build that saved it", () => {
+  const body = [{ id: "s1" }];
   onBuild("b1");
-  expect(savedBody(saveBody([{ id: "s1" }]))).toEqual([{ id: "s1" }]);
-});
-
-test("a body another build saved, an unstamped one, or none reads as null", () => {
-  onBuild("b1");
-  const kept = saveBody([{ id: "s1" }]);
+  const kept = saveBody(body);
+  expect(savedBody(kept)).toEqual(body);
+  expect(savedBody(JSON.stringify(body))).toBeNull(); // saved before bodies carried a build
+  expect(savedBody(null)).toBeNull();
   onBuild("b2");
   expect(savedBody(kept)).toBeNull();
-  expect(savedBody(JSON.stringify([{ id: "s1" }]))).toBeNull();
-  expect(savedBody(null)).toBeNull();
-});
-
-test("a page with no build stamp keeps no saved copy", () => {
-  onBuild("");
-  expect(savedBody(saveBody([{ id: "s1" }]))).toBeNull();
+  onBuild(""); // a page the bridge didn't stamp
+  expect(savedBody(saveBody(body))).toBeNull();
 });

@@ -83,7 +83,7 @@ export async function scanEditDir(
   }
 }
 
-export async function liveEditDir(scan: EditScan | null | undefined, fallback: string): Promise<string> {
+async function liveEditDir(scan: EditScan | null | undefined, fallback: string): Promise<string> {
   if (!scan?.dir || scan.dir === fallback) return fallback;
   try {
     return (await stat(scan.dir)).isDirectory() ? scan.dir : fallback;

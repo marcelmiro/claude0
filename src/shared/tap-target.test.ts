@@ -1,39 +1,20 @@
 import { test, expect } from "bun:test";
 import { tapTarget } from "./tap-target.js";
 
-const NOW = Date.UTC(2026, 6, 27, 12, 0, 0);
-const ago = (ms: number) => NOW - ms;
-
-test("tapped notification vanished from the shade → open that session", () => {
-  expect(tapTarget({ s1: ago(3_000) }, [], NOW)).toBe("s1");
-});
-
-test("notification still in the shade → opened some other way, stay put", () => {
-  expect(tapTarget({ s1: ago(3_000) }, ["s1"], NOW)).toBe(null);
-});
-
-test("tapping one of several attributes only the vanished one", () => {
-  const pushed = { s1: ago(3_000), s2: ago(9_000), s3: ago(1_000) };
-  expect(tapTarget(pushed, ["s1", "s3"], NOW)).toBe("s2");
-});
-
-test("several vanished at once is unattributable — never guess", () => {
-  const pushed = { s1: ago(3_000), s2: ago(9_000) };
-  expect(tapTarget(pushed, [], NOW)).toBe(null);
-});
-
-test("a push older than the TTL no longer counts as a tap", () => {
-  expect(tapTarget({ s1: ago(120_001) }, [], NOW)).toBe(null);
-  expect(tapTarget({ s1: ago(119_999) }, [], NOW)).toBe("s1");
-});
-
-test("expired entries are ignored, not counted toward ambiguity", () => {
-  const pushed = { old: ago(300_000), fresh: ago(2_000) };
-  expect(tapTarget(pushed, [], NOW)).toBe("fresh");
-});
-
-test("no recorded pushes → nothing to attribute", () => {
-  expect(tapTarget({}, [], NOW)).toBe(null);
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a missing map, which the JSDoc does not admit
-  expect(tapTarget(null as never, [], NOW)).toBe(null);
+test("the tapped session is the one recent push gone from the shade, and several are never guessed at", () => {
+  const NOW = Date.UTC(2026, 6, 27, 12, 0, 0);
+  const cases: [name: string, sentMsAgo: Record<string, number>, shown: string[], want: string | null][] = [
+    ["one, gone", { s1: 3_000 }, [], "s1"],
+    ["one, still shown: opened some other way", { s1: 3_000 }, ["s1"], null],
+    ["one of three gone", { s1: 3_000, s2: 9_000, s3: 1_000 }, ["s1", "s3"], "s2"],
+    ["two gone", { s1: 3_000, s2: 9_000 }, [], null],
+    ["just under two minutes old", { s1: 119_999 }, [], "s1"],
+    ["just over", { s1: 120_001 }, [], null],
+    ["an old one beside a fresh one", { old: 300_000, fresh: 2_000 }, [], "fresh"],
+    ["no push", {}, [], null],
+  ];
+  for (const [name, sentMsAgo, shown, want] of cases) {
+    const pushed = Object.fromEntries(Object.entries(sentMsAgo).map(([id, ms]) => [id, NOW - ms]));
+    expect(tapTarget(pushed, shown, NOW), name).toBe(want);
+  }
 });

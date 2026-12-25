@@ -1,201 +1,174 @@
 /**
- * The installed `pretooluse.sh` against a stubbed `tmux`. A hold stalls the session for up to 600s
- * per call, so an away session must not block on calls Claude would auto-approve, or when no phone
- * is watching (nobody could answer). Tools that can prompt, with a phone watching, must block-poll.
+ * When the installed PreToolUse hooks hold a call for the phone, against a stubbed `tmux`. A hold stalls
+ * the session until it is answered, so one nobody can answer, or that Claude wouldn't have asked about,
+ * must never start. What an answer does is in e2e/sessions.test.ts.
  */
 
 import "../test/helpers/home";
 import { TEST_HOME } from "../test/helpers/home";
 import { test, expect, beforeAll } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { setup } from "./cli";
 
-const hookPath = `${TEST_HOME}/.config/claude0/hooks/pretooluse.sh`;
+const configDir = `${TEST_HOME}/.config/claude0`;
+const phoneMarker = `${configDir}/bridge-consumer`;
+const paneFile = `${configDir}/panes/%1`;
+const pendingDir = `${configDir}/pending`;
+const held = `${pendingDir}/itest.json`;
+const decision = `${configDir}/decisions/itest.json`;
 const stubBin = `${TEST_HOME}/stub-bin`;
-const decisionsDir = `${TEST_HOME}/.config/claude0/decisions`;
-const pendingDir = `${TEST_HOME}/.config/claude0/pending`;
+
+function stub(path: string, script: string): void {
+  writeFileSync(path, `#!/bin/bash\n${script}\n`);
+  chmodSync(path, 0o755);
+}
 
 beforeAll(async () => {
   // Test files share TEST_HOME, and `setup()` rewrites a script only when the installed
   // HOOK_VERSION is older, so another file's script would be tested instead. A leftover client
   // role in the config would skip the hook install.
-  rmSync(hookPath, { force: true });
-  rmSync(`${TEST_HOME}/.config/claude0/config.json`, { force: true });
+  rmSync(`${configDir}/hooks`, { recursive: true, force: true });
+  rmSync(`${configDir}/config.json`, { force: true });
   await setup();
-
-  // Answers as a detached session unless STUB_ACTIVITY=<epoch seconds> is set. The client_activity
-  // branch must come before the list-clients one: its arguments match both.
-  rmSync(stubBin, { recursive: true, force: true });
-  mkdirSync(stubBin, { recursive: true });
-  writeFileSync(
+  mkdirSync(`${configDir}/panes`, { recursive: true });
+  mkdirSync(`${configDir}/decisions`, { recursive: true });
+  mkdirSync(`${stubBin}/mac`, { recursive: true });
+  // No client is attached unless STUB_ACTIVITY (epoch seconds) is set. The client_activity branch
+  // must come before the list-clients one: its arguments match both.
+  stub(
     `${stubBin}/tmux`,
-    `#!/bin/bash\ncase "$*" in\n  *display-message*) echo "fakesess" ;;\n  *client_activity*) [ -n "$STUB_ACTIVITY" ] && echo "$STUB_ACTIVITY" ;;\n  *list-clients*) [ -n "$STUB_ACTIVITY" ] && echo "client0: fakesess" ;;\n  *) : ;;\nesac\n`,
+    `case "$*" in
+  *session_name*) echo "fakesess" ;;
+  *window_active*) echo "$STUB_FRONT" ;;
+  *client_activity*) [ -n "$STUB_ACTIVITY" ] && echo "$STUB_ACTIVITY" ;;
+  *list-clients*) [ -n "$STUB_ACTIVITY" ] && echo "client0: fakesess" ;;
+esac`,
   );
-  chmodSync(`${stubBin}/tmux`, 0o755);
+  stub(`${stubBin}/claude0`, `[ "$1" = question-hook ] && mkdir -p "${pendingDir}" && cat > "${held}"`);
+  stub(`${stubBin}/mac/stat`, `[ "$1 $2" = "-f %m" ] && exec ${Bun.which("stat")} -c %Y "$3"\nexit 1`);
 });
 
-interface HookResult {
-  exitCode: number;
-  stdout: string;
-  pendingWritten: boolean;
+interface Case {
+  payload?: Record<string, string>;
+  /** Seconds since the bridge last heard from a phone; null when none is open. */
+  phone?: number | null;
+  /** Seconds since the last key typed at the desk; no client is attached without it. */
+  typed?: number;
+  /** The pane's window is the one in front. */
+  front?: boolean;
+  tracked?: boolean;
+  /** `stat` takes only macOS's flags. */
+  mac?: boolean;
 }
 
-/** `phoneWatching` defaults to true, since the hold branch is unreachable without a fresh
- *  bridge-consumer marker. `clientActivity`: attached, last keystroke at that epoch (seconds). */
-async function runHook(
-  payload: { session_id: string },
-  opts: { timeoutMs?: number; phoneWatching?: boolean; clientActivity?: number } = {},
-): Promise<HookResult> {
-  const sessionId = payload.session_id;
-  rmSync(`${pendingDir}/${sessionId}.json`, { force: true });
-  const consumerMarker = `${TEST_HOME}/.config/claude0/bridge-consumer`;
-  if (opts.phoneWatching === false) rmSync(consumerMarker, { force: true });
-  else writeFileSync(consumerMarker, "");
-  const proc = Bun.spawn(["bash", hookPath], {
-    stdin: Buffer.from(JSON.stringify(payload)),
+function runHook(script: string, { payload, phone = 0, typed, front = true, tracked = true, mac }: Case = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  rmSync(pendingDir, { recursive: true, force: true });
+  rmSync(phoneMarker, { force: true });
+  rmSync(paneFile, { force: true });
+  if (phone !== null) {
+    writeFileSync(phoneMarker, "");
+    utimesSync(phoneMarker, now - phone, now - phone);
+  }
+  if (tracked) writeFileSync(paneFile, "itest");
+  return Bun.spawn(["bash", `${configDir}/hooks/${script}`], {
+    stdin: Buffer.from(
+      JSON.stringify({
+        session_id: "itest",
+        hook_event_name: "PreToolUse",
+        permission_mode: "default",
+        tool_name: "Bash",
+        tool_use_id: "toolu_itest",
+        ...payload,
+      }),
+    ),
     stdout: "pipe",
-    stderr: "pipe",
     env: {
       ...process.env,
       HOME: TEST_HOME,
-      PATH: `${stubBin}:${process.env.PATH}`,
+      PATH: `${mac ? `${stubBin}/mac:` : ""}${stubBin}:${process.env.PATH}`,
       TMUX_PANE: "%1",
-      ...(opts.clientActivity !== undefined ? { STUB_ACTIVITY: String(opts.clientActivity) } : {}),
+      STUB_FRONT: front ? "1" : "0",
+      STUB_ACTIVITY: typed === undefined ? "" : String(now - typed),
     },
   });
-
-  // A blocked hook never exits on its own here: kill it, and take a written pending file as
-  // proof that it blocked.
-  const timeoutMs = opts.timeoutMs ?? 0;
-  let timer: Timer | undefined;
-  if (timeoutMs > 0) timer = setTimeout(() => proc.kill(), timeoutMs);
-  const exitCode = await proc.exited;
-  if (timer) clearTimeout(timer);
-
-  return {
-    exitCode,
-    stdout: await new Response(proc.stdout).text(),
-    pendingWritten: existsSync(`${pendingDir}/${sessionId}.json`),
-  };
 }
 
-const base = (overrides: object) => ({
-  session_id: "itest",
-  hook_event_name: "PreToolUse",
-  transcript_path: "/tmp/x",
-  cwd: "/tmp",
-  permission_mode: "default",
-  tool_use_id: "toolu_itest",
-  ...overrides,
-});
+/** Waits for the hook to hold its call or to exit. */
+async function settled(proc: ReturnType<typeof runHook>): Promise<void> {
+  while (proc.exitCode === null && !(existsSync(held) && readFileSync(held, "utf8").endsWith("}\n"))) await Bun.sleep(5);
+}
 
-test("detached + read-only tool (Read) exits neutral — no block, no pending", async () => {
-  // If the gate goes missing the hook blocks: the timeout makes that a failure, not a hang.
-  const r = await runHook(base({ tool_name: "Read", tool_input: { file_path: "/etc/hosts" } }), { timeoutMs: 5000 });
-  expect(r.exitCode).toBe(0);
-  expect(r.stdout.trim()).toBe("");
-  expect(r.pendingWritten).toBe(false);
-});
+/** Whether the hook held the call. One that does would never exit here, so it is killed; one that doesn't leaves the call to Claude. */
+async function holds(script: string, c: Case): Promise<boolean> {
+  const proc = runHook(script, c);
+  await settled(proc);
+  if (proc.exitCode === null) {
+    // Readers probe this pid to tell a hold from one whose hook was killed.
+    expect(JSON.parse(readFileSync(held, "utf8"))).toMatchObject({ pid: proc.pid, tool_use_id: "toolu_itest" });
+    proc.kill();
+    await proc.exited;
+    return true;
+  }
+  expect(proc.exitCode).toBe(0);
+  expect(await new Response(proc.stdout).text()).toBe("");
+  return existsSync(held);
+}
 
-test("detached + Agent (subagent dispatch) exits neutral", async () => {
-  const r = await runHook(base({ tool_name: "Agent", session_id: "itest-agent" }), { timeoutMs: 5000 });
-  expect(r.exitCode).toBe(0);
-  expect(r.pendingWritten).toBe(false);
-});
+/** Each case forks some twenty processes: over the default 5s on a busy machine. */
+const SLOW = 30_000;
 
-test("detached + subagent tool call exits neutral", async () => {
-  const r = await runHook(
-    base({
-      agent_id: "a11876444fb3fbef8",
-      agent_type: "Explore",
-      tool_name: "Bash",
-      session_id: "itest-subagent",
-      tool_input: { command: "git status --short" },
-    }),
-    { timeoutMs: 1000 },
-  );
-  expect(r.exitCode).toBe(0);
-  expect(r.stdout.trim()).toBe("");
-  expect(r.pendingWritten).toBe(false);
-});
+const BOTH: [string, Case, boolean][] = [
+  ["nobody at the desk", {}, true],
+  ["a client attached, its last key over a minute ago", { typed: 70 }, true],
+  ["someone typing at the desk", { typed: 30 }, false],
+  ["no phone open", { phone: null }, false],
+  ["a phone not heard from for a minute", { phone: 60 }, false],
+  ["a phone open, on macOS", { mac: true }, true],
+];
 
-test("detached + bypassPermissions mode never blocks, even for Bash", async () => {
-  const r = await runHook(
-    base({ tool_name: "Bash", permission_mode: "bypassPermissions", session_id: "itest-bypass", tool_input: { command: "rm -rf x" } }),
-    { timeoutMs: 5000 },
-  );
-  expect(r.exitCode).toBe(0);
-  expect(r.pendingWritten).toBe(false);
-});
+test(
+  "an approval is held only for a phone, and only when Claude would ask",
+  async () => {
+    const cases: [string, Case, boolean][] = [
+      ...BOTH,
+      ["a read-only tool", { payload: { tool_name: "Read" } }, false],
+      ["a subagent's dispatch", { payload: { tool_name: "Agent" } }, false],
+      ["a subagent's own call", { payload: { agent_id: "a11876444fb3fbef8" } }, false],
+      ["bypassPermissions mode", { payload: { permission_mode: "bypassPermissions" } }, false],
+      ["auto mode", { payload: { permission_mode: "auto" } }, false],
+      ["a question, which has its own hook", { payload: { tool_name: "AskUserQuestion" } }, false],
+    ];
+    for (const [name, c, want] of cases) expect(await holds("pretooluse.sh", c), name).toBe(want);
+  },
+  SLOW,
+);
 
-test("detached + auto mode never blocks, even for Bash", async () => {
-  const r = await runHook(
-    base({ tool_name: "Bash", permission_mode: "auto", session_id: "itest-auto", tool_input: { command: "cat big-file | head -450" } }),
-    { timeoutMs: 5000 },
-  );
-  expect(r.exitCode).toBe(0);
-  expect(r.pendingWritten).toBe(false);
-});
+test(
+  "a question is held only for a phone, and only in a pane claude0 tracks",
+  async () => {
+    const cases: [string, Case, boolean][] = [
+      ...BOTH,
+      ["typing in another window", { typed: 5, front: false }, true],
+      ["a pane claude0 doesn't track", { tracked: false }, false],
+    ];
+    for (const [name, c, want] of cases) expect(await holds("question-pretooluse.sh", c), name).toBe(want);
+  },
+  SLOW,
+);
 
-test("no watching phone (no bridge-consumer marker) never blocks — desk prompt + push instead", async () => {
-  const r = await runHook(base({ tool_name: "Bash", session_id: "itest-nophone", tool_input: { command: "echo hi" } }), {
-    timeoutMs: 5000,
-    phoneWatching: false,
+test.each([
+  ["allow", "deny", {}],
+  ["deny", "allow", { permissionDecisionReason: "no" }],
+])("the phone's %s reaches Claude, and never one left over from another call", async (mine, other, more) => {
+  writeFileSync(decision, JSON.stringify({ decision: other, tool_use_id: "toolu_other" }));
+  const proc = runHook("pretooluse.sh");
+  await settled(proc);
+  await Bun.sleep(300); // time to read the wrong one
+  writeFileSync(decision, JSON.stringify({ decision: mine, reason: "no", tool_use_id: "toolu_itest" }));
+  expect(await proc.exited).toBe(0);
+  expect(await new Response(proc.stdout).json()).toEqual({
+    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: mine, ...more },
   });
-  expect(r.exitCode).toBe(0);
-  expect(r.stdout.trim()).toBe("");
-  expect(r.pendingWritten).toBe(false);
-});
-
-test("attached-but-idle desk + watching phone blocks for the phone", async () => {
-  const staleKeystroke = Math.floor(Date.now() / 1000) - 300;
-  const r = await runHook(base({ tool_name: "Bash", session_id: "itest-idle", tool_input: { command: "echo hi" } }), {
-    timeoutMs: 2000,
-    clientActivity: staleKeystroke,
-  });
-  expect(r.pendingWritten).toBe(true);
-});
-
-test("a recent desk keystroke wins over a watching phone — no block", async () => {
-  const freshKeystroke = Math.floor(Date.now() / 1000) - 5;
-  const r = await runHook(base({ tool_name: "Bash", session_id: "itest-fresh", tool_input: { command: "echo hi" } }), {
-    timeoutMs: 5000,
-    clientActivity: freshKeystroke,
-  });
-  expect(r.exitCode).toBe(0);
-  expect(r.pendingWritten).toBe(false);
-});
-
-test("the blocked hook stamps its OWN pid on the marker (readers probe it for liveness)", async () => {
-  // Read while the hook is still blocked: it removes the marker before it exits.
-  const sid = "itest-pid";
-  rmSync(`${decisionsDir}/${sid}.json`, { force: true });
-  rmSync(`${pendingDir}/${sid}.json`, { force: true });
-  writeFileSync(`${TEST_HOME}/.config/claude0/bridge-consumer`, ""); // a phone is watching
-  const payload = base({ tool_name: "Bash", session_id: sid, tool_input: { command: "echo hi" } });
-  const proc = Bun.spawn(["bash", hookPath], {
-    stdin: Buffer.from(JSON.stringify(payload)),
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...process.env, HOME: TEST_HOME, PATH: `${stubBin}:${process.env.PATH}`, TMUX_PANE: "%1" },
-  });
-
-  const marker = `${pendingDir}/${sid}.json`;
-  for (let i = 0; i < 100 && !existsSync(marker); i++) await Bun.sleep(50);
-  const raw = JSON.parse(readFileSync(marker, "utf8"));
-  proc.kill();
-  await proc.exited;
-
-  // The exact pid, not a typeof check, so a broken `$$` escape in the template can't slip through.
-  expect(raw).toMatchObject({ pid: proc.pid });
-});
-
-test("detached + Bash (default mode) STILL block-polls and honors an allow decision", async () => {
-  // Placed up front, so the first poll finds it: the allow JSON proves the call took the block branch.
-  const sid = "itest-bash";
-  mkdirSync(decisionsDir, { recursive: true });
-  writeFileSync(`${decisionsDir}/${sid}.json`, JSON.stringify({ decision: "allow" }));
-  const r = await runHook(base({ tool_name: "Bash", session_id: sid, tool_input: { command: "echo hi" } }), { timeoutMs: 5000 });
-  expect(r.exitCode).toBe(0);
-  expect(r.stdout).toContain('"permissionDecision":"allow"');
+  expect([held, decision].filter(existsSync)).toEqual([]);
 });

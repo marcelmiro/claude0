@@ -1,10 +1,10 @@
 import "../../test/helpers/home";
 import { TEST_HOME } from "../../test/helpers/home";
 import { test, expect } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { HOST_PACKAGES, SYSCTL_FILE, planProvision, executeProvision, guidedStops, ensureBridgeEnv, renderDryRun } from "./provision";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { planProvision, executeProvision, renderDryRun } from "./provision";
 import { PRODUCT_UNITS } from "./doctor";
-import type { Command, ProvisionContext, ProvisionStep, SystemState } from "./provision";
+import type { Command, ProvisionContext, SystemState } from "./provision";
 
 const ctx: ProvisionContext = {
   home: TEST_HOME,
@@ -45,241 +45,219 @@ function satisfied(overrides: Partial<SystemState> = {}): SystemState {
   };
 }
 
-function step(steps: ProvisionStep[], id: string): ProvisionStep {
-  const found = steps.find((s) => s.id === id);
-  if (!found) throw new Error(`no step ${id}`);
-  return found;
-}
+const step = (id: string, overrides: Partial<SystemState> = {}, over: Partial<ProvisionContext> = {}) =>
+  planProvision(satisfied(overrides), { ...ctx, ...over }).find((s) => s.id === id);
 
-test("steps are batched sudo-first in the notes' execution order", () => {
+test("a satisfied host only has its units enabled again, and sudo steps come before the user's", () => {
   const steps = planProvision(satisfied(), ctx);
-  expect(steps.map((s) => s.id)).toEqual([
-    "packages",
-    "login-shell",
-    "sysctl",
-    "swap",
-    "timezone",
-    "journald",
-    "needrestart",
-    "apparmor",
-    "linger",
-    "tailscale-install",
-    "tailscale-serve",
-    "bun",
-    "claude",
-    "units",
-    "units-enable",
-    "bridge-port",
-  ]);
-  const firstUser = steps.findIndex((s) => s.scope === "user");
-  expect(steps.slice(0, firstUser).every((s) => s.scope === "sudo")).toBe(true);
-  expect(steps.slice(firstUser).every((s) => s.scope === "user")).toBe(true);
+  expect(steps.filter((s) => s.verdict !== "done").map((s) => s.id)).toEqual(["units-enable"]);
+  const scopes = steps.map((s) => s.scope);
+  expect(scopes).toEqual(scopes.toSorted());
 });
 
-test("a satisfied host plans no runnable step (units-enable stays idempotent)", () => {
-  const steps = planProvision(satisfied(), ctx);
-  const runnable = steps.filter((s) => s.verdict === "run").map((s) => s.id);
-  expect(runnable).toEqual(["units-enable"]);
+test("every step reports itself, whatever the host already has", () => {
+  const ids = (state: SystemState) => planProvision(state, ctx).map((s) => s.id);
+  const bare = Object.fromEntries(Object.entries(satisfied()).map(([key, value]) => [key, value === true ? false : value]));
+  expect(ids(satisfied())).toEqual(ids(satisfied(bare)));
+  expect(ids(satisfied())).toEqual(ids(satisfied({ ...bare, systemd: true, tailscalePresent: true, tailscaleUp: true })));
 });
 
-test("packages: jq is dropped, netcat-openbsd is in, missing installs via one apt pass", () => {
-  expect(HOST_PACKAGES).not.toContain("jq");
-  expect(HOST_PACKAGES).toContain("netcat-openbsd");
-  const steps = planProvision(satisfied({ missingPackages: ["netcat-openbsd", "earlyoom"] }), ctx);
-  const packages = step(steps, "packages");
-  expect(packages.verdict).toBe("run");
-  expect(packages.commands[0]!.argv).toEqual(["sudo", "apt-get", "update", "-qq"]);
-  expect(packages.commands[1]!.argv).toEqual([
-    "sudo",
-    "DEBIAN_FRONTEND=noninteractive",
-    "apt-get",
-    "install",
-    "-y",
-    "-qq",
-    "netcat-openbsd",
-    "earlyoom",
-  ]);
-});
-
-test("login shell: chsh only when the passwd entry differs; targets /usr/bin/zsh before zsh exists", () => {
-  expect(step(planProvision(satisfied(), ctx), "login-shell").verdict).toBe("done");
-  const pending = step(planProvision(satisfied({ loginShell: "/bin/bash", zshPath: null }), ctx), "login-shell");
-  expect(pending.verdict).toBe("run");
-  expect(pending.commands).toEqual([{ argv: ["sudo", "chsh", "-s", "/usr/bin/zsh", "marcel"] }]);
-});
-
-test("sysctl: writes the claude0-named file and reloads", () => {
-  const fresh = step(planProvision(satisfied({ sysctlFilePresent: false }), ctx), "sysctl");
-  expect(fresh.verdict).toBe("run");
-  expect(fresh.commands.map((c) => c.argv)).toEqual([
-    ["sudo", "tee", SYSCTL_FILE],
-    ["sudo", "sysctl", "--system"],
-  ]);
-  expect(fresh.commands[0]!.stdin).toContain("fs.inotify.max_user_watches = 1048576");
-
-  expect(step(planProvision(satisfied(), ctx), "sysctl").verdict).toBe("done");
-});
-
-test("swap: honours --swap-gb, skips the fstab append when already recorded, blocked without systemd", () => {
-  const swap = step(planProvision(satisfied({ swapActive: false, fstabHasSwap: false }), { ...ctx, swapGb: 8 }), "swap");
-  expect(swap.message).toContain("8G");
-  expect(swap.commands.map((c) => c.argv)).toEqual([
-    ["sudo", "fallocate", "-l", "8G", "/swapfile"],
-    ["sudo", "chmod", "600", "/swapfile"],
-    ["sudo", "mkswap", "/swapfile"],
-    ["sudo", "swapon", "/swapfile"],
-    ["sudo", "tee", "-a", "/etc/fstab"],
-  ]);
-  const recorded = step(planProvision(satisfied({ swapActive: false }), ctx), "swap");
-  expect(recorded.commands.map((c) => c.argv)).not.toContainEqual(["sudo", "tee", "-a", "/etc/fstab"]);
-  expect(step(planProvision(satisfied({ swapActive: false, systemd: false }), ctx), "swap").verdict).toBe("blocked");
-  expect(step(planProvision(satisfied(), ctx), "swap").verdict).toBe("done");
-});
-
-test("timezone: defaults to the wanted zone, runs only on mismatch, blocked without timedatectl", () => {
-  expect(step(planProvision(satisfied(), ctx), "timezone").verdict).toBe("done");
-  const change = step(planProvision(satisfied({ timezone: "Etc/UTC" }), ctx), "timezone");
-  expect(change.commands).toEqual([{ argv: ["sudo", "timedatectl", "set-timezone", "Europe/London"] }]);
-  expect(step(planProvision(satisfied({ timezone: null }), ctx), "timezone").verdict).toBe("blocked");
-});
-
-test("needrestart and apparmor keep their compound guards", () => {
-  expect(step(planProvision(satisfied({ needrestartConfPresent: false }), ctx), "needrestart").verdict).toBe("run");
-  expect(step(planProvision(satisfied({ needrestartDirPresent: false, needrestartConfPresent: false }), ctx), "needrestart").verdict).toBe(
-    "done",
-  );
-  const noParser = step(planProvision(satisfied({ apparmorProfilePresent: false, apparmorParserPresent: false }), ctx), "apparmor");
-  expect(noParser.commands.map((c) => c.argv)).toEqual([["sudo", "tee", "/etc/apparmor.d/bwrap"]]);
-  expect(step(planProvision(satisfied({ apparmorDirPresent: false, apparmorProfilePresent: false }), ctx), "apparmor").verdict).toBe(
-    "done",
-  );
-});
-
-test("tailscale: installer only when missing; serve is guided-stop when not up, runs when up and unserved", () => {
-  expect(step(planProvision(satisfied(), ctx), "tailscale-install").verdict).toBe("done");
-  const install = step(
-    planProvision(satisfied({ tailscalePresent: false, tailscaleUp: false, tailscaleServing: false }), ctx),
-    "tailscale-install",
-  );
-  expect(install.commands[0]!.argv[2]).toContain("https://tailscale.com/install.sh");
-  expect(install.commands[0]!.argv[2]).toStartWith("set -o pipefail; ");
-  expect(step(planProvision(satisfied({ tailscaleUp: false, tailscaleServing: false }), ctx), "tailscale-serve").verdict).toBe("blocked");
-  const serve = step(planProvision(satisfied({ tailscaleServing: false }), { ...ctx, bridgePort: "9000" }), "tailscale-serve");
-  expect(serve.commands).toEqual([{ argv: ["sudo", "tailscale", "serve", "--bg", "--https=9000", "9000"] }]);
-});
-
-test("bun/claude install via the official installer scripts only when missing", () => {
-  expect(step(planProvision(satisfied(), ctx), "bun").verdict).toBe("done");
-  expect(step(planProvision(satisfied(), ctx), "claude").verdict).toBe("done");
-  const steps = planProvision(satisfied({ bunPresent: false, claudePresent: false, claudeAuthed: false }), ctx);
-  // Without pipefail a failed curl feeds the shell empty stdin and the step passes.
-  expect(step(steps, "bun").commands[0]!.argv[2]).toStartWith("set -o pipefail; ");
-  expect(step(steps, "bun").commands[0]!.argv[2]).toContain("https://bun.sh/install");
-  expect(step(steps, "claude").commands[0]!.argv[2]).toStartWith("set -o pipefail; ");
-  expect(step(steps, "claude").commands[0]!.argv[2]).toContain("https://claude.ai/install.sh");
-});
-
-test("units: stale product units are copied from config/units and all four enabled independently", () => {
-  const steps = planProvision(satisfied({ staleUnits: ["tmux.service", "claude0-daemon.service"] }), ctx);
-  const units = step(steps, "units");
-  expect(units.commands.map((c) => c.argv)).toEqual([
-    ["mkdir", "-p", `${TEST_HOME}/.config/systemd/user`],
-    ["cp", `${ctx.unitsDir}/tmux.service`, `${TEST_HOME}/.config/systemd/user/tmux.service`],
-    ["cp", `${ctx.unitsDir}/claude0-daemon.service`, `${TEST_HOME}/.config/systemd/user/claude0-daemon.service`],
-  ]);
-  const enable = step(steps, "units-enable");
-  expect(enable.commands[0]!.argv).toEqual(["systemctl", "--user", "daemon-reload"]);
-  const enables = enable.commands.slice(1);
-  expect(enables.map((c) => c.argv[3])).toEqual([...PRODUCT_UNITS]);
-  expect(enables.every((c) => c.allowFailure === true)).toBe(true);
-  expect(steps.flatMap((s) => s.commands).some((c) => c.argv.join(" ").includes("snapshot-check"))).toBe(false);
-  const blocked = planProvision(satisfied({ systemd: false, staleUnits: ["tmux.service"] }), ctx);
-  expect(step(blocked, "units").verdict).toBe("blocked");
-  expect(step(blocked, "units-enable").verdict).toBe("blocked");
-});
-
-test("bridge port: done on the default port, recorded once when non-default", () => {
-  expect(step(planProvision(satisfied(), ctx), "bridge-port").verdict).toBe("done");
-  expect(step(planProvision(satisfied(), { ...ctx, bridgePort: "9000" }), "bridge-port").verdict).toBe("run");
-  expect(step(planProvision(satisfied({ bridgeEnvHasPort: true }), { ...ctx, bridgePort: "9000" }), "bridge-port").verdict).toBe("done");
-  expect(step(planProvision(satisfied({ systemd: false }), ctx), "bridge-port").verdict).toBe("blocked");
-});
-
-test("ensureBridgeEnv writes nothing on the default port and appends a missing non-default port once", () => {
-  const path = `${TEST_HOME}/.config/claude0/bridge.env`;
-  rmSync(path, { force: true });
-  ensureBridgeEnv(ctx);
-  expect(existsSync(path)).toBe(false);
-  ensureBridgeEnv({ ...ctx, bridgePort: "9000" });
-  ensureBridgeEnv({ ...ctx, bridgePort: "9000" });
-  expect(readFileSync(path, "utf8").match(/^CLAUDE0_BRIDGE_PORT=9000$/gm)).toHaveLength(1);
-  rmSync(path, { force: true });
-});
-
-function fakeExec(codes: Record<string, number> = {}) {
-  const ran: string[] = [];
-  return {
-    ran,
-    exec: async (command: Command) => {
-      const key = command.argv.join(" ");
-      ran.push(key);
-      return codes[key] ?? 0;
-    },
-  };
-}
-
-test("executeProvision runs only runnable steps' commands, prints [setup]/[skip] styles", async () => {
-  const steps = planProvision(satisfied({ swapActive: false, systemd: true, fstabHasSwap: true }), ctx);
-  const lines: string[] = [];
-  const { ran, exec } = fakeExec();
-  await executeProvision(steps, ctx, (line) => lines.push(line), exec);
-  expect(ran.some((c) => c.startsWith("sudo fallocate"))).toBe(true);
-  expect(ran.some((c) => c.startsWith("sudo apt-get"))).toBe(false);
-  expect(lines.some((l) => l.includes("[setup]") && l.includes("swapfile"))).toBe(true);
-  expect(lines.some((l) => l.includes("[setup]") && l.includes("packages already present"))).toBe(true);
-});
-
-test("a failed required command aborts naming the step; allowFailure continues with its note", async () => {
-  const steps = planProvision(satisfied({ swapActive: false }), ctx);
-  const { exec } = fakeExec({ "sudo fallocate -l 16G /swapfile": 1 });
-  await expect(executeProvision(steps, ctx, () => {}, exec)).rejects.toThrow("provisioning failed at swap");
-
-  // sysctl --system is allowFailure
-  const reload = planProvision(satisfied({ sysctlFilePresent: false }), ctx);
-  const failing = fakeExec({ "sudo sysctl --system": 1 });
-  await expect(executeProvision(reload, ctx, () => {}, failing.exec)).resolves.toBeUndefined();
-  expect(failing.ran.some((c) => c.startsWith("systemctl --user daemon-reload"))).toBe(true);
-});
-
-test("executeProvision fires the bridge-port action", async () => {
-  const path = `${TEST_HOME}/.config/claude0/bridge.env`;
-  rmSync(path, { force: true });
-  const portCtx = { ...ctx, bridgePort: "9000" };
-  await executeProvision(planProvision(satisfied(), portCtx), portCtx, () => {}, fakeExec().exec);
-  expect(readFileSync(path, "utf8")).toMatch(/^CLAUDE0_BRIDGE_PORT=9000$/m);
-  rmSync(path, { force: true });
-});
-
-test("guided stops list exactly the unauthenticated tools with exact commands; pairing line always prints", () => {
-  const all = guidedStops(satisfied({ claudeAuthed: false, ghAuthed: false, tailscaleUp: false }), ctx);
-  expect(all.join("\n")).toContain("gh auth login");
-  expect(all.join("\n")).toContain("tailscale up --ssh");
-  expect(all.filter((l) => l.includes("[todo]"))).toHaveLength(3);
-  const none = guidedStops(satisfied(), ctx);
-  expect(none.some((l) => l.includes("[todo]"))).toBe(false);
-  expect(none.join("\n")).toContain(":8473/");
-});
-
-test("renderDryRun prints every step with a verdict", () => {
-  const state = satisfied({ missingPackages: ["netcat-openbsd"], claudeAuthed: false });
-  const lines = renderDryRun(planProvision(state, ctx), state, ctx);
-  expect(lines[0]).toContain("--dry-run");
-  for (const id of ["packages", "sysctl", "bridge-port", "units-enable"]) {
-    expect(lines.some((l) => l.includes(id))).toBe(true);
+test("each step comes after the one it needs", () => {
+  const ids = planProvision(satisfied(), ctx).map((s) => s.id);
+  for (const [first, then] of [
+    ["packages", "login-shell"], // chsh refuses a shell that isn't installed
+    ["tailscale-install", "tailscale-serve"],
+    ["units", "units-enable"],
+  ] as const) {
+    expect(ids).toContain(first);
+    expect(ids.indexOf(then), `${first}, then ${then}`).toBeGreaterThan(ids.indexOf(first));
   }
-  expect(lines.some((l) => l.includes("[run ]") && l.includes("packages"))).toBe(true);
-  expect(lines.some((l) => l.includes("[skip]") && l.includes("timezone already"))).toBe(true);
-  expect(lines.join("\n")).toContain("$ sudo apt-get update -qq");
+});
+
+test("a host is missing what dpkg doesn't list as installed, the sidebar's netcat included", async () => {
+  const bin = `${TEST_HOME}/dpkg-bin`;
+  mkdirSync(bin, { recursive: true });
+  const stanzas = "Package: tmux\nStatus: install ok installed\n\nPackage: mosh\nStatus: deinstall ok config-files\n";
+  writeFileSync(`${bin}/dpkg`, `#!/bin/sh\nprintf '${stanzas.replaceAll("\n", "\\n")}'\nexit 1\n`);
+  chmodSync(`${bin}/dpkg`, 0o755);
+  const code = `import { probeSystemState } from "${import.meta.dir}/provision";
+    console.log((await probeSystemState(${JSON.stringify(ctx)})).missingPackages.join(" "));`;
+  // A process of its own, since Bun looks programs up in the PATH it started with.
+  const proc = Bun.spawn([process.execPath, "-e", code], { env: { ...process.env, PATH: bin }, stdout: "pipe" });
+  const missing = (await new Response(proc.stdout).text()).trim().split(" ");
+  expect(missing).toContain("mosh");
+  expect(missing).toContain("netcat-openbsd");
+  expect(missing).not.toContain("tmux");
+});
+
+test("the inotify limits are high enough for many Claude sessions", () => {
+  // Running out crashes a session with ENOSPC.
+  expect(step("sysctl", { sysctlFilePresent: false })?.commands[0]?.stdin).toContain(
+    "fs.inotify.max_user_watches = 1048576\nfs.inotify.max_user_instances = 16384\n",
+  );
+});
+
+const units = `${TEST_HOME}/.config/systemd/user`;
+test.each<[string, string, Partial<SystemState>, Partial<ProvisionContext>, string[]]>([
+  [
+    "packages that are missing, in one apt pass",
+    "packages",
+    { missingPackages: ["netcat-openbsd", "earlyoom"] },
+    {},
+    ["sudo apt-get update -qq", "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq netcat-openbsd earlyoom"],
+  ],
+  [
+    "another login shell, with zsh about to be installed",
+    "login-shell",
+    { loginShell: "/bin/bash", zshPath: null },
+    {},
+    ["sudo chsh -s /usr/bin/zsh marcel"],
+  ],
+  [
+    "no inotify limits",
+    "sysctl",
+    { sysctlFilePresent: false },
+    {},
+    ["sudo tee /etc/sysctl.d/99-claude0-inotify.conf", "sudo sysctl --system"],
+  ],
+  [
+    "no swap, of a chosen size",
+    "swap",
+    { swapActive: false, fstabHasSwap: false },
+    { swapGb: 8 },
+    [
+      "sudo fallocate -l 8G /swapfile",
+      "sudo chmod 600 /swapfile",
+      "sudo mkswap /swapfile",
+      "sudo swapon /swapfile",
+      "sudo tee -a /etc/fstab",
+    ],
+  ],
+  [
+    "no swap, but fstab already lists it",
+    "swap",
+    { swapActive: false },
+    {},
+    ["sudo fallocate -l 16G /swapfile", "sudo chmod 600 /swapfile", "sudo mkswap /swapfile", "sudo swapon /swapfile"],
+  ],
+  ["another timezone", "timezone", { timezone: "Etc/UTC" }, {}, ["sudo timedatectl set-timezone Europe/London"]],
+  ["no needrestart config", "needrestart", { needrestartConfPresent: false }, {}, ["sudo tee /etc/needrestart/conf.d/50-claude0.conf"]],
+  [
+    "no apparmor profile, and no parser to load it",
+    "apparmor",
+    { apparmorProfilePresent: false, apparmorParserPresent: false },
+    {},
+    ["sudo tee /etc/apparmor.d/bwrap"],
+  ],
+  ["no linger", "linger", { lingerEnabled: false }, {}, ["sudo loginctl enable-linger marcel"]],
+  // Without pipefail a failed curl feeds the shell empty stdin and the step passes.
+  [
+    "no tailscale",
+    "tailscale-install",
+    { tailscalePresent: false },
+    {},
+    ["bash -c set -o pipefail; curl -fsSL https://tailscale.com/install.sh | sh"],
+  ],
+  [
+    "a bridge tailscale doesn't serve",
+    "tailscale-serve",
+    { tailscaleServing: false },
+    { bridgePort: "9000" },
+    ["sudo tailscale serve --bg --https=9000 9000"],
+  ],
+  ["no bun", "bun", { bunPresent: false }, {}, ["bash -c set -o pipefail; curl -fsSL https://bun.sh/install | bash"]],
+  ["no claude", "claude", { claudePresent: false }, {}, ["bash -c set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash"]],
+  [
+    "units that differ from the repo's",
+    "units",
+    { staleUnits: ["tmux.service", "claude0-daemon.service"] },
+    {},
+    [
+      `mkdir -p ${units}`,
+      `cp ${ctx.unitsDir}/tmux.service ${units}/tmux.service`,
+      `cp ${ctx.unitsDir}/claude0-daemon.service ${units}/claude0-daemon.service`,
+    ],
+  ],
+])("a host with %s", (_, id, state, over, commands) => {
+  const found = step(id, state, over);
+  expect(found?.verdict).toBe("run");
+  expect(found?.commands.map((c) => c.argv.join(" "))).toEqual(commands);
+  // Without its stdin, tee writes an empty file.
+  expect(found?.commands.filter((c) => c.argv.includes("tee") && !c.stdin)).toEqual([]);
+});
+
+test.each<[string, string, Partial<SystemState>, "done" | "blocked"]>([
+  ["needrestart isn't installed", "needrestart", { needrestartDirPresent: false, needrestartConfPresent: false }, "done"],
+  ["apparmor isn't installed", "apparmor", { apparmorDirPresent: false, apparmorProfilePresent: false }, "done"],
+  ["timedatectl is missing", "timezone", { timezone: null }, "blocked"],
+  ["tailscale isn't up", "tailscale-serve", { tailscaleUp: false, tailscaleServing: false }, "blocked"],
+  ["there is no systemd", "swap", { systemd: false, swapActive: false }, "blocked"],
+  ["there is no systemd", "linger", { systemd: false, lingerEnabled: false }, "blocked"],
+  ["there is no systemd", "units", { systemd: false, staleUnits: ["tmux.service"] }, "blocked"],
+  ["there is no systemd", "units-enable", { systemd: false }, "blocked"],
+  ["there is no systemd", "bridge-port", { systemd: false }, "blocked"],
+])("when %s, %s has nothing to run", (_, id, state, verdict) => {
+  expect(step(id, state)).toMatchObject({ verdict, commands: [] });
+});
+
+/** Commands in `failing` exit 1. */
+async function provision(state: SystemState, over: Partial<ProvisionContext> = {}, failing: string[] = []) {
+  const ran: string[] = [];
+  const lines: string[] = [];
+  const context = { ...ctx, ...over };
+  const exec = async ({ argv }: Command) => {
+    ran.push(argv.join(" "));
+    return failing.includes(argv.join(" ")) ? 1 : 0;
+  };
+  await executeProvision(planProvision(state, context), context, (line) => lines.push(line), exec);
+  return { ran, lines };
+}
+
+test("only the steps that need it run, and each says what it did", async () => {
+  const { ran, lines } = await provision(satisfied({ timezone: "Etc/UTC", tailscaleUp: false, tailscaleServing: false }));
+  expect(ran).toEqual([
+    "sudo timedatectl set-timezone Europe/London",
+    "systemctl --user daemon-reload",
+    ...PRODUCT_UNITS.map((unit) => `systemctl --user enable ${unit}`),
+  ]);
+  const said = lines.join("\n");
+  expect(said).toMatch(/\[setup\]\S* timezone Etc\/UTC → Europe\/London/);
+  expect(said).toMatch(/\[setup\]\S* packages already present/);
+  expect(said).toMatch(/\[skip\]\S* tailscale not up/);
+});
+
+test("a failed required command stops there and names its step; a broken unit doesn't keep the others from being enabled", async () => {
+  await expect(provision(satisfied({ swapActive: false }), {}, ["sudo fallocate -l 16G /swapfile"])).rejects.toThrow(
+    "provisioning failed at swap",
+  );
+  const broken = ["sudo sysctl --system", `systemctl --user enable ${PRODUCT_UNITS[0]}`];
+  const { ran, lines } = await provision(satisfied({ sysctlFilePresent: false }), {}, broken);
+  expect(ran.filter((c) => c.startsWith("systemctl --user enable"))).toHaveLength(PRODUCT_UNITS.length);
+  expect(lines.join("\n")).toContain(`could not enable user unit ${PRODUCT_UNITS[0]}`);
+});
+
+test("a bridge port other than the default is recorded for its unit, once", async () => {
+  const path = `${TEST_HOME}/.config/claude0/bridge.env`;
+  rmSync(path, { force: true });
+  for (let i = 0; i < 2; i++) await provision(satisfied(), { bridgePort: "9000" });
+  expect(readFileSync(path, "utf8")).toBe("CLAUDE0_BRIDGE_PORT=9000\n");
+  expect(step("bridge-port", { bridgeEnvHasPort: true }, { bridgePort: "9000" })?.verdict).toBe("done");
+  rmSync(path, { force: true });
+});
+
+test("a dry run lists every step with its commands, then the sign-ins left to do", () => {
+  const render = (state: SystemState) => renderDryRun(planProvision(state, ctx), state, ctx).join("\n");
+  const todo = render(satisfied({ missingPackages: ["earlyoom"], claudeAuthed: false, ghAuthed: false, tailscaleUp: false }));
+  expect(todo).toMatch(/\[run \] packages .*\n +\$ sudo apt-get update -qq/);
+  expect(todo).toMatch(/\[skip\] timezone .*already/);
+  expect(todo.match(/\[todo\] .*/g)).toEqual([
+    expect.stringContaining(" claude "),
+    expect.stringContaining("gh auth login"),
+    expect.stringContaining("sudo tailscale up --ssh"),
+  ]);
+  const signedIn = render(satisfied());
+  expect(signedIn).not.toContain("[todo]");
+  expect(signedIn).toContain(":8473/ on the phone");
 });
 
 test("systemd never gives up on a bridge that keeps crashing", async () => {

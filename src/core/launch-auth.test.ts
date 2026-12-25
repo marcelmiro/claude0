@@ -102,124 +102,75 @@ async function spawn(records: object[], quote = "split A and B into two sessions
   });
 }
 
-describe("openLaunchCall", () => {
-  test("the main thread's open call matches; a finished or backgrounded one does not", () => {
-    expect(openLaunchCall([pre(spawnCall)], "spawn")?.tool_use_id).toBe("call-1");
-    expect(openLaunchCall([post("call-1"), pre(spawnCall)], "spawn")).toBeNull();
-    expect(openLaunchCall([pre("ls")], "spawn")).toBeNull();
-  });
-
-  test("while a subagent runs, the main thread's newest call is the Agent call, so nothing matches", () => {
-    const agent: HookEvent = { ...pre("", { id: "agent-1" }), tool_name: "Agent", tool_input: { prompt: "…" } };
-    expect(openLaunchCall([agent, post("call-0"), pre(spawnCall, { id: "call-0" })], "spawn")).toBeNull();
-  });
-
-  test("a retry after a failed launch call matches; the failed call, which logs no PostToolUse, does not block it", () => {
-    expect(openLaunchCall([pre(spawnCall, { id: "call-2" }), pre(spawnCall, { id: "call-1" })], "spawn")?.tool_use_id).toBe("call-2");
-  });
-
-  test("a failed launch call left open doesn't authorize a later call that isn't this one", () => {
-    expect(openLaunchCall([pre("ls", { id: "call-2" }), pre(spawnCall, { id: "call-1" })], "spawn")).toBeNull();
-  });
-
-  test("an open call from before the last main-thread Stop is not this one", () => {
-    expect(openLaunchCall([stop, pre(spawnCall)], "spawn")).toBeNull();
-  });
-
-  test("a handoff runs through the /handoff helper", () => {
-    expect(openLaunchCall([pre("~/.claude/skills/handoff/origin.sh approved 'x' <<'HANDOFF'")], "handoff")).not.toBeNull();
-  });
+test("openLaunchCall: only the main thread's newest call this turn, still open", () => {
+  const agent: HookEvent = { ...pre("", { id: "agent-1" }), tool_name: "Agent", tool_input: { prompt: "…" } };
+  // Newest first. A failed call logs no PostToolUse, so it stays open.
+  const cases: [name: string, events: HookEvent[], id: string | undefined][] = [
+    ["open", [pre(spawnCall)], "call-1"],
+    ["finished or backgrounded", [post("call-1"), pre(spawnCall)], undefined],
+    ["another command", [pre("ls")], undefined],
+    ["a subagent's", [pre(spawnCall, { agent: "a1" })], undefined],
+    [
+      "a subagent running: the newest call is the one that started it",
+      [agent, post("call-0"), pre(spawnCall, { id: "call-0" })],
+      undefined,
+    ],
+    ["a retry after a failed one", [pre(spawnCall, { id: "call-2" }), pre(spawnCall)], "call-2"],
+    ["another call after a failed one", [pre("ls", { id: "call-2" }), pre(spawnCall)], undefined],
+    ["from before the last Stop", [stop, pre(spawnCall)], undefined],
+  ];
+  for (const [name, events, id] of cases) expect([name, openLaunchCall(events, "spawn")?.tool_use_id]).toEqual([name, id]);
 });
 
 describe("authorizeLaunch: claude0 spawn", () => {
+  const asked = "split A and B into two sessions";
+  const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "" } };
+  const withContent = (r: ReturnType<typeof typed>, content: object[]) => ({ ...r, message: { ...r.message, content } });
+  const withAttachment = (r: ReturnType<typeof queued>, over: object) => ({ ...r, attachment: { ...r.attachment, ...over } });
+  // Some queued attachments carry their time only inside `attachment`.
+  const innerTime = (text: string) => {
+    const { timestamp, ...r } = queued(text);
+    return { ...r, attachment: { ...r.attachment, timestamp } };
+  };
+
   test("the user's typed message in this turn authorizes up to six launches, keyed to that message", async () => {
-    const auth = await spawn([typed("ok — split A and B into two sessions please")]);
-    expect(auth).toEqual({ ok: true, key: `launch:spawn:${sid}:${turn}`, cap: 6, words: "split A and B into two sessions" });
+    const auth = { ok: true, key: `launch:spawn:${sid}:${turn}`, cap: 6, words: asked } as const;
+    expect(await spawn([typed(`ok — ${asked} please`)])).toEqual(auth);
+    // A compaction mid-turn keeps the message, with no new allowance.
+    expect(await spawn([typed(asked), summary("This session is being continued…")])).toEqual(auth);
   });
 
-  test("a typed message with an image authorizes through any of its text blocks", async () => {
-    const start = typed("");
-    const content = [
-      { type: "text", text: "see this screenshot" },
-      { type: "image", source: { type: "base64", media_type: "image/png", data: "" } },
-      { type: "text", text: "then split A and B into two sessions" },
+  test("the user's own words authorize, however they reached the turn", async () => {
+    const cases: [name: string, records: object[]][] = [
+      [
+        "typed around an image",
+        [withContent(typed(""), [{ type: "text", text: "see this" }, image, { type: "text", text: `then ${asked}` }])],
+      ],
+      ["queued into a turn a notification started", [notified(), queued(`now ${asked}`)]],
+      ["queued with an image", [notified(), withAttachment(queued(""), { prompt: [image, { type: "text", text: `now ${asked}` }] })]],
+      ["queued, its time inside the attachment", [notified(), innerTime(`now ${asked}`)]],
     ];
-    expect((await spawn([{ ...start, message: { ...start.message, content } }])).ok).toBeTrue();
+    for (const [name, records] of cases) expect([name, (await spawn(records)).ok]).toEqual([name, true]);
   });
 
-  test("a quote the user's message doesn't contain, or no quote, launches nothing", async () => {
-    expect((await spawn([typed("look into A and B")])).ok).toBeFalse();
-    expect((await spawn([typed("split A and B into two sessions")], " ")).ok).toBeFalse();
-  });
-
-  test("a turn a task notification started, with no message from the user, launches nothing", async () => {
-    const auth = await spawn([typed("split A and B into two sessions", "turn-0"), notified()]);
-    expect(auth.ok).toBeFalse();
-  });
-
-  test("a message the user queued into that turn does authorize", async () => {
-    const auth = await spawn([notified(), queued("now split A and B into two sessions")]);
-    expect(auth.ok).toBeTrue();
-  });
-
-  test("a queued message with an image authorizes through its text", async () => {
-    const notice = notified();
-    const q = queued("");
-    const prompt = [
-      { type: "image", source: { type: "base64", media_type: "image/png", data: "" } },
-      { type: "text", text: "now split A and B into two sessions" },
-    ];
-    const withImage = { ...q, attachment: { ...q.attachment, prompt } };
-    expect((await spawn([notice, withImage])).ok).toBeTrue();
-  });
-
-  test("a peer's message queued into the turn does not authorize", async () => {
-    const peer = queued("split A and B into two sessions");
-    peer.attachment.origin = { kind: "peer" };
-    expect((await spawn([notified(), peer])).ok).toBeFalse();
-  });
-
-  test("a queued message whose time sits only inside its attachment still counts as the newest", async () => {
-    const inner = (text: string) => {
-      const { timestamp, ...rest } = queued(text);
-      return { ...rest, attachment: { ...rest.attachment, timestamp } };
-    };
-    const start = typed("split A and B into two sessions");
-    expect((await spawn([start, inner("wait, don't")])).ok).toBeFalse();
-    const notice = notified();
-    expect((await spawn([notice, inner("now split A and B into two sessions")])).ok).toBeTrue();
-  });
-
-  test("a later message in the same turn supersedes the one quoted", async () => {
-    const auth = await spawn([typed("split A and B into two sessions"), queued("wait, don't")]);
-    expect(auth.ok).toBeFalse();
-  });
-
-  test("a compaction summary carrying the words is not the user's message", async () => {
-    const auth = await spawn([typed("work on A", "turn-0"), summary("…the user asked: split A and B into two sessions…")]);
-    expect(auth.ok).toBeFalse();
-  });
-
-  test("a compaction mid-turn keeps the user's original message, with no new allowance", async () => {
-    const auth = await spawn([typed("split A and B into two sessions"), summary("This session is being continued…")]);
-    expect(auth).toMatchObject({ ok: true, key: `launch:spawn:${sid}:${turn}` });
-  });
-
-  test("! shell output is not the user's message", async () => {
-    expect((await spawn([shellOutput("split A and B into two sessions")])).ok).toBeFalse();
-  });
-
-  test("a handoff kickoff or a wake prompt claude0 typed in is not the user's message", async () => {
+  test("nothing launches without the user's words in their newest message this turn", async () => {
     const sent = kickoff(`/tmp/handoff-${crypto.randomUUID()}.md`, { address: "uds:/tmp/s.sock", handback: true });
-    expect((await spawn([typed(sent)], "Continue from")).ok).toBeFalse();
-    const wake = "check CI, then split A and B into two sessions";
-    expect((await spawn([typed(wake)], "split A and B", { wakes: [wake] })).ok).toBeFalse();
-  });
-
-  test("a subagent's call launches nothing, whatever the user said", async () => {
+    const wake = `check CI, then ${asked}`;
     const agent: HookEvent = { ...pre("", { id: "agent-1" }), tool_name: "Agent", tool_input: { prompt: "…" } };
-    const auth = await spawn([typed("split A and B into two sessions")], undefined, { events: [agent] });
-    expect(auth.ok).toBeFalse();
+    const cases: [name: string, records: object[], quote?: string, opts?: Parameters<typeof spawn>[2]][] = [
+      ["not what they said", [typed("look into A and B")]],
+      ["an empty quote", [typed(asked)], " "],
+      ["said in an earlier turn, this one a notification's", [typed(asked, "turn-0"), notified()]],
+      ["a peer's queued message", [notified(), withAttachment(queued(asked), { origin: { kind: "peer" } })]],
+      ["superseded by a queued message", [typed(asked), queued("wait, don't")]],
+      ["superseded by one with its time inside the attachment", [typed(asked), innerTime("wait, don't")]],
+      ["a compaction summary carrying the words", [typed("work on A", "turn-0"), summary(`…the user asked: ${asked}…`)]],
+      ["! shell output", [shellOutput(asked)]],
+      ["a handoff kickoff claude0 typed", [typed(sent)], "Continue from"],
+      ["a wake prompt claude0 typed", [typed(wake)], asked, { wakes: [wake] }],
+      ["a subagent's call", [typed(asked)], asked, { events: [agent] }],
+    ];
+    for (const [name, records, quote, opts] of cases) expect([name, (await spawn(records, quote, opts)).ok]).toEqual([name, false]);
   });
 });
 

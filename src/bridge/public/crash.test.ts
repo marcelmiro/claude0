@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
   clientError,
   enqueue,
@@ -47,28 +47,29 @@ test("an uncaught Error records its name, message, stack, source and context", (
     screen: "session",
     build: "abc123",
   });
-});
-
-test("a rejection with a non-Error reason records the reason as text and no source", () => {
-  expect(clientError({ kind: "rejection", thrown: { code: 5 }, ...ctx })).toMatchObject({ kind: "rejection", message: '{"code":5}' });
-  expect(clientError({ kind: "rejection", thrown: "boom", ...ctx })).toMatchObject({
-    message: "boom",
-    source: undefined,
-    stack: undefined,
-  });
-});
-
-test("a cross-origin error event with no error object falls back to the event's message", () => {
-  expect(clientError({ kind: "error", thrown: null, message: "Script error.", ...ctx }).message).toBe("Script error.");
-  expect(clientError({ kind: "error", thrown: undefined, ...ctx }).message).toBe("unknown error");
-});
-
-test("message and stack are capped", () => {
   const big = new Error("m".repeat(2_000));
   big.stack = "s".repeat(10_000);
-  const e = clientError({ kind: "error", thrown: big, ...ctx });
-  expect(e.message.length).toBe(500);
-  expect(e.stack?.length).toBe(2_000);
+  const capped = clientError({ kind: "error", thrown: big, ...ctx });
+  expect([capped.message.length, capped.stack?.length]).toEqual([500, 2_000]);
+});
+
+test("a thrown value that is no Error is recorded as text, and a missing one as the event's message", () => {
+  const cases: [thrown: unknown, message: string | undefined, want: string][] = [
+    [{ code: 5 }, undefined, '{"code":5}'],
+    ["boom", undefined, "boom"],
+    [null, "Script error.", "Script error."], // from another origin
+    [undefined, undefined, "unknown error"],
+  ];
+  for (const [thrown, message, want] of cases)
+    expect(clientError({ kind: "rejection", thrown, message, ...ctx })).toEqual({
+      kind: "rejection",
+      at: "2026-12-21T10:00:00.000Z",
+      message: want,
+      stack: undefined,
+      source: undefined,
+      screen: "session",
+      build: "abc123",
+    });
 });
 
 test("the gate drops a repeat inside the window, and the window slides with each repeat", () => {
@@ -103,48 +104,35 @@ test("a queue saved in another shape reads as what it can, never throws", () => 
   expect(readQueue(memoryStore(JSON.stringify([{ kind: "warn", message: "x" }, good, 7])))).toEqual([good]);
 });
 
-test("an answered post drops what it sent and keeps what was queued meanwhile", async () => {
+test("an answered post drops what it sent and keeps what a full queue took in meanwhile", async () => {
   const store = memoryStore();
-  enqueue(store, entry("first"));
+  const old = Array.from({ length: CLIENT_ERROR_QUEUE_CAP }, (_, i) => entry(`old${i}`));
+  for (const e of old) enqueue(store, e);
   const bodies: ClientErrorRequest[] = [];
   await flushQueue(store, (body) => {
     bodies.push(body);
     enqueue(store, entry("meanwhile"));
     return Promise.resolve(200);
   });
-  expect(bodies.map((b) => b.errors.map((e) => e.message))).toEqual([["Error: first"]]);
+  expect(bodies).toEqual([{ errors: old }]);
   expect(readQueue(store).map((e) => e.message)).toEqual(["Error: meanwhile"]);
 });
 
-test("an error queued meanwhile into a full queue survives the answer", async () => {
-  const store = memoryStore();
-  for (let i = 0; i < CLIENT_ERROR_QUEUE_CAP; i++) enqueue(store, entry(`old${i}`));
-  await flushQueue(store, () => {
-    enqueue(store, entry("meanwhile"));
-    return Promise.resolve(200);
-  });
-  expect(readQueue(store).map((e) => e.message)).toEqual(["Error: meanwhile"]);
-});
-
-test("a refused body drops too; a 403, 404, 5xx or no response keeps the queue", async () => {
-  const refused = memoryStore();
-  enqueue(refused, entry("bad"));
-  await flushQueue(refused, () => Promise.resolve(400));
-  expect(readQueue(refused)).toEqual([]);
-
-  const down = memoryStore();
-  enqueue(down, entry("kept"));
-  await flushQueue(down, () => Promise.resolve(403));
-  await flushQueue(down, () => Promise.resolve(404));
-  await flushQueue(down, () => Promise.resolve(502));
-  await flushQueue(down, () => Promise.reject(new TypeError("Load failed")));
-  expect(readQueue(down).map((e) => e.message)).toEqual(["Error: kept"]);
-});
-
-test("an empty queue posts nothing", async () => {
-  let posts = 0;
-  await flushQueue(memoryStore(), () => Promise.resolve(++posts));
-  expect(posts).toBe(0);
+test("only a success or a refused body empties the queue", async () => {
+  const cases: [answer: number | null, kept: number][] = [
+    [200, 0],
+    [400, 0], // the body was refused
+    [403, 1], // the bridge is re-reading its tailnet
+    [404, 1], // a bridge older than the route
+    [502, 1],
+    [null, 1], // no response
+  ];
+  for (const [answer, kept] of cases) {
+    const store = memoryStore();
+    enqueue(store, entry("queued"));
+    await flushQueue(store, () => (answer === null ? Promise.reject(new TypeError("Load failed")) : Promise.resolve(answer)));
+    expect(readQueue(store), `${answer}`).toHaveLength(kept);
+  }
 });
 
 test("the ResizeObserver loop notice is not reported; a thrown error mentioning it is", () => {
@@ -153,79 +141,65 @@ test("the ResizeObserver loop notice is not reported; a thrown error mentioning 
   expect(isBrowserNotice({ thrown: null, message: "Script error." })).toBe(false);
 });
 
-test("an error reported while a post is in flight goes out when that post answers", async () => {
-  const store = memoryStore();
+/** Runs `body` on a page with this localStorage. */
+async function onPage(localStorage: PropertyDescriptor, body: (page: EventTarget) => Promise<void>) {
   const page = new EventTarget();
-  Object.defineProperty(globalThis, "localStorage", { value: store, configurable: true });
+  Object.defineProperty(globalThis, "localStorage", { ...localStorage, configurable: true });
   Object.defineProperty(globalThis, "window", { value: page, configurable: true });
   Object.defineProperty(globalThis, "document", { value: { querySelector: () => null }, configurable: true });
-  const posts: string[][] = [];
-  let answerFirst = () => {};
-  const realFetch = globalThis.fetch;
-  const fakeFetch = (_url: unknown, init?: RequestInit) => {
-    const body: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "");
-    const messages = body && typeof body === "object" && "errors" in body && Array.isArray(body.errors) ? body.errors : [];
-    posts.push(messages.map((e: unknown) => (e && typeof e === "object" && "message" in e ? String(e.message) : "")));
-    const answer = Promise.resolve(new Response(null, { status: 200 }));
-    return posts.length > 1 ? answer : new Promise((resolve) => (answerFirst = () => resolve(new Response(null, { status: 200 }))));
-  };
-  Object.defineProperty(globalThis, "fetch", { value: fakeFetch, configurable: true, writable: true });
   try {
-    installCrashReport(() => {});
-    await Bun.sleep(1); // the boot flush finds an empty queue
-    page.dispatchEvent(Object.assign(new Event("error"), { error: new Error("first"), message: "first" }));
-    page.dispatchEvent(Object.assign(new Event("error"), { error: new Error("second"), message: "second" }));
-    expect(posts).toEqual([["Error: first"]]);
-    answerFirst();
-    for (let i = 0; i < 20 && posts.length < 2; i++) await Bun.sleep(1);
-    expect(posts).toEqual([["Error: first"], ["Error: second"]]);
+    await body(page);
   } finally {
-    Object.defineProperty(globalThis, "fetch", { value: realFetch, configurable: true, writable: true });
     for (const key of ["localStorage", "window", "document"]) Reflect.deleteProperty(globalThis, key);
   }
-});
+}
 
-test("an error the caller caught itself is posted through the returned reporter", async () => {
-  Object.defineProperty(globalThis, "localStorage", { value: memoryStore(), configurable: true });
-  Object.defineProperty(globalThis, "window", { value: new EventTarget(), configurable: true });
-  Object.defineProperty(globalThis, "document", { value: { querySelector: () => null }, configurable: true });
-  const realFetch = globalThis.fetch;
-  const bodies: string[] = [];
-  const fakeFetch = (_url: unknown, init?: RequestInit) => {
-    bodies.push(typeof init?.body === "string" ? init.body : "");
-    return Promise.resolve(new Response(null, { status: 200 }));
-  };
-  Object.defineProperty(globalThis, "fetch", { value: fakeFetch, configurable: true, writable: true });
+test("errors go out one post at a time, those a catch reports by hand included", async () => {
+  const posts: unknown[] = [];
+  let answerFirst = () => {};
+  const fetched = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_url: unknown, init?: RequestInit) => {
+        posts.push(JSON.parse(typeof init?.body === "string" ? init.body : ""));
+        if (posts.length === 1) await new Promise<void>((resolve) => (answerFirst = resolve));
+        return new Response(null, { status: 200 });
+      },
+      { preconnect: () => {} },
+    ),
+  );
   try {
-    const reportCaught = installCrashReport(() => {});
-    await Bun.sleep(1);
-    reportCaught(new TypeError("boot render"));
-    for (let i = 0; i < 20 && !bodies.length; i++) await Bun.sleep(1);
-    expect(bodies.join()).toContain("TypeError: boot render");
+    await onPage({ value: memoryStore() }, async (page) => {
+      const reportCaught = installCrashReport(() => {});
+      await Bun.sleep(1); // the boot flush finds an empty queue
+      page.dispatchEvent(Object.assign(new Event("error"), { error: new Error("first"), message: "first" }));
+      page.dispatchEvent(Object.assign(new Event("error"), { error: null, message: "ResizeObserver loop completed" }));
+      page.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: new Error("second") }));
+      reportCaught(new TypeError("boot render"));
+      const batch = (...messages: string[]) => ({ errors: messages.map((message): unknown => expect.objectContaining({ message })) });
+      expect(posts).toEqual([batch("Error: first")]);
+      answerFirst();
+      for (let i = 0; i < 20 && posts.length < 2; i++) await Bun.sleep(1);
+      expect(posts).toEqual([batch("Error: first"), batch("Error: second", "TypeError: boot render")]);
+    });
   } finally {
-    Object.defineProperty(globalThis, "fetch", { value: realFetch, configurable: true, writable: true });
-    for (const key of ["localStorage", "window", "document"]) Reflect.deleteProperty(globalThis, key);
+    fetched.mockRestore();
   }
 });
 
 test("a localStorage that throws on access never turns a flush into an unhandled rejection", async () => {
-  Object.defineProperty(globalThis, "localStorage", {
-    get: () => {
-      throw new DOMException("The operation is insecure.", "SecurityError");
-    },
-    configurable: true,
-  });
-  Object.defineProperty(globalThis, "window", { value: new EventTarget(), configurable: true });
-  Object.defineProperty(globalThis, "document", { value: { querySelector: () => null }, configurable: true });
+  const blocked = () => {
+    throw new DOMException("The operation is insecure.", "SecurityError");
+  };
   const rejections: unknown[] = [];
   const onRejection = (reason: unknown) => rejections.push(reason);
   process.on("unhandledRejection", onRejection);
   try {
-    installCrashReport(() => {});
-    await Bun.sleep(5);
+    await onPage({ get: blocked }, async () => {
+      installCrashReport(() => {});
+      await Bun.sleep(5);
+    });
     expect(rejections).toEqual([]);
   } finally {
     process.off("unhandledRejection", onRejection);
-    for (const key of ["localStorage", "window", "document"]) Reflect.deleteProperty(globalThis, key);
   }
 });

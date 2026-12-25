@@ -6,14 +6,15 @@
 
 import "../test/helpers/home";
 import { TEST_HOME } from "../test/helpers/home";
-import { test, expect, beforeAll, beforeEach } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync, readlinkSync, symlinkSync } from "node:fs";
+import { test, expect, beforeAll } from "bun:test";
+import { mkdirSync, rmSync, writeFileSync, readFileSync, chmodSync } from "node:fs";
+import { dirname } from "node:path";
 import { setup } from "./cli";
 
 const hookPath = `${TEST_HOME}/.config/claude0/hooks/session-start.sh`;
 const stubBin = `${TEST_HOME}/stub-bin-ps`;
+const contextPath = `${TEST_HOME}/.config/claude0/session-context.md`;
 const paneFile = `${TEST_HOME}/.config/claude0/panes/%1`;
-const contextPath = `${import.meta.dir}/session-context.md`;
 
 beforeAll(async () => {
   // setup() rewrites a script only when the installed HOOK_VERSION is older, and a leftover
@@ -28,61 +29,32 @@ beforeAll(async () => {
   chmodSync(`${stubBin}/ps`, 0o755);
 });
 
-beforeEach(() => rmSync(paneFile, { force: true }));
-
-async function runHook(env: Record<string, string>): Promise<string> {
+test("the pane's own claude claims the pane and is told the reply conventions; any other gets neither", async () => {
+  expect(readFileSync(contextPath, "utf8")).toBe(readFileSync(`${import.meta.dir}/session-context.md`, "utf8"));
+  // The hook reads setup's copy: the checkout it came from may be gone.
+  writeFileSync(contextPath, "the installed conventions\n");
   const { CLAUDE_PID: _, ...base } = process.env;
-  const proc = Bun.spawn(["bash", hookPath], {
-    stdin: Buffer.from(JSON.stringify({ session_id: "sess-a", hook_event_name: "SessionStart" })),
-    env: { ...base, HOME: TEST_HOME, PATH: `${stubBin}:${process.env.PATH}`, TMUX_PANE: "%1", ...env },
-    stdout: "pipe",
-  });
-  expect(await proc.exited).toBe(0);
-  return new Response(proc.stdout).text();
-}
-
-test("the pane's own claude (has a tty) records its session for the pane", async () => {
-  await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26" });
-  expect(readFileSync(paneFile, "utf8")).toBe("sess-a");
-});
-
-test("a nested tty-less claude does not overwrite the pane's mapping (procps and BSD forms)", async () => {
-  for (const tty of ["?", "??"]) {
-    writeFileSync(paneFile, "parent-sess");
-    await runHook({ CLAUDE_PID: "123", STUB_TTY: `  ${tty}  ` });
-    expect(readFileSync(paneFile, "utf8")).toBe("parent-sess");
+  const cases: [string, Record<string, string>, claims: boolean][] = [
+    ["its own claude", { CLAUDE_PID: "123", STUB_TTY: "pts/26" }, true],
+    ["no CLAUDE_PID, so no tty to check", { STUB_TTY: "?" }, true],
+    ["a nested claude, by procps", { CLAUDE_PID: "123", STUB_TTY: "  ?  " }, false],
+    ["a nested claude, by BSD ps", { CLAUDE_PID: "123", STUB_TTY: "  ??  " }, false],
+    ["a claude outside tmux", { CLAUDE_PID: "123", STUB_TTY: "pts/26", TMUX_PANE: "" }, false],
+  ];
+  for (const [name, env, claims] of cases) {
+    rmSync(dirname(paneFile), { recursive: true, force: true });
+    if (!claims) {
+      mkdirSync(dirname(paneFile));
+      writeFileSync(paneFile, "parent-sess");
+    }
+    const proc = Bun.spawn(["bash", hookPath], {
+      stdin: Buffer.from(JSON.stringify({ session_id: "sess-a", hook_event_name: "SessionStart" })),
+      env: { ...base, HOME: TEST_HOME, PATH: `${stubBin}:${process.env.PATH}`, TMUX_PANE: "%1", ...env },
+      stdout: "pipe",
+    });
+    expect(await proc.exited, name).toBe(0);
+    expect(readFileSync(paneFile, "utf8"), name).toBe(claims ? "sess-a" : "parent-sess");
+    // Claude adds the hook's stdout to the session's context.
+    expect(await new Response(proc.stdout).text(), name).toBe(claims ? "the installed conventions\n" : "");
   }
-});
-
-test("without CLAUDE_PID the hook still records the pane (no tty check possible)", async () => {
-  await runHook({ STUB_TTY: "?" });
-  expect(existsSync(paneFile)).toBe(true);
-});
-
-test("the pane's own claude is told the reply conventions (stdout becomes session context)", async () => {
-  const out = await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26" });
-  expect(out).toBe(readFileSync(contextPath, "utf8"));
-  expect(out).toContain("<!-- chart: bar -->");
-});
-
-test("the context survives a later setup from a checkout without the file (the claude0 link moved)", async () => {
-  const link = `${TEST_HOME}/.local/bin/claude0`;
-  const original = readlinkSync(link);
-  const other = `${TEST_HOME}/other-checkout`;
-  rmSync(other, { recursive: true, force: true });
-  mkdirSync(`${other}/bin`, { recursive: true });
-  writeFileSync(`${other}/bin/claude0.ts`, "");
-  try {
-    rmSync(link);
-    symlinkSync(`${other}/bin/claude0.ts`, link);
-    expect(await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26" })).toBe(readFileSync(contextPath, "utf8"));
-  } finally {
-    rmSync(link, { force: true });
-    symlinkSync(original, link);
-  }
-});
-
-test("a nested tty-less claude and a claude outside tmux get no session context", async () => {
-  expect(await runHook({ CLAUDE_PID: "123", STUB_TTY: "?" })).toBe("");
-  expect(await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26", TMUX_PANE: "" })).toBe("");
 });

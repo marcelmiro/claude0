@@ -1,114 +1,24 @@
 import { test, expect } from "bun:test";
-import { disambiguateNames, disambiguateByRepo } from "./session-label";
+import { disambiguateByRepo } from "./session-label";
 
-test("disambiguateNames: unique names map to themselves", () => {
-  const m = disambiguateNames([
-    { id: "a", name: "Fix Auth" },
-    { id: "b", name: "Db Perf" },
-  ]);
-  expect(m.get("a")).toBe("Fix Auth");
-  expect(m.get("b")).toBe("Db Perf");
-});
+/** Each session as `<id> <name>`, in repo "r" unless it reads `<id>@<repo> <name>`. */
+function labels(sessions: string[], firstNamed: string[]): string[] {
+  const items = sessions.map((s) => {
+    const [, id = "", repo = "r", name = ""] = s.match(/^(\w+)(?:@(\w+))? ?(.*)$/) ?? [];
+    return { id, repo, name };
+  });
+  return [...disambiguateByRepo(items, new Map(firstNamed.map((id, i) => [id, i])))].map(([id, name]) => `${id} ${name}`.trim()).sort();
+}
 
-test("disambiguateNames: two collisions → base + ' 2' ordered by id", () => {
-  const m = disambiguateNames([
-    { id: "b", name: "Fix Auth" },
-    { id: "a", name: "Fix Auth" },
-  ]);
-  expect(m.get("a")).toBe("Fix Auth");
-  expect(m.get("b")).toBe("Fix Auth 2");
-});
-
-test("disambiguateNames: three collisions → ' 2', ' 3'", () => {
-  const m = disambiguateNames([
-    { id: "a", name: "x" },
-    { id: "b", name: "x" },
-    { id: "c", name: "x" },
-  ]);
-  expect(m.get("a")).toBe("x");
-  expect(m.get("b")).toBe("x 2");
-  expect(m.get("c")).toBe("x 3");
-});
-
-test("disambiguateNames: suffix assignment is independent of input order", () => {
-  const forward = disambiguateNames([
-    { id: "a", name: "x" },
-    { id: "b", name: "x" },
-  ]);
-  const reversed = disambiguateNames([
-    { id: "b", name: "x" },
-    { id: "a", name: "x" },
-  ]);
-  expect(forward.get("a")).toBe(reversed.get("a"));
-  expect(forward.get("b")).toBe(reversed.get("b"));
-});
-
-test("disambiguateNames: suffix skips a name that already exists literally", () => {
-  const m = disambiguateNames([
-    { id: "a", name: "x" },
-    { id: "b", name: "x" },
-    { id: "c", name: "x 2" },
-  ]);
-  expect(m.get("a")).toBe("x");
-  expect(m.get("c")).toBe("x 2");
-  expect(m.get("b")).toBe("x 3");
-  expect(new Set([m.get("a"), m.get("b"), m.get("c")]).size).toBe(3);
-});
-
-test("disambiguateNames: same id repeated is not a collision (no suffix)", () => {
-  // The same session can show on two panes.
-  const m = disambiguateNames([
-    { id: "a", name: "transcript-summary" },
-    { id: "a", name: "transcript-summary" },
-  ]);
-  expect(m.get("a")).toBe("transcript-summary");
-});
-
-test("disambiguateNames: empty names are never suffixed", () => {
-  const m = disambiguateNames([
-    { id: "a", name: "" },
-    { id: "b", name: "" },
-  ]);
-  expect(m.get("a")).toBe("");
-  expect(m.get("b")).toBe("");
-});
-
-test("disambiguateByRepo: collisions suffix within a repo, never across repos", () => {
-  const out = disambiguateByRepo([
-    { id: "a", name: "Fix Auth", repo: "r1" },
-    { id: "b", name: "Fix Auth", repo: "r1" },
-    { id: "c", name: "Fix Auth", repo: "r2" },
-  ]);
-  expect(out.get("a")).toBe("Fix Auth");
-  expect(out.get("b")).toBe("Fix Auth 2");
-  expect(out.get("c")).toBe("Fix Auth");
-});
-
-test("disambiguateNames: the earliest-named session keeps the base name, whatever its id", () => {
-  // The newcomer (a fork, say) has the lower id and must still take the suffix.
-  const order = new Map([
-    ["parent-zz", 0],
-    ["fork-aa", 1],
-  ]);
-  const m = disambiguateNames(
-    [
-      { id: "fork-aa", name: "Fix Auth" },
-      { id: "parent-zz", name: "Fix Auth" },
-    ],
-    order,
-  );
-  expect(m.get("parent-zz")).toBe("Fix Auth");
-  expect(m.get("fork-aa")).toBe("Fix Auth 2");
-});
-
-test("disambiguateNames: unranked ids follow ranked ones, by id", () => {
-  const m = disambiguateNames(
-    [
-      { id: "b", name: "X" },
-      { id: "a", name: "X" },
-      { id: "z", name: "X" },
-    ],
-    new Map([["z", 0]]),
-  );
-  expect([m.get("z"), m.get("a"), m.get("b")]).toEqual(["X", "X 2", "X 3"]);
+test.each<[string, string[], string[], string[]]>([
+  ["a session on two panes doesn't collide with itself", ["a x", "a x", "b y"], [], ["a x", "b y"]],
+  ["unnamed sessions stay unnamed", ["a", "b"], [], ["a", "b"]],
+  ["collisions are numbered by id, whatever the input order", ["c x", "a x", "b x"], [], ["a x", "b x 2", "c x 3"]],
+  ["a suffix skips a name that already exists literally", ["a x", "b x", "c x 2"], [], ["a x", "b x 3", "c x 2"]],
+  ["the same name in another repo is no collision", ["a@one x", "b@one x", "c@two x"], [], ["a x", "b x 2", "c x"]],
+  // A fork can have a lower id than its parent and must still take the suffix.
+  ["the earliest named keeps the base name", ["fork x", "parent x"], ["parent", "fork"], ["fork x 2", "parent x"]],
+  ["sessions with no known order follow, by id", ["b x", "a x", "z x"], ["z"], ["a x 2", "b x 3", "z x"]],
+])("%s", (_, sessions, firstNamed, want) => {
+  expect(labels(sessions, firstNamed)).toEqual(want);
 });

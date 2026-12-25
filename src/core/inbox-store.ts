@@ -141,14 +141,6 @@ function latestEventOf(type: string, m: unknown): LatestEvent | null {
   }
 }
 
-interface InboxEvent {
-  id: number;
-  sessionId: string;
-  at: number;
-  type: string;
-  meta: string | null;
-}
-
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS dispositions(
   session_id   TEXT PRIMARY KEY,
@@ -440,16 +432,6 @@ export class InboxStore {
       )
       .get(sessionId);
     return r ? latestEventOf(r.type, r.meta === null ? undefined : parseJson(r.meta)) : null;
-  }
-
-  events(sessionId?: string, limit = 100): InboxEvent[] {
-    type Row = { id: number; session_id: string; at: number; type: string; meta: string | null };
-    const rows = sessionId
-      ? this.db
-          .query<Row, [string, number]>("SELECT * FROM events WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT ?")
-          .all(sessionId, limit)
-      : this.db.query<Row, [number]>("SELECT * FROM events ORDER BY at DESC, id DESC LIMIT ?").all(limit);
-    return rows.map((r) => ({ id: r.id, sessionId: r.session_id, at: r.at, type: r.type, meta: r.meta }));
   }
 
   replyObserved(sessionId: string, now: number, lastSeen: number): DispositionKind | null {

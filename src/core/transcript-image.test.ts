@@ -44,16 +44,12 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-test("reads the image bytes and media type at a ref", async () => {
-  const img = await readTranscriptImage(id, "u-1/1", dir);
-  expect(img?.mediaType).toBe("image/png");
-  expect(Buffer.from(img!.bytes)).toEqual(png);
-});
-
-test("reads an image from a queued_command attachment absorbed mid-turn", async () => {
-  const img = await readTranscriptImage(id, "q-1/1", dir);
-  expect(img?.mediaType).toBe("image/png");
-  expect(Buffer.from(img!.bytes)).toEqual(png);
+test("reads the image a ref names, in a prompt or in one queued mid-turn", async () => {
+  for (const ref of ["u-1/1", "q-1/1"]) {
+    const img = await readTranscriptImage(id, ref, dir);
+    expect(img?.mediaType).toBe("image/png");
+    expect(Buffer.from(img!.bytes)).toEqual(png);
+  }
 });
 
 test("null for a non-image block, a missing record, a non-image media type, or a malformed ref", async () => {

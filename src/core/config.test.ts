@@ -1,16 +1,7 @@
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, readdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
-import {
-  DEFAULT_CONFIG,
-  PATHS,
-  ensureUserConfig,
-  loadConfig,
-  parseConfigJson,
-  validateConfig,
-  writeAtomic,
-  writeAtomicAsync,
-} from "./config";
+import { DEFAULT_CONFIG, PATHS, ensureUserConfig, loadConfig, writeAtomic, writeAtomicAsync } from "./config";
 import { isRecord, parseJson } from "./parse";
 
 function readWritten(): { config: Record<string, unknown>; notifications: Record<string, unknown> } {
@@ -39,23 +30,16 @@ test("ensureUserConfig materializes complete defaults and the editor schema", as
   expect(readFileSync(PATHS.config, "utf8")).toBe(original);
 });
 
-test("loadConfig rejects a schemaVersion-less file instead of guessing", async () => {
-  writeFileSync(PATHS.config, "{}");
-  await expect(loadConfig()).rejects.toThrow("schemaVersion must be 1");
-});
-
-test("loadConfig leaves a valid v1 file byte-identical", async () => {
-  await ensureUserConfig();
-  const clean = readFileSync(PATHS.config, "utf8");
-  await loadConfig();
-  expect(readFileSync(PATHS.config, "utf8")).toBe(clean);
-});
-
-test("invalid JSON and unknown keys are rejected instead of silently defaulted", async () => {
-  expect(() => parseConfigJson("{nope")).toThrow("Invalid JSON");
-  const config: Record<string, unknown> = structuredClone(DEFAULT_CONFIG);
-  config.typo = true;
-  expect(() => validateConfig(config)).toThrow("unknown key: typo");
+test("loadConfig refuses a broken file instead of silently defaulting", async () => {
+  const broken: [text: string, message: string][] = [
+    ["{nope", "Invalid JSON"],
+    ["{}", "schemaVersion must be 1"],
+    [JSON.stringify({ ...DEFAULT_CONFIG, typo: true }), "unknown key: typo"],
+  ];
+  for (const [text, message] of broken) {
+    writeFileSync(PATHS.config, text);
+    await expect(loadConfig()).rejects.toThrow(message);
+  }
 });
 
 test("ensureUserConfig materializes newly shipped keys without overwriting explicit values", async () => {
@@ -70,6 +54,8 @@ test("ensureUserConfig materializes newly shipped keys without overwriting expli
   const merged = readWritten();
   expect(merged.notifications.terminalBundleId).toBe(DEFAULT_CONFIG.notifications.terminalBundleId);
   expect(merged.notifications.native).toBe(false);
+  // A default role would override the one resolveRole infers for this machine: only setup writes it.
+  expect(merged.config.deployment).toBeUndefined();
 
   // An explicit "" is a real value (no -activate).
   merged.notifications.terminalBundleId = "";
@@ -84,15 +70,6 @@ test("ensureUserConfig leaves an invalid file untouched (throws before the back-
   writeFileSync(PATHS.config, invalid);
   await expect(ensureUserConfig()).rejects.toThrow("unknown key: statusMonitor");
   expect(readFileSync(PATHS.config, "utf8")).toBe(invalid);
-});
-
-test("deployment is never back-filled by the missing-key merge — only setup writes it", async () => {
-  await ensureUserConfig();
-  expect(readWritten().config.deployment).toBeUndefined();
-  const withRole = { ...readWritten().config, deployment: { role: "host" } };
-  writeFileSync(PATHS.config, JSON.stringify(withRole, null, 2));
-  await ensureUserConfig();
-  expect(readWritten().config.deployment).toEqual({ role: "host" });
 });
 
 test("an atomic write never shares its temp file, so another writer's in-flight temp can't block or tear it", async () => {

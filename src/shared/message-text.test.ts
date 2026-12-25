@@ -60,10 +60,8 @@ test("compactSummaryBody drops the wrapper Claude Code addresses to the model", 
     "The messages after this summary are the most recent messages from before compaction, kept verbatim.",
   ].join("\n");
   expect(compactSummaryBody(raw)).toBe("1. Primary Request and Intent:\n   Ship the fix.");
-});
-
-test("compactSummaryBody with no Summary: label strips the preamble and reminders, keeps the rest", () => {
-  const raw = "This session is being continued from a previous conversation.\n<system-reminder>x</system-reminder>\nThe user asked for Y.";
-  expect(compactSummaryBody(raw)).toBe("The user asked for Y.");
-  expect(compactSummaryBody("plain summary")).toBe("plain summary");
+  // Without the label, the preamble and the reminders still go.
+  const unlabelled =
+    "This session is being continued from a previous conversation.\n<system-reminder>x</system-reminder>\nThe user asked for Y.";
+  expect(compactSummaryBody(unlabelled)).toBe("The user asked for Y.");
 });

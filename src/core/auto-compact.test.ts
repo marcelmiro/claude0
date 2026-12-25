@@ -4,20 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { autoCompactWindow } from "./auto-compact";
 
-function home(settings?: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "c0-auto-compact-"));
-  if (settings !== undefined) writeFileSync(join(dir, "settings.json"), settings);
-  return dir;
-}
-
-test("reads autoCompactWindow from the user settings", async () => {
-  expect(await autoCompactWindow(home(JSON.stringify({ model: "opus[1m]", autoCompactWindow: 500000 })))).toBe(500000);
-});
-
-test("no setting, no file, a broken file or a non-number → undefined", async () => {
-  expect(await autoCompactWindow(home(JSON.stringify({ model: "opus[1m]" })))).toBeUndefined();
-  expect(await autoCompactWindow(home())).toBeUndefined();
-  expect(await autoCompactWindow(home("{ not json"))).toBeUndefined();
-  expect(await autoCompactWindow(home(JSON.stringify({ autoCompactWindow: "500k" })))).toBeUndefined();
-  expect(await autoCompactWindow(home(JSON.stringify({ autoCompactWindow: 0 })))).toBeUndefined();
+test("autoCompactWindow reads a positive number from the user settings, else nothing", async () => {
+  const cases: [settings: string | null, window: number | undefined][] = [
+    ['{"model":"opus[1m]","autoCompactWindow":500000}', 500000],
+    ['{"model":"opus[1m]"}', undefined],
+    ['{"autoCompactWindow":"500k"}', undefined],
+    ['{"autoCompactWindow":0}', undefined],
+    ["{ not json", undefined],
+    [null, undefined], // no file
+  ];
+  for (const [settings, window] of cases) {
+    const home = mkdtempSync(join(tmpdir(), "c0-auto-compact-"));
+    if (settings !== null) writeFileSync(join(home, "settings.json"), settings);
+    expect([settings, await autoCompactWindow(home)]).toEqual([settings, window]);
+  }
 });

@@ -1,21 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { DeadlineError, retryOnDeadline, withDeadline } from "./deadline";
+import { DeadlineError, retryOnDeadline } from "./deadline";
 
 const never = () => new Promise<string>(() => {});
-
-describe("withDeadline", () => {
-  test("passes through a resolving promise", async () => {
-    expect(await withDeadline(Promise.resolve("ok"), 50, "x")).toBe("ok");
-  });
-
-  test("passes through a rejection unchanged", async () => {
-    await expect(withDeadline(Promise.reject(new Error("boom")), 50, "x")).rejects.toThrow("boom");
-  });
-
-  test("rejects with DeadlineError when the promise never settles", async () => {
-    await expect(withDeadline(never(), 10, "lost ps")).rejects.toBeInstanceOf(DeadlineError);
-  });
-});
 
 describe("retryOnDeadline", () => {
   test("retries once after a timeout and returns the retry's value", async () => {

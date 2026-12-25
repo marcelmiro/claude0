@@ -41,15 +41,10 @@ const SCENARIOS = `| Scenario | Old portkey | With the fix |
 | Queue a message, Stop while the reply is streaming (this session's case) | message hidden from the thread and put back in the composer after Claude answered it | message stays in the thread, composer empty |
 | Stop right after sending, nothing queued | message restored to composer | same, unchanged |`;
 
-const TICKETS = `| # | Tickets | Pool | Expected ranked | My recommendation |
+const TICKETS = `| # | Tickets in this batch | Pool | Expected ranked | My recommendation |
 |---|---|---|---|---|
 | 1 | Zaro France re-run, 2 pairs | 498 | 15,048 (ceiling; already-pooled people skipped) | confirm |
 | 2 | Cylindo 11–50 staff | 299 | 8,172 | confirm. It risks companies under the $5M floor, but the meeting questions catch them |`;
-
-test("a table that fits keeps every column at its one-line width", () => {
-  const form = layout("| Flag | Default |\n|---|---|\n| `--dpr` | 2 |\n| `--touch` | off |");
-  expect(form).toEqual({ kind: "grid", widths: [17 + 7 * 8 + 8, 17 + 7 * 7] }); // "--touch" in code, "Default"
-});
 
 test("a wider grid wraps its prose column and leaves short columns on one line", () => {
   const form = layout(`| Name | Count | Notes |
@@ -63,46 +58,40 @@ test("a wider grid wraps its prose column and leaves short columns on one line",
   expect(form.widths[2]).toBeGreaterThan(form.widths[0]! + form.widths[1]!); // prose gets the room
 });
 
-test("a cell that would wrap past 4 lines turns the table into records", () => {
+test("a table turns into records when a cell would wrap past 4 lines, or its columns can't fit at a readable width", () => {
   expect(layout(SCENARIOS).kind).toBe("records");
-});
-
-test("columns that can't fit at a readable width turn the table into records", () => {
-  const form = layout(`| | dials | conversations | bookings per 100 conversations | company not a fit | meetings |
+  const narrow = layout(`| | dials | conversations | bookings per 100 conversations | company not a fit | meetings |
 |---|---|---|---|---|---|
 | EU Mamba | 52k (65% of EU dials) | 2,138 | 4.1 | 10.1% | 17 |`);
-  expect(form.kind).toBe("records");
+  expect(narrow.kind).toBe("records");
 });
 
-test("records put a column's labels beside short values and above long ones, alike in every row", () => {
-  const form = layout(TICKETS);
-  expect(form).toEqual({ kind: "records", joinFirst: true, labelWidth: 17 * 7, above: [3, 4] });
-});
-
-test("records render a header strip per row and keep inline markup", () => {
+test("records put a header strip on each row, and a column's labels beside short values and above long ones", () => {
   const out = html(TICKETS);
   expect(out).toContain('<div class="trec" style="--kw:119px">');
-  expect(out).toContain('<div class="rt"><div class="rtk"># · Tickets</div><div class="rtv">1 · Zaro France re-run, 2 pairs</div></div>');
+  expect(out).toContain(
+    '<div class="rt"><div class="rtk"># · Tickets in this batch</div><div class="rtv">1 · Zaro France re-run, 2 pairs</div></div>',
+  );
   expect(out).toContain('<div class="rf"><span class="rk">Pool</span><span class="rv">498</span></div>');
   expect(out).toContain('<div class="rf above"><span class="rk">Expected ranked</span>');
+  expect(out.match(/<div class="rf above"><span class="rk">My recommendation/g)).toHaveLength(2); // alike in every row
   expect(html("| A | B | C |\n|---|---|---|\n| x | `a.b` | " + "word ".repeat(80) + " |")).toContain("<code>a.b</code>");
 });
 
-test("a sized grid renders its column widths and stays within the bubble", () => {
+test("a table that fits keeps every column at its one-line width", () => {
   const out = html("| Flag | Default |\n|---|---|\n| `--dpr` | 2 |");
   expect(out).toContain('<table class="sized" style="width:131px"><colgroup><col style="width:65px"><col style="width:66px"></colgroup>');
   expect(out).toContain("<td><code>--dpr</code></td>");
 });
 
-test("a header-only table is left to marked", () => {
-  expect(html("| A | B |\n|---|---|")).toContain("<table>");
-});
-
-test("a table inside a list item or quote keeps marked's plain table — its box is narrower than the bubble", () => {
-  const nested = "| A | B |\n|---|---|\n| x | y |";
-  for (const src of [`1. Options:\n\n   ${nested.replace(/\n/g, "\n   ")}`, `> ${nested.replace(/\n/g, "\n> ")}`]) {
+test("a table with no rows, or in a list item or quote, whose box is narrower than the bubble, stays marked's plain one", () => {
+  for (const src of [
+    "| A | B |\n|---|---|",
+    "1. Options:\n\n   | A | B |\n   |---|---|\n   | x | y |",
+    "> | A | B |\n> |---|---|\n> | x | y |",
+  ]) {
     const out = html(src);
-    expect(out).toContain("<table>");
-    expect(out).not.toContain("sized");
+    expect(out, src).toContain("<table>");
+    expect(out, src).not.toContain("sized");
   }
 });
