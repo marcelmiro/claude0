@@ -2,7 +2,7 @@ import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isValidAgentId, listSubagents, getSubagentTranscript, capOpeningTurn } from "./session-api";
+import { isValidAgentId, listSubagents, getSubagentTranscript, capOpeningTurn } from "./subagents";
 import { subagentStatus } from "./agent-status";
 import { PATHS } from "./config";
 import type { TranscriptBlock, TranscriptTurn } from "../types";

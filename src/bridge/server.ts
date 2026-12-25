@@ -24,39 +24,19 @@ import { relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import { discoverSessions, readNamingExtras } from "../core/sessions";
-import {
-  getTranscript,
-  getSubagentTranscript,
-  listSubagents,
-  pendingToolFields,
-  transcriptRevAt,
-  sendMessage,
-  userEnqueueAfter,
-  rememberQueuedSend,
-  transcriptMark,
-  answerSessionQuestion,
-  clarifySessionQuestion,
-  createSession,
-  restoreState,
-  restoreSession,
-  forkSession,
-  rewindSession,
-  interruptSession,
-  clearPaneInput,
-  resolveSessionPane,
-  readPaneStatusline,
-  contextWindow,
-  decideSessionApproval,
-  setSessionModelEffort,
-  liveDialog,
-  promptIsFor,
-  answerDialog,
-  isModelArg,
-  isEffortArg,
-  pendingScriptsFor,
-  macDraft,
-  type SendResult,
-} from "../core/session-api";
+import { answerSessionQuestion, clarifySessionQuestion, decideSessionApproval } from "../core/answers";
+import { liveDialog, promptIsFor, answerDialog } from "../core/dialogs";
+import { interruptSession } from "../core/interrupt";
+import { createSession, restoreState, restoreSession, forkSession } from "../core/launch-session";
+import { userEnqueueAfter, rememberQueuedSend, transcriptMark } from "../core/message-queue";
+import { readPaneStatusline, contextWindow, setSessionModelEffort, isModelArg, isEffortArg } from "../core/model-effort";
+import { resolveSessionPane } from "../core/pane-session";
+import { rewindSession } from "../core/rewind";
+import { sendMessage, clearPaneInput, macDraft } from "../core/send-message";
+import { getTranscript, transcriptRevAt, pendingScriptsFor } from "../core/session-transcript";
+import { pendingToolFields } from "../core/slim-turns";
+import { getSubagentTranscript, listSubagents } from "../core/subagents";
+import type { SendResult } from "../types";
 import { NATIVE_STATUS_DIR, nativeStatus, parkedJobSessions, refreshNativeStatuses, shownSessionId } from "../core/session-state";
 import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals } from "../core/background-tasks";
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";

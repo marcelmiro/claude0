@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { DICTATION_LOG_PATH, parseDictationLogLine, type DictationLogLine } from "../src/core/dictation";
-import { getTranscript } from "../src/core/session-api";
+import { getTranscript } from "../src/core/session-transcript";
 import { traceCatch } from "../src/core/debug";
 
 export type Take = Extract<DictationLogLine, { kind: "take" }>;

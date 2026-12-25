@@ -181,7 +181,7 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
       // Loaded only here: every SendMessage runs this hook, and only a wake needs them.
       const [{ resolveRestoreTarget }, { restoreSession }, { InboxStore }] = await Promise.all([
         import("./resurrect"),
-        import("./session-api"),
+        import("./launch-session"),
         import("./inbox-store"),
       ]);
       // Re-read under the claim: the hook's first read can miss a live session whose `<pid>.json`

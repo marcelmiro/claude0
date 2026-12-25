@@ -4,7 +4,7 @@
 import { statSync, realpathSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { resolve, dirname, sep } from "node:path";
-import { resolveSessionPane } from "./session-api";
+import { resolveSessionPane } from "./pane-session";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { listPanes } from "./tmux";
 import type { BranchChanges, ChangedFile, ChangeTier, FileDiff, GitFileStatus, TierKey } from "../types";

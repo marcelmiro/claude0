@@ -8,7 +8,7 @@ import { jsonlLines } from "./jsonl-reader";
 import { humanInput } from "./human-input";
 import { resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
 import { authorizeLaunch } from "./launch-auth";
-import { trustCursor } from "./session-api";
+import { trustCursor } from "./launch-session";
 import { hasInteractiveSession } from "./session-state";
 import { loadPaneSessions } from "./state";
 import { capturePane, getMainSession, openClaudeWindow } from "./tmux";

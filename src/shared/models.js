@@ -1,6 +1,6 @@
 /**
  * Also decides which statusline model counts as the current Opus (`parseStatusline`,
- * core/session-api.ts). A new version of a model changes this file alone; a new alias is also a
+ * core/model-effort.ts). A new version of a model changes this file alone; a new alias is also a
  * `ModelArg` (types.ts).
  */
 export const CURRENT_OPUS = "5.6";

@@ -15,7 +15,7 @@ import { $, Glob } from "bun";
 import { jsonlLines } from "../src/core/jsonl-reader";
 import { parseRecord } from "../src/core/claude-formats";
 import { parseActiveBranch } from "../src/core/transcript";
-import { slimTurns } from "../src/core/session-api";
+import { slimTurns } from "../src/core/slim-turns";
 import { exchanges } from "../src/bridge/public/exchanges.js";
 import { isPromptTurn } from "../src/shared/message-text.js";
 import { traceCatch } from "../src/core/debug";

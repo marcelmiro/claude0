@@ -342,10 +342,12 @@ test("applyTail keeps the last n turns, marked partial and without a rev; a shor
 
 test("/shell runs one command at a time on the host and keeps it in the scrollback", async () => {
   expect((await post("/shell", { command: "" })).status).toBe(400);
-  const command = "printf hello; printf oops >&2; sleep 0.3; exit 2";
+  const [started, go] = [`${PATHS.dir}/shell-started`, `${PATHS.dir}/shell-go`];
+  const command = `printf hello; printf oops >&2; : > ${started}; until [ -e ${go} ]; do sleep 0.01; done; exit 2`;
   const first = post("/shell", { command });
-  await Bun.sleep(100);
+  while (!existsSync(started)) await Bun.sleep(5);
   expect((await post("/shell", { command: "true" })).status).toBe(409);
+  writeFileSync(go, "");
   const run = { command, exit: 2, stdout: "hello", stderr: "oops" };
   expect(await (await first).json()).toMatchObject({ run });
   expect(await (await get("/shell")).json()).toMatchObject({ runs: [run] });
