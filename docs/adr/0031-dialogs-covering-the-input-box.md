@@ -1,7 +1,8 @@
 # 31. Dialogs covering the input box are surfaced and answered, never typed into
 
 Date: 2026-09-29
-Status: accepted; amended 2026-09-29 (dialogs over a running turn surface too)
+Status: accepted; amended 2026-09-29 (dialogs over a running turn surface too), 2026-12-25 (a card drawn above a
+visible input box is a dialog too, whatever Claude's status, and Enter follows only text seen in the box)
 
 How dialogs are detected, carded and answered:
 [docs/questions-and-dialogs.md](../questions-and-dialogs.md).

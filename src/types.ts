@@ -927,6 +927,7 @@ export type SendRefusalCode =
   | "draft-clear-failed"
   | "stash-cut-failed"
   | "no-input-box"
+  | "not-typed"
   | "no-dialog"
   | "stale-dialog"
   | "stash-occupied"

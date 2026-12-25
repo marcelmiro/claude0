@@ -13,7 +13,6 @@ import { findClaudeProcesses } from "./process";
 import { claudePanes, paneSessionId, type ClaudePane } from "./pane-session";
 import {
   listPanes,
-  sendTextAndEnter,
   answerQuestion,
   isQuestionPickerOpen,
   clarifyQuestion,
@@ -1363,7 +1362,7 @@ type SendStep =
 
 /**
  * Without the draft guard, a send types the message onto the END of a half-typed Mac draft and
- * submits BOTH as one turn. Text-only stays the single `text` step (`sendTextAndEnter`): the image
+ * submits BOTH as one turn. Text-only stays the single `text` step: the image
  * submit's retry is only for paste ingestion.
  */
 export function buildSendPlan(text: string, imagePaths: string[], draft: DraftAction, held = false): SendStep[] {
@@ -1543,15 +1542,34 @@ async function isLeftoverDraft(sessionId: string, text: string, scrolled: boolea
   return isSubmittedText(text, await hit.prompts, scrolled);
 }
 
+/**
+ * Whether what was just typed is in the input box; checked before the Enter that submits it. A screen
+ * that took the keys instead would take that Enter as its answer.
+ *
+ * The text and the Enter must be separate writes with a gap between them: in one burst Claude's TUI
+ * reads them as a paste, and the Enter becomes a newline in the box instead of a submit.
+ */
+async function boxTookKeys(paneId: string): Promise<boolean> {
+  const deadline = Date.now() + 5000; // a loaded machine draws late; only a refusal waits it out
+  do {
+    await Bun.sleep(KEY_GAP);
+    const styled = await capturePane(paneId, { escapes: true });
+    if (inputPending(flattenStyled(styled, true)) || shellModeInput(flattenStyled(styled, false))?.text) return true;
+  } while (Date.now() < deadline);
+  return false;
+}
+
 /** Returns why the remaining steps must not run, or null. */
-async function runSendStep(paneId: string, step: SendStep): Promise<"draft-stash-failed" | "no-pane" | null> {
+async function runSendStep(paneId: string, step: SendStep): Promise<"draft-stash-failed" | "not-typed" | "no-pane" | null> {
   switch (step.kind) {
     case "stash":
       return (await stashInput(paneId)) ? null : "draft-stash-failed";
     case "discard":
       return (await killInput(paneId)) ? null : "draft-stash-failed";
     case "text":
-      return (await sendTextAndEnter(paneId, step.text)) ? null : "no-pane";
+      if (!(await sendLiteral(paneId, step.text))) return "no-pane";
+      if (!(await boxTookKeys(paneId))) return "not-typed";
+      return (await sendKey(paneId, "Enter")) ? null : "no-pane";
     case "paste":
       if (!(await sendBracketedPaste(paneId, step.text))) return "no-pane";
       await Bun.sleep(KEY_GAP);
@@ -1564,7 +1582,7 @@ async function runSendStep(paneId: string, step: SendStep): Promise<"draft-stash
       // Claude drops an Enter while it is still ingesting a pasted image, reliably so on a session's
       // first message. With a stash held, the box refills with it on submit: the marker going away is
       // the submit taking, and a retry Enter would send the Mac's draft as a second message.
-      await Bun.sleep(KEY_GAP);
+      if (!(await boxTookKeys(paneId))) return "not-typed";
       for (let i = 0; i < 4; i++) {
         // Refused on a retry, the earlier Enter may have been the one that sent it.
         if (!(await sendKey(paneId, "Enter"))) return i === 0 ? "no-pane" : null;
@@ -1892,7 +1910,8 @@ const isCursorRow = (l: string) => cursorMatch(l) !== null;
 /**
  * Null while the input box is on screen or when no dialog border is found. The dialog starts under
  * its `▔` border, or, for the rule-bordered kinds (permission prompt, AskUserQuestion, trust gate),
- * under the lowest `─` rule with a cursor row below it.
+ * under the lowest `─` rule with a cursor row below it; a card over the box (`cardOverBox`) is
+ * between its rules.
  *
  * A numbered option's number must sit in the cursor row's number column, so numbered prose above
  * the list (a plan's steps, a command's lines) stays text. An unnumbered list (the trust gate) is
@@ -1900,10 +1919,11 @@ const isCursorRow = (l: string) => cursorMatch(l) !== null;
  */
 export function parseDialog(capture: string): PaneDialog | null {
   const lines = capture.split("\n").map((l) => l.replace(/\s+$/, ""));
-  if (inputBox(lines)) return null;
-  let last = lines.length - 1;
+  const card = cardOverBox(lines);
+  if (!card && inputBox(lines)) return null;
+  let last = card ? card.last : lines.length - 1;
   while (last >= 0 && !lines[last]!.trim()) last--;
-  let start = -1;
+  let start = card ? card.first : -1;
   let clipped = false;
   for (let i = last; i >= 0 && start < 0; i--) if (DIALOG_BORDER.test(lines[i]!)) start = i + 1;
   if (start < 0) {
@@ -2019,9 +2039,11 @@ export function promptIsFor(capture: string, tool: { name: string; command?: str
 /**
  * A hidden input box alone also means boot or portkey driving /rewind, so this needs `waiting`, or
  * `running` for a dialog opened over a running turn (a /model switch confirm). Mid-turn, Ctrl+O's
- * transcript view hides the box too, so there only a dialog with options counts.
+ * transcript view hides the box too, so there only a dialog with options counts. A card over the box
+ * comes up in any status, `idle` included.
  */
 export function liveDialog(status: SessionStatus | null, capture: string): PaneDialog | null {
+  if (cardOverBox(capture.split("\n"))) return parseDialog(capture);
   if (status !== "waiting" && status !== "running") return null;
   const dialog = parseDialog(capture);
   return dialog && (status === "waiting" || dialog.options.length) ? dialog : null;
@@ -2237,13 +2259,32 @@ type InputBox = { row: number; rows: number; above: number; below: number };
 
 /**
  * The live input: the lowest `❯` row (`!` in shell mode) with a rule directly above it and one below;
- * null when no box is on screen. Not "the last `❯` row": a dialog replaces the box, leaving echoed
- * prompts and its own options as `❯` rows.
- *
+ * null when no box is on screen or a card over it has the keys (`cardOverBox`). Not "the last `❯`
+ * row": a dialog replaces the box, leaving echoed prompts and its own options as `❯` rows.
+ */
+export function inputBox(lines: string[]): InputBox | null {
+  return cardOverBox(lines) ? null : drawnBox(lines);
+}
+
+/**
+ * Claude draws some offers ("Teach auto mode about your environment?", 2.1.358, after a turn) between
+ * the conversation and an input box that stays on screen, empty. The card has the keys: letters do
+ * nothing, a digit or Enter answers it. `first` and `last` are its rows between the two rules.
+ */
+function cardOverBox(lines: string[]): { first: number; last: number } | null {
+  const box = drawnBox(lines);
+  if (!box) return null;
+  const last = box.row - 2;
+  if (!/\besc to \w+\s*$/i.test(lines[last] ?? "")) return null;
+  const top = lines.slice(0, last).findLastIndex((l) => TOP_RULE.test(l));
+  return top >= 0 && lines.slice(top + 1, last).some(isCursorRow) ? { first: top + 1, last } : null;
+}
+
+/**
  * Claude scrolls a box taller than `height / 2 - 5` rows and counts the hidden ones on its rules
  * (2.1.358, full-screen).
  */
-export function inputBox(lines: string[]): InputBox | null {
+function drawnBox(lines: string[]): InputBox | null {
   for (let i = lines.length - 1; i > 0; i--) {
     const above = lines[i - 1]!.match(SCROLLED_RULE);
     if (!above && (!/^[❯!]/.test(lines[i]!) || NOTIFICATION_ROW.test(lines[i]!) || !TOP_RULE.test(lines[i - 1]!))) continue;

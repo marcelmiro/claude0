@@ -168,16 +168,6 @@ export const SIDEBAR_STUB_MARK = "sidebar-pane";
 /** The shortest pause between keys, in ms, that landed every one in Claude's TUI; 130 dropped some. */
 export const KEY_GAP = 250;
 
-/**
- * The text and the Enter must be separate writes with a gap between them: in one burst Claude's TUI
- * reads them as a paste, and the Enter becomes a newline in the input box instead of a submit.
- */
-export async function sendTextAndEnter(paneId: string, text: string): Promise<boolean> {
-  if (!(await sendLiteral(paneId, text))) return false;
-  await Bun.sleep(KEY_GAP);
-  return sendKey(paneId, "Enter");
-}
-
 /** `key` is a tmux key name ("Up", "C-u"). False: see `typeInto`. */
 export async function sendKey(paneId: string, key: string, times = 1): Promise<boolean> {
   return typeInto(paneId, ["-N", String(times), key]);

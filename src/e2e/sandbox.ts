@@ -30,6 +30,16 @@ export async function until<T>(what: string, probe: () => T | Promise<T>, state?
   }
 }
 
+/** After a turn in auto mode, a Claude started many times whose auto mode has refused a few things offers to learn the environment (2.1.358). */
+async function makeAutoModeOffer(config: string): Promise<void> {
+  const edit = async (file: string, more: Record<string, unknown>) => {
+    const now: unknown = await Bun.file(join(config, file)).json();
+    await Bun.write(join(config, file), JSON.stringify({ ...(isRecord(now) ? now : {}), ...more }));
+  };
+  await edit(".claude.json", { numStartups: 500, autoModeEnvSetup: { denials: 5 }, hasSeenAutoDefaultNotice: true });
+  await edit("settings.json", { skipAutoPermissionPrompt: true });
+}
+
 export type Sandbox = Awaited<ReturnType<typeof startSandbox>>;
 export type ClaudeSession = Awaited<ReturnType<Sandbox["open"]>>;
 
@@ -37,6 +47,7 @@ export async function startSandbox() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "c0-e2e-")));
   const paths = sandboxPaths(dir);
   await buildSandbox(paths, { repo: REPO, realHome: REAL ? homedir() : join(dir, "nobody"), withSessions: [] });
+  await makeAutoModeOffer(paths.config);
   const bin = join(dir, "bin");
   mkdirSync(bin);
   if (!REAL) {
@@ -111,9 +122,9 @@ export async function startSandbox() {
     });
   }
 
-  async function open() {
+  async function open({ mode = "default" }: { mode?: "default" | "auto" } = {}) {
     const id: string = crypto.randomUUID();
-    const launch = `claude ${REAL ? "--model sonnet --permission-mode default " : ""}--session-id ${id}`;
+    const launch = `claude ${REAL ? "--model sonnet " : ""}--permission-mode ${mode} --session-id ${id}`;
     const pane = (await tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-c", paths.project, `${launch}; exec /bin/sh`)).trim();
     const show = async () => (await tmux("capture-pane", "-p", "-t", pane)).trimEnd();
     const session = {

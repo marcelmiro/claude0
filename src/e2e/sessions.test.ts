@@ -244,6 +244,29 @@ describe("nobody is watching from the phone", () => {
       expect(await s.thread()).toEqual([`user: ${say("NEXT")}`, "assistant: NEXT"]);
     });
 
+  test.concurrent("an offer Claude draws above its input box is the phone's to answer, and takes no message", async () => {
+    const s = await box.open({ mode: "auto" });
+    await s.message(say("FIRST"));
+    await s.says("assistant: FIRST");
+    const dialog = await until("the offer's card", async () => (await s.transcript()).dialog, s.show);
+    expect(dialog).toMatchObject({ options: ["Yes", "Not now", "Don't show again"], cursor: 0 });
+    expect(await s.message(say("SECOND"))).toEqual({ ok: false, reason: "no-input-box" });
+    expect(await s.show()).toContain("❯ 1. Yes");
+    expect(await s.send("dialog", { dismiss: true })).toEqual({ ok: true });
+    await until("the offer to go", async () => !(await s.transcript()).dialog, s.show);
+    expect(await s.message(say("SECOND"))).toEqual({ ok: true });
+    await s.says("assistant: SECOND");
+  });
+
+  test.concurrent("a message the box doesn't take is refused, not reported as sent", async () => {
+    const s = await box.open();
+    // On an empty box Claude opens its shortcuts instead of typing it.
+    expect(await s.message("?")).toEqual({ ok: false, reason: "not-typed" });
+    expect(await s.message(say("NEXT"))).toEqual({ ok: true });
+    await s.says("assistant: NEXT");
+    expect(await s.thread()).toEqual([`user: ${say("NEXT")}`, "assistant: NEXT"]);
+  });
+
   test.concurrent("the phone answers a question open on the Mac's screen", async () => {
     const s = await box.open();
     await s.message(COLOUR);

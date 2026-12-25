@@ -23,6 +23,7 @@ const option = (name: string) => {
 const resumed = option("--resume");
 const forked = argv.includes("--fork-session");
 const sessionId = option("--session-id") ?? resumed ?? crypto.randomUUID();
+let offers = option("--permission-mode") === "auto";
 const firstPrompt = argv.includes("--") ? argv[argv.indexOf("--") + 1] : undefined;
 
 const cwd = process.cwd();
@@ -38,6 +39,7 @@ type Screen =
   | { kind: "box" }
   | { kind: "question"; question: string; options: string[]; pick: (label: string | null) => void }
   | { kind: "permission"; command: string; pick: (allow: boolean) => void }
+  | { kind: "offer"; at: number }
   | { kind: "rewind"; at: number }
   | { kind: "rewind-mode"; prompt: Prompt; at: number };
 
@@ -158,7 +160,20 @@ function draw(): void {
   const rule = "─".repeat(width);
   const said = [...lines, ...(turn ? ["", `✳ Working… (${Math.round((Date.now() - startedAt) / 1000)}s)`] : []), ""];
   const out: string[] = []; // the box or the dialog, which sits at the bottom of the window
-  if (screen.kind === "box") {
+  if (screen.kind === "offer") {
+    const { at } = screen;
+    out.push(
+      `${DIM}${rule}${OFF}`,
+      "  Teach auto mode about your environment?",
+      "",
+      "  Auto mode works better when it knows your environment. Takes about a minute.",
+      "",
+      ...["Yes", "Not now", "Don't show again"].map((r, i) => `  ${i === at ? "❯ " : "  "}${i + 1}. ${r}`),
+      "",
+      "  enter to confirm · esc to cancel",
+    );
+  }
+  if (screen.kind === "box" || screen.kind === "offer") {
     const all = wrap(input, width - 4);
     // The cursor is always at the end, so a scrolled box hides only its first rows.
     const rows = all.slice(-Math.max(3, Math.floor(height / 2) - 5));
@@ -357,6 +372,8 @@ async function run(...texts: string[]): Promise<void> {
   for (const _ of next) write({ type: "queue-operation", operation: "dequeue", timestamp: new Date().toISOString(), sessionId });
   if (next.length) return run(...next);
   status("idle");
+  if (offers) screen = { kind: "offer", at: 0 };
+  offers = false;
   draw();
 }
 
@@ -454,6 +471,15 @@ const CONTROL: Record<string, () => void> = {
 };
 
 function menuKey(chunk: string): void {
+  if (screen.kind === "offer") {
+    const picked = chunk === "\r" ? screen.at : "123".indexOf(chunk);
+    if (chunk === "\x1b[B") screen = { kind: "offer", at: Math.min(2, screen.at + 1) };
+    else if (picked >= 0) {
+      if (picked === 0) say("  Scanning your repo and recent sessions…");
+      screen = { kind: "box" };
+    }
+    return;
+  }
   if (screen.kind === "question") {
     const label = screen.options[Number(chunk) - 1];
     if (label) screen.pick(label);
@@ -476,6 +502,7 @@ function menuKey(chunk: string): void {
 const KEY = /\x1b\[200~[^]*?\x1b\[201~|\x1b\r|\x1b\[[\d;]*[A-Z~]|[^\x00-\x1f\x7f]+|[^]/g;
 
 function type(text: string): void {
+  if (!input && !shell && text === "?") return; // it opens the shortcuts
   if (!input && !shell && text.startsWith("!")) {
     shell = true;
     input = text.slice(1);
