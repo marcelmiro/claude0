@@ -105,3 +105,21 @@ test.concurrent("say never returns turns the bridge was still loading when it wa
     },
   );
 });
+
+test.concurrent("say waits for the text after a turn's last tool call", async () => {
+  let reads = 0;
+  await against(
+    () => {
+      const turn = (...content: object[]) => ({ role: "assistant", at: new Date().toISOString(), content });
+      const early = [turn({ type: "text", text: "LOOKING" }), turn({ type: "tool_use", name: "Read" })];
+      return Response.json({ turns: ++reads < 5 ? early : [...early, turn({ type: "text", text: "ANSWER" })] });
+    },
+    async (watched) => {
+      await Bun.write(
+        join(watched.statuses, "1.json"),
+        JSON.stringify({ pid: process.pid, sessionId: "s1", kind: "interactive", status: "idle" }),
+      );
+      expect(await replyTo(async () => {}, watched, 10_000)).toEqual({ reply: "LOOKING\n\nANSWER" });
+    },
+  );
+});

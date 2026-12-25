@@ -55,10 +55,10 @@ export async function replyTo(
   for (;;) {
     const status = (await loadNativeStatuses(statuses)).get(sessionId);
     const tx = await transcript();
-    const reply = records(tx.turns)
+    const blocks = records(tx.turns)
       .filter((t) => t.role === "assistant" && (str(t.at) ?? "") >= since)
-      .flatMap((t) => records(t.content).flatMap((b) => (b.type === "text" ? [str(b.text) ?? ""] : [])))
-      .join("\n\n");
+      .flatMap((t) => records(t.content));
+    const reply = blocks.flatMap((b) => (b.type === "text" ? [str(b.text) ?? ""] : [])).join("\n\n");
     if (status === "running") ran = true;
     const stopped = stoppedOn(tx);
     if (stopped) return { stoppedOn: stopped };
@@ -67,7 +67,8 @@ export async function replyTo(
     if (waitingAt && now - waitingAt > TEXT_MS) return { stoppedOn: "something the bridge can't name: see the screen" };
     if (status === "ready" && (ran || reply)) {
       endedAt ||= now;
-      if (reply || now - endedAt > TEXT_MS) return { reply };
+      // Text before the last tool call isn't the answer yet.
+      if (blocks.at(-1)?.type === "text" || now - endedAt > TEXT_MS) return { reply };
     } else endedAt = 0;
     if (!ran && !reply && now - sentAt > START_MS) throw new Error("No turn started. A slash command starts none: send it with --no-wait.");
     if (now - sentAt > timeoutMs) throw new Error(`Claude is still working after ${Math.round(timeoutMs / 1000)}s.`);
