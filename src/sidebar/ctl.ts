@@ -119,6 +119,7 @@ export function listen(sb: Sidebar): void {
         } else if (cmd === "preview-open" && arg && arg2) {
           void previewOpen(sb, arg, arg2).catch((err: unknown) => {
             traceCatch(err);
+            console.error("[sidebar] opening from the preview failed:", err);
           });
         }
       },

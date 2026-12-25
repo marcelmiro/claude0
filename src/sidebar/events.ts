@@ -16,6 +16,7 @@ export function feedInput(sb: Sidebar, paneId: string, bytes: string): void {
   for (const ev of parseInput(bytes)) {
     void handleEvent(sb, win, ev).catch((err: unknown) => {
       traceCatch(err);
+      console.error(`[sidebar] ${ev.type} failed:`, err);
     });
   }
 }

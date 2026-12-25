@@ -14,8 +14,13 @@ export function openSearch(sb: Sidebar, win: WinState): void {
   const search: SearchMode = { kind: "search", query: "", cursor: 0, scrollTop: 0, loading: true, hits: [], total: 0, asked: 0 };
   win.open = search;
   paint(sb, win);
+  startSearch(sb, win, search);
+}
+
+function startSearch(sb: Sidebar, win: WinState, search: SearchMode): void {
   void runSearch(sb, win, search).catch((err: unknown) => {
     traceCatch(err);
+    console.error("[sidebar] search failed:", err);
   });
 }
 
@@ -69,10 +74,7 @@ export async function modeKey(sb: Sidebar, win: WinState, mode: SearchMode | New
       mode.scrollTop = 0;
     }
     paint(sb, win); // a search shows the typed character now; its results follow
-    if (mode.kind !== "search") return;
-    void runSearch(sb, win, mode).catch((err: unknown) => {
-      traceCatch(err);
-    });
+    if (mode.kind === "search") startSearch(sb, win, mode);
   };
   const go = (cursor: number) => {
     mode.cursor = Math.max(0, Math.min(last, cursor));
