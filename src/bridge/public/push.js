@@ -21,7 +21,7 @@ import { traceCatch } from "./trace.js";
 // True only while permission was never asked: once granted, `initPush` restores a lost
 // subscription by itself.
 export const pushEligible = signal(false);
-const IS_STANDALONE =
+export const IS_STANDALONE =
   (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
   ("standalone" in window.navigator && window.navigator.standalone === true);
 

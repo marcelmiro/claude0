@@ -707,8 +707,12 @@ its cached builds. A stopped dev link therefore fails to load instead of showing
 | The tap first installs the bridge's current build (≤5s), since edits can land after the banner appeared, then reloads | `applyUpdate` (`update.js`)               |
 | A build that never mounts (broken JS) checks for a newer worker and reloads into it                                   | inline script after `#app` (`index.html`) |
 
-Which build the phone runs: the bridge's current one is `curl -s 127.0.0.1:8473/sw.js |
-grep BUILD`; the page's is its `claude0-build` meta. A banner that never comes after a
+Is a change what the owner is looking at: `c0 version` prints the commit the bridge loaded and
+the server files changed since, the build it serves, and the build each device had when it last
+connected (`src/version.ts`). A page reports its build each time its stream opens, and the bridge
+logs it as `page-open:` (`core/page-builds.ts`). A page keeps its build until it reloads, so a
+device marked OLD shows the old screen until then. Current means the device had it at that time,
+not that it is on screen now. A banner that never comes after a
 deploy means the install keeps failing, usually a shell file changing while it downloads;
 the next return to the app retries.
 

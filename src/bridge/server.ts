@@ -30,6 +30,7 @@ import { interruptSession } from "../core/interrupt";
 import { createSession, restoreState, restoreSession, forkSession } from "../core/launch-session";
 import { userEnqueueAfter, rememberQueuedSend, transcriptMark } from "../core/message-queue";
 import { readPaneStatusline, contextWindow, setSessionModelEffort, isModelArg, isEffortArg } from "../core/model-effort";
+import { pageOpenLine } from "../core/page-builds";
 import { resolveSessionPane } from "../core/pane-session";
 import { rewindSession } from "../core/rewind";
 import { sendMessage, clearPaneInput, macDraft } from "../core/send-message";
@@ -1599,7 +1600,9 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
   // EventSource can't set headers, so the deviceId rides a query param here.
   "GET /stream": ({ url }) => {
     const d = url.searchParams.get("device");
-    return streamResponse(isValidDeviceId(d) ? d : undefined);
+    const device = isValidDeviceId(d) ? d : undefined;
+    if (device) console.log(pageOpenLine({ device, build: url.searchParams.get("build"), name: url.searchParams.get("name") }));
+    return streamResponse(device);
   },
   "GET /push/vapid-key": async () => {
     try {
