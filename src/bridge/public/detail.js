@@ -233,7 +233,7 @@ export function Detail() {
   const [jumpLabel, setJumpLabel] = useState("");
   /** @param {HTMLElement} el */
   function updateJump(el) {
-    const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
+    const mark = el.querySelector(".search-mark") || el.querySelector(".search-target");
     if (!mark) return setJumpLabel("");
     const box = el.getBoundingClientRect();
     const pos = mark.getBoundingClientRect();
@@ -434,6 +434,7 @@ export function Detail() {
       const now = `${el.scrollHeight} ${el.clientHeight}`;
       if (now === size) return;
       size = now;
+      updateJump(el); // the dock growing can cover the match without a scroll
       const prev = prevPaint.current;
       // A fold toggle keeps its header in place (anchorFold). One in the subagent overlay isn't in
       // this scroller, so it must not move the thread underneath.
