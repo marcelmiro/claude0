@@ -184,6 +184,31 @@ scenario("e files a session under Recent and e there brings it back", async (des
   await desk.shows(/● ALPHA/);
 });
 
+scenario("a session closed in a split window reopens in a window of its own", async (desk) => {
+  const alpha = await desk.session("ALPHA");
+  await desk.session("BRAVO");
+  await desk.visit("ALPHA", alpha);
+  await desk.keys("e");
+  await desk.at("BRAVO", "sidebar");
+  await desk.keys("j");
+  await desk.selects("ALPHA");
+  await desk.keys("e"); // back, in a window the sidebar opened
+  await desk.at("ALPHA", "sidebar");
+  await desk.lists("NEEDS YOU", ["ALPHA", "BRAVO"]);
+
+  const reopened = (await desk.panes()).find((p) => !p.sidebar)!.id;
+  await desk.box.tmux("split-window", "-d", "-t", reopened, "sleep infinity");
+  await desk.keys("e");
+  await closed(desk, reopened);
+  await desk.at("BRAVO", "sidebar");
+  await desk.selects("BRAVO");
+  await desk.keys("j");
+  await desk.selects("ALPHA");
+  await desk.keys("e");
+  await desk.at("ALPHA", "sidebar");
+  await desk.shows(/● ALPHA/);
+});
+
 scenario("e on a running session asks first, and leaving the sidebar takes the question back", async (desk) => {
   const alpha = await desk.session("ALPHA");
   await desk.session("BRAVO");
