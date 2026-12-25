@@ -2301,7 +2301,8 @@ const CHECKOUT_DIR = resolve(import.meta.dir, "../..");
 const CHECKOUT_HEAD = shortHead(CHECKOUT_DIR);
 
 // By content, not by commit: the checkout can hold uncommitted edits when the bridge starts. Bun
-// keeps ES modules in require.cache too, the public/ files this process imports among them.
+// keeps ES modules in require.cache too, the public/ files this process imports among them, but adds
+// each only once it has finished loading: this file isn't there yet.
 const hashFile = (path: string) => {
   try {
     return Bun.hash(readFileSync(path));
@@ -2310,7 +2311,7 @@ const hashFile = (path: string) => {
     return null; // deleted since
   }
 };
-const LOADED = new Map(Object.keys(require.cache).map((path) => [path, hashFile(path)]));
+const LOADED = new Map([import.meta.path, ...Object.keys(require.cache)].map((path) => [path, hashFile(path)]));
 /** The files this process runs an older version of, relative to the checkout. */
 function changedSinceStart(): string[] {
   return [...LOADED].filter(([path, hash]) => hashFile(path) !== hash).map(([path]) => relative(CHECKOUT_DIR, path));

@@ -70,8 +70,11 @@ test("the bridge names the files it loaded that changed since, a page file it im
     edit("bridge/public/exchanges.js");
     edit("bridge/public/app.js"); // served from disk, never loaded
     edit("core/names.ts");
-    expect(await changed()).toEqual(expect.arrayContaining(["src/bridge/public/exchanges.js", "src/core/names.ts"]));
-    expect(await changed()).toHaveLength(2);
+    edit("bridge/server.ts");
+    expect(await changed()).toEqual(
+      expect.arrayContaining(["src/bridge/server.ts", "src/bridge/public/exchanges.js", "src/core/names.ts"]),
+    );
+    expect(await changed()).toHaveLength(3);
   } finally {
     child.kill();
     await child.exited;
