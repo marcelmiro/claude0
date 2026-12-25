@@ -13,7 +13,7 @@ import { InboxStore } from "../core/inbox-store";
 import { composeSessions, sessionGroups, overlayAttention, sectionOf, wakeAt, withoutPane, type InboxSession } from "../core/inbox-model";
 import { loadState } from "../core/state";
 import { resolveRestoreTarget } from "../core/resurrect";
-import { openFork } from "../core/session-api";
+import { openFork } from "../core/launch-session";
 import { closeOut, type CloseVerb } from "../core/inbox-verbs";
 import { PATHS, writeAtomic, configCache, parseTmuxKey, tmuxKeys } from "../core/config";
 import { openClaudeWindow, SHELL_NAMES, SIDEBAR_STUB_MARK } from "../core/tmux";

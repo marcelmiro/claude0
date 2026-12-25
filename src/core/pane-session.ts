@@ -2,8 +2,11 @@
 
 import type { ClaudeProcess, PaneInfo, SessionStatus } from "../types";
 import { eventSourcedStatus } from "./hook-events";
-import { hasParkedJob, nativeStatus, resolveStatus } from "./session-state";
+import { findClaudeProcesses } from "./process";
+import { hasParkedJob, nativeStatus, parkedJobSessions, resolveStatus } from "./session-state";
+import { loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
+import { listPanes } from "./tmux";
 
 export interface ClaudePane {
   pane: PaneInfo;
@@ -54,4 +57,36 @@ export async function paneStatus(sessionId: string | undefined, capture: string)
   if (!sessionId) return { status, source: "scraper", contextPercent };
   const [native, parked] = await Promise.all([nativeStatus(sessionId), hasParkedJob(sessionId)]);
   return { ...resolveStatus(native, eventSourcedStatus(sessionId), status, parked), contextPercent };
+}
+
+/**
+ * Only a pane where this session's Claude is running, by the rule discovery lists sessions by
+ * (`paneSessionId`). A pane's record alone doesn't do: it outlives Claude, whose last frame still
+ * shows an input box over the shell, so a message typed there runs as a command.
+ */
+export function pickPane(
+  sessionId: string,
+  claude: ClaudePane[],
+  paneMap: Record<string, string>,
+  parkedJobs: Iterable<[parent: string, job: string]>,
+): string | null {
+  const running = (id: string) => claude.find((c) => paneSessionId(c, paneMap) === id)?.pane.paneId;
+  const own = running(sessionId);
+  if (own) return own;
+  // A parked job (kind:"bg") renders into its PARENT's pane and never gets its own.
+  for (const [parent, job] of parkedJobs) {
+    const parentPane = job === sessionId && parent !== sessionId ? running(parent) : undefined;
+    if (parentPane) return parentPane;
+  }
+  return null;
+}
+
+export async function resolveSessionPane(sessionId: string): Promise<string | null> {
+  const [paneMap, panes, processes, parkedJobs] = await Promise.all([
+    loadPaneSessions(),
+    listPanes(),
+    findClaudeProcesses(),
+    parkedJobSessions(),
+  ]);
+  return pickPane(sessionId, claudePanes(panes, processes), paneMap, parkedJobs);
 }

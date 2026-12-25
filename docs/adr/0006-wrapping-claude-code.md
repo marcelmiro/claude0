@@ -75,7 +75,7 @@ gives up the interactive session, and that trade is refused.
 - **The 250ms gap between text and Enter** (`core/tmux.ts`). Claude's TUI reads a coalesced
   burst as a paste. Every surveyed peer splits the same way with a hand-tuned delay. The same
   constant governs `sendKeysSequential` and the rewind picker.
-- **`/rewind` picker driving** (`core/session-api.ts`). Presses Up, re-captures, and requires
+- **`/rewind` picker driving** (`core/rewind.ts`). Presses Up, re-captures, and requires
   the cursor line to prefix-match the expected text — otherwise Escape and
   `reason: "rewind-mismatch"`. The alternative (fork the transcript and truncate after a
   message UUID) is content-only and loses Claude's file-state restoration, so it is not

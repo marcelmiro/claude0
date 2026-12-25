@@ -2,8 +2,9 @@
 
 How the bridge's typing paths fit together: the pre-flight they share, what happens to
 text already in the input, and the Claude Code behavior they're calibrated against. Each
-function's own docblock in `core/session-api.ts` carries its lab findings — read it before
-changing it. The never-do rules are in CLAUDE.md's "Sending keys to a Claude pane".
+function's own docblock carries its lab findings — read it before changing it: `core/input-box.ts`
+reads the box, `core/input-keys.ts` types into it, and `core/send-message.ts`, `core/interrupt.ts`,
+`core/message-queue.ts` and `core/rewind.ts` build on those. The never-do rules are in CLAUDE.md's "Sending keys to a Claude pane".
 Decisions: [ADR 6](adr/0006-wrapping-claude-code.md) (guarded keystrokes),
 [ADR 9](adr/0009-interrupt-revert-mirroring.md) (interrupt mirroring),
 [ADR 12](adr/0012-bang-commands.md) (shell mode),
@@ -144,7 +145,7 @@ whether the input box was occupied:
 - `/interrupt` answers what the Escape did to the turn (`EscapeOutcome`, `types.ts`), and the
   phone acts on that alone. The thread can't tell it: a first answer has no record until its
   first block ends, so a turn that is still being written ends in the prompt, like a revert.
-  `interruptSession` (`core/session-api.ts`) settles it in this order:
+  `interruptSession` (`core/interrupt.ts`) settles it in this order:
   - `queued`: Claude's queue held messages at the Escape (`queuedAtEscape`: the queue up to a
     byte mark taken just before it, or the user's enqueue written right after it — Claude
     sometimes flushes the enqueue only with the Escape's auto-submit). The queue auto-submits,

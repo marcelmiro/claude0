@@ -9,7 +9,7 @@
  */
 
 import { afterAll } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,3 +19,4 @@ process.env.CLAUDE0_HOME = TEST_HOME;
 afterAll(() => rmSync(TEST_HOME, { recursive: true, force: true }));
 
 export const CONFIG_DIR = join(TEST_HOME, ".config", "claude0");
+mkdirSync(CONFIG_DIR, { recursive: true });
