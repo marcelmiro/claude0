@@ -2,7 +2,7 @@
 import { homedir } from "node:os";
 import { bridgePort } from "./core/doctor";
 import { lastPageOpens } from "./core/page-builds";
-import { isRecord, str } from "./core/parse";
+import { isRecord, str, strings } from "./core/parse";
 import { shortHead } from "./core/git";
 import { fmtGap } from "./shared/time-ago.js";
 
@@ -14,7 +14,7 @@ interface Running {
   head: string | null;
   /** The checkout's commit now. */
   diskHead: string | null;
-  /** Server files that differ from the ones loaded. */
+  /** Files the bridge process runs an older version of. */
   stale: string[];
   /** Page files with uncommitted edits. */
   edited: string[];
@@ -59,13 +59,18 @@ export async function version(): Promise<void> {
   ]);
   const dir = isRecord(checkout) ? str(checkout.dir) : undefined;
   if (!isRecord(checkout) || !dir) throw new Error(`The bridge on ${base} doesn't name its checkout.`);
-  const head = str(checkout.head) ?? null;
-  const changed = async (since: string, ...paths: string[]) =>
-    (await run(["git", "-C", dir, "diff", "--name-only", since, "--", ...paths])).split("\n").filter(Boolean);
-  const [stale, edited] = await Promise.all([
-    head ? changed(head, "src/bridge", "src/core", "src/shared", "src/types.ts", ":!src/bridge/public", ":!*.test.ts", ":!*.md") : [],
-    changed("HEAD", "src/bridge/public", "src/shared", ":!*.test.ts"),
-  ]);
-  const running = { dir, head, diskHead: shortHead(dir), stale, edited, build: page.headers.get("x-claude0-build") ?? "unknown" };
+  const stale = strings(checkout.changed);
+  if (!stale) throw new Error("The bridge runs code from before this command. Restart it: systemctl --user restart claude0-bridge.");
+  const edited = (await run(["git", "-C", dir, "diff", "--name-only", "HEAD", "--", "src/bridge/public", "src/shared", ":!*.test.ts"]))
+    .split("\n")
+    .filter(Boolean);
+  const running = {
+    dir,
+    head: str(checkout.head) ?? null,
+    diskHead: shortHead(dir),
+    stale,
+    edited,
+    build: page.headers.get("x-claude0-build") ?? "unknown",
+  };
   console.log(versionText(running, lastPageOpens(log), Date.now()));
 }

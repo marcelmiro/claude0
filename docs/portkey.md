@@ -708,7 +708,7 @@ its cached builds. A stopped dev link therefore fails to load instead of showing
 | A build that never mounts (broken JS) checks for a newer worker and reloads into it                                   | inline script after `#app` (`index.html`) |
 
 Is a change what the owner is looking at: `c0 version` prints the commit the bridge loaded and
-the server files changed since, the build it serves, and the build each device had when it last
+which of the files it loaded have changed since (`changedSinceStart`, `server.ts`), the build it serves, and the build each device had when it last
 connected (`src/version.ts`). A page reports its build each time its stream opens, and the bridge
 logs it as `page-open:` (`core/page-builds.ts`). A page keeps its build until it reloads, so a
 device marked OLD shows the old screen until then. Current means the device had it at that time,
@@ -757,7 +757,7 @@ text field has focus.
 
 The installed bridge runs the base checkout. Use [the design loop](portkey-design-loop.md#the-loop)
 to run a worktree's bridge and frontend alongside it. `GET /checkout` reports the
-loaded root and HEAD at process start. Static assets come from disk on each request.
+loaded root, HEAD at process start and the loaded files changed since. Static assets come from disk on each request.
 
 On the Linux host `c0 dev up` starts one transient user service per checkout and mode.
 `src/dev/cli.ts` resolves the caller's git root even when the installed CLI lives

@@ -2254,7 +2254,7 @@ async function route(req: Request): Promise<Response> {
   const verdict = await guard(req);
   if (verdict !== "ok") return json({ ok: false, reason: verdict } satisfies GuardRefusal, 403);
 
-  if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
+  if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD, changed: changedSinceStart() });
 
   // A fixture miss must never reach a real action.
   if (FIXTURES) {
@@ -2299,6 +2299,22 @@ export function isAllowedHost(host: string): boolean {
 // bridge runs).
 const CHECKOUT_DIR = resolve(import.meta.dir, "../..");
 const CHECKOUT_HEAD = shortHead(CHECKOUT_DIR);
+
+// By content, not by commit: the checkout can hold uncommitted edits when the bridge starts. Bun
+// keeps ES modules in require.cache too, the public/ files this process imports among them.
+const hashFile = (path: string) => {
+  try {
+    return Bun.hash(readFileSync(path));
+  } catch (err) {
+    traceCatch(err);
+    return null; // deleted since
+  }
+};
+const LOADED = new Map(Object.keys(require.cache).map((path) => [path, hashFile(path)]));
+/** The files this process runs an older version of, relative to the checkout. */
+function changedSinceStart(): string[] {
+  return [...LOADED].filter(([path, hash]) => hashFile(path) !== hash).map(([path]) => relative(CHECKOUT_DIR, path));
+}
 
 /**
  * Claude writes that a turn ended after its Stop hooks have run, and no hook says an interrupted one

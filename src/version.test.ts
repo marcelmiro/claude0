@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { lastPageOpens, pageOpenLine } from "./core/page-builds";
+import { isRecord } from "./core/parse";
 import { versionText } from "./version";
 
 const at = (time: string) => new Date(`2026-12-25T${time}:00`).getTime();
@@ -34,4 +38,43 @@ test("version says so when the server is current and pages have uncommitted edit
   expect(text).toContain("Server    abc, current");
   expect(text).toContain("with uncommitted edits (src/bridge/public/app.js)");
   expect(text).toEndWith("  none");
+});
+
+test("the bridge names the files it loaded that changed since, a page file it imports among them, and no others", async () => {
+  const home = mkdtempSync(join(tmpdir(), "c0-version-"));
+  const src = join(home, "src");
+  cpSync(import.meta.dir, src, { recursive: true });
+  // Edited before the start and never committed: loaded, so not a change.
+  const edit = (file: string) => writeFileSync(join(src, file), "\n// edited\n", { flag: "a" });
+  edit("core/git.ts");
+  const start = `process.env.CLAUDE0_BRIDGE_PORT = "0";
+    const { startBridge } = await import(${JSON.stringify(join(src, "bridge/server.ts"))});
+    console.log("PORT=" + startBridge().port);`;
+  const child = Bun.spawn([process.execPath, "--env-file=/dev/null", "-e", start], {
+    env: { PATH: process.env.PATH, HOME: home, CLAUDE0_HOME: home, CLAUDE0_BRIDGE_FIXTURES: "1" },
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  try {
+    let out = "";
+    let port: string | undefined;
+    for await (const chunk of child.stdout) {
+      out += new TextDecoder().decode(chunk);
+      if ((port = out.match(/PORT=(\d+)/)?.[1])) break;
+    }
+    const changed = async () => {
+      const body = await (await fetch(`http://127.0.0.1:${port}/checkout`)).json();
+      return isRecord(body) ? body.changed : undefined;
+    };
+    expect(await changed()).toEqual([]);
+    edit("bridge/public/exchanges.js");
+    edit("bridge/public/app.js"); // served from disk, never loaded
+    edit("core/names.ts");
+    expect(await changed()).toEqual(expect.arrayContaining(["src/bridge/public/exchanges.js", "src/core/names.ts"]));
+    expect(await changed()).toHaveLength(2);
+  } finally {
+    child.kill();
+    await child.exited;
+    rmSync(home, { recursive: true, force: true });
+  }
 });
