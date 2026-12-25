@@ -4,6 +4,7 @@ import { formatTimeAgo } from "/time-ago.js";
 import { html } from "./markup.js";
 import { historySession, openSubagent, selectedId, sessions, showAgents, subTranscript, tick, transcript } from "./state.js";
 import { closeSubagent, openAgent } from "./data.js";
+import { plural } from "./session-format.js";
 import { reviewFrom } from "./failed-sends.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { Turn } from "./turn.js";
@@ -66,7 +67,7 @@ export function workflowStalled(p, now) {
  * @param {import("../../types").TranscriptPayload | null} t
  * @returns {{ agents: SubagentSummary[], workflows: BackgroundTask[], scripts: BackgroundTask[], ended: BackgroundTask[] }}
  */
-export function bgParts(t) {
+function bgParts(t) {
   const review = reviewFrom.value?.id === selectedId.value ? reviewFrom.value : null;
   const session =
     sessions.value.find((s) => s.id === selectedId.value) ||
@@ -94,6 +95,67 @@ export function bgParts(t) {
       ...ended,
     ],
   };
+}
+
+/**
+ * What the session has going in the background, counted for the pill and the thread's footer.
+ * @param {import("../../types").TranscriptPayload | null} t
+ */
+export function backgroundWork(t) {
+  const { agents, workflows, scripts, ended } = bgParts(t);
+  const running = agents.filter((a) => a.status === "running").length;
+  // A service hands the turn back, so it isn't a ⏳ wait.
+  const waits = scripts.filter((sc) => !sc.service).length;
+  const services = scripts.length - waits;
+  const active = running + workflows.length + scripts.length;
+  // What the thread's footer reads as "Waiting on background tasks".
+  const waitedOn = [
+    ...[...workflows, ...scripts.filter((sc) => !sc.service)].map((sc) => ({
+      id: sc.toolUseId,
+      at: Date.parse(sc.launchedAt || ""),
+    })),
+    ...agents.filter((a) => a.status === "running").map((a) => ({ at: Date.parse(a.startedAt || "") })),
+  ];
+  return { agents, workflows, ended, running, waits, services, active, waitedOn };
+}
+
+/**
+ * The dock's way into AgentList. With nothing live it shows no count: an all-time total is noise.
+ * @param {{ work: ReturnType<typeof backgroundWork> }} props
+ */
+export function AgentsPill({ work }) {
+  const { agents, workflows, ended, running, waits, services, active } = work;
+  if (!agents.length && active === 0 && !ended.length) return null;
+  const stalled = workflows.filter((wf) => workflowStalled(wf.progress, tick.value)).length;
+  const pillLabel =
+    active > 0
+      ? [
+          workflows.length > 0 && `${plural(workflows.length, "workflow")} running${stalled > 0 ? `, ${stalled} stalled` : ""}`,
+          running > 0 && `${plural(running, "agent")} running`,
+          waits > 0 && `${plural(waits, "wait")} running`,
+          services > 0 && `${plural(services, "service")} up`,
+        ]
+          .filter(Boolean)
+          .join(", ")
+      : "nothing running";
+  return html`<button
+    class="agentspill${active > 0 ? "" : " archive"}"
+    onClick=${() => (showAgents.value = true)}
+    aria-label=${`Background work: ${pillLabel}`}
+    aria-haspopup="dialog"
+    aria-expanded=${showAgents.value}
+  >
+    ${
+      active > 0
+        ? html`${
+            workflows.length > 0 &&
+            html`<span class="slot">🧩<span class="run${stalled > 0 ? " stalled" : ""}">${workflows.length}</span></span>`
+          }${running > 0 && html`<span class="slot">🤖<span class="run">${running}</span></span>`}${
+            waits > 0 && html`<span class="slot">⏳<span class="run">${waits}</span></span>`
+          }${services > 0 && html`<span class="slot">◉<span class="run">${services}</span></span>`}`
+        : html`<span class="slot">${agents.length > 0 ? "🤖" : "🧩"}</span>`
+    }<span class="more" aria-hidden="true">+</span>
+  </button>`;
 }
 
 export function AgentList() {

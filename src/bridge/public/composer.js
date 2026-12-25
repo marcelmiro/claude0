@@ -1,309 +1,38 @@
 import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { newestTurnAt, sendKey } from "/sync.js";
-import { safeUploadName, withSkill } from "/message-text.js";
+import { withSkill } from "/message-text.js";
 import { html } from "./markup.js";
 import {
   attachments,
   composerPrefill,
-  configSheet,
   dictationAvailable,
   hiddenInterrupts,
-  historySession,
   lightbox,
-  pendingImageSends,
   pendingSends,
   selectedId,
-  sendOrder,
-  sentBangs,
-  sessions,
   skillPins,
   transcript,
 } from "./state.js";
-import { bangKey, isSlashCommand } from "./transcript.js";
-import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, slowTimeout } from "./net.js";
-import { bridgeJson } from "./bridge-json.js";
-import { FailureNotice, flashError, flashNotice, reasonText, warningIcon } from "./feedback.js";
-import { clearStatusOverlay, open, refreshSessions, setStatusOverlay } from "./data.js";
-import { post, postVerb } from "./request.js";
-import { action, disposalFailures, dismissDisposal } from "./actions.js";
-import { archivedSession, listTitle } from "./session-format.js";
-import {
-  beginSend,
-  failedSends,
-  forgetFailed,
-  keepFailed,
-  reviewFrom,
-  sendInFlight,
-  stageFiles,
-  withUrls,
-  withoutUrls,
-} from "./failed-sends.js";
-import {
-  DICTATION_ATTEMPTS,
-  DICTATION_OFFLINE_MS,
-  dtrace,
-  ensureMic,
-  holdScreenAwake,
-  liveComposer,
-  markTakeStart,
-  meter,
-  mic,
-  micLevel,
-  micState,
-  startMeter,
-  startRecorder,
-  unlockMeter,
-  wordChanges,
-} from "./dictation.js";
-import { traceCatch } from "./trace.js";
+import { flashError, flashNotice } from "./feedback.js";
+import { clearStatusOverlay, setStatusOverlay } from "./data.js";
+import { postVerb } from "./request.js";
+import { beginSend, sendInFlight, stageFiles, withoutUrls, withUrls } from "./failed-sends.js";
+import { useDictation } from "./dictation-take.js";
+import { useSlashMenu } from "./slash-menu.js";
+import { deliver, lastSends } from "./deliver.js";
+import { above, readDrafts, readMacUsed, sameDraftText, saveDraft, sentMacUsed, setMacUsed } from "./drafts.js";
+import { prepareAttachment } from "./prepare-attachment.js";
+import { sessionTitle } from "./send-failures.js";
+import { CB_ICONS, ComposerButton } from "./composer-button.js";
 
 /**
- * @typedef {import("../../types").HistoryPayload} HistoryPayload
- * @typedef {import("../../types").SlashCommand} SlashCommand
- * @typedef {import("./failed-sends.js").FailedSend} FailedMessage
- * @typedef {import("./failed-sends.js").SendableMessage} SendableMessage
- * @typedef {import("../../types").DictatedText} Dictated
- * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Retry here
+ * @typedef {{ el: () => HTMLTextAreaElement | null, bash: () => boolean, changed: () => void }} ComposerBox
+ *   the text field, for the parts that write to it; `changed` after every write to its value, which fires no input event
  */
-
-// Session id → its last text send. A Stop right after a send makes Claude Code put the prompt back in
-// its own input box, out of the phone's reach, so `onStop` returns it to the composer.
-/** @type {Map<string, import("./state.js").PendingSend>} */
-const lastSends = new Map();
-
-const MAX_IMAGE_EDGE = 1568; // px; Claude's max useful resolution
-// `imageOrientation:"from-image"` honours EXIF rotation: without it portrait photos arrive sideways.
-/** @param {File} file */
-async function downscale(file) {
-  try {
-    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(bmp.width, bmp.height));
-    const w = Math.max(1, Math.round(bmp.width * scale));
-    const h = Math.max(1, Math.round(bmp.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return file;
-    ctx.drawImage(bmp, 0, 0, w, h);
-    if (bmp.close) bmp.close();
-    /** @type {Blob | null} */
-    const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.85));
-    return blob || file;
-  } catch (err) {
-    traceCatch(err);
-    return file;
-  }
-}
-
-// An image the browser can't decode (e.g. an SVG) goes up as a file: the bridge accepts only the image
-// types it knows.
-/**
- * @param {File} file
- * @returns {Promise<import("./failed-sends.js").HeldAttachment | null>}
- */
-async function prepareAttachment(file) {
-  const blob = file.type.startsWith("image/") ? await downscale(file) : file;
-  if (blob === file && file.size > MAX_FILE_BYTES) {
-    flashError(`✗ ${file.name || "file"} is over 30MB`);
-    return null;
-  }
-  return { kind: blob === file ? "file" : "image", blob, name: file.name || "file" };
-}
-
-/** @param {string} sid */
-function sessionTitle(sid) {
-  const history = historySession.value;
-  return listTitle(sessions.value.find((s) => s.id === sid) || (history?.id === sid ? history : { id: sid }));
-}
-
-export function SessionFailures() {
-  if (!disposalFailures.value.length && !failedSends.value.some((m) => !m.retrying)) return null;
-  return html`<div class="home-failures">
-    ${disposalFailures.value.map(
-      (failure) => html`<${FailureNotice}
-        key=${failure.id}
-        title=${failure.title}
-        detail=${failure.reason}
-        label="Retry"
-        onClick=${failure.retry}
-        onDismiss=${() => dismissDisposal(failure)}
-      />`,
-    )}
-    <${SendNotice} />
-  </div>`;
-}
-
-export function SendNotice() {
-  const other = failedSends.value.findLast((m) => m.sid !== selectedId.value && !m.retrying);
-  if (!other) return null;
-  const view = async () => {
-    const from = selectedId.value;
-    const lookup = !sessions.value.some((s) => s.id === other.sid);
-    const review = { id: other.sid, from, title: from && sessionTitle(from), notice: lookup ? "Checking History…" : "" };
-    reviewFrom.value = review;
-    open(other.sid);
-    if (!lookup) return;
-    try {
-      const r = await fetch(`/history?id=${encodeURIComponent(other.sid)}`, { signal: slowTimeout() });
-      if (!r.ok) throw new Error(String(r.status));
-      /** @type {HistoryPayload} */
-      const page = await bridgeJson(r);
-      const row = page.rows.find((s) => s.id === other.sid);
-      if (reviewFrom.value !== review) return;
-      // The row itself, so Back works even when both sessions are archived.
-      reviewFrom.value = { ...review, notice: "", session: row && archivedSession(row) };
-      if (row?.isActive) void refreshSessions();
-    } catch (err) {
-      traceCatch(err);
-      if (reviewFrom.value === review) reviewFrom.value = { ...review, notice: "Couldn’t check History. Reopen to try again." };
-    }
-  };
-  const summary = other.items.length ? other.items.map((a) => a.name).join(", ") : other.text.trim().slice(0, 40);
-  const missing = other.items.some((a) => !a.blob);
-  return html`<${FailureNotice}
-    title=${`${other.items.length ? "Upload" : "Send"} ${other.uncertain ? "unconfirmed" : "failed"} in ${other.title}`}
-    detail=${`${summary} · ${missing ? "Reattach to retry" : "Saved for retry"}`}
-    label="View ›" onClick=${view}
-  />`;
-}
-
-/** @param {{ message: FailedMessage, retry: RetryRef, disabled: boolean, landed: boolean }} props */
-export function FailedSend({ message, retry, disabled, landed }) {
-  const { title, text, items, reason, uncertain } = message;
-  const missing = items.some((a) => !a.blob);
-  const [discard, setDiscard] = useState(false);
-  /** @param {File | undefined} file @param {import("./failed-sends.js").Attachment} item */
-  async function reattach(file, item) {
-    if (!file) return;
-    const added = await prepareAttachment(file);
-    if (!added || !failedSends.value.includes(message)) return;
-    if (added.name !== item.name || added.kind !== item.kind) return flashError(`✗ Choose ${item.name}`);
-    Object.assign(item, added);
-    failedSends.value = [...failedSends.value];
-  }
-  function resend() {
-    if ((uncertain || landed) && !confirm("This message may have arrived. Send it again?")) return;
-    retry.current?.(message);
-  }
-  return html`<div class="failed-send">
-    <div class="failure-title" role="alert">${warningIcon}
-      ${`${items.length ? "Upload" : "Send"} ${uncertain || landed ? "unconfirmed" : "failed"} in ${title}`}
-    </div>
-    <div class="failure-detail">${landed ? "A matching message is already in the thread." : uncertain ? `${reason} · Check the thread before sending again.` : reason}</div>
-    ${items.map(
-      (a) => html`<div class="failure-file">
-      <span>${a.name}</span>
-      ${
-        !a.blob &&
-        html`<label>Reattach<input hidden type="file" onChange=${(
-          /** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e,
-        ) => {
-          const file = e.currentTarget.files?.[0];
-          e.currentTarget.value = "";
-          void reattach(file, a);
-        }}/></label>`
-      }
-    </div>`,
-    )}
-    ${text && html`<div class="failure-text">${text}</div>`}
-    <div class="failure-actions">
-      ${
-        discard
-          ? html`<button onClick=${() => setDiscard(false)}>Cancel</button>
-            <button class="discard" onClick=${() => forgetFailed(message)}>Discard message</button>`
-          : html`<button onClick=${() => setDiscard(true)}>Discard</button>
-            <button class="primary" disabled=${disabled || missing || sendInFlight(message.sid)} onClick=${resend}>Retry here</button>`
-      }
-    </div>
-  </div>`;
-}
-
-// Drafts survive leaving the thread, a reload and iOS evicting the app. Saved from syncHasText, which
-// every change to the box calls, so a send (value → "") clears the entry too.
-const DRAFTS_KEY = "claude0-drafts";
-/** @returns {Record<string, { text: string, at: number }>} */
-function readDrafts() {
-  /** @type {Record<string, { text: string, at: number }>} */
-  const drafts = {};
-  try {
-    for (const [sid, d] of storedEntries(DRAFTS_KEY))
-      if (d && typeof d === "object" && "text" in d && typeof d.text === "string" && "at" in d && typeof d.at === "number")
-        drafts[sid] = { text: d.text, at: d.at };
-  } catch (err) {
-    traceCatch(err);
-  }
-  return drafts;
-}
-/**
- * Each value is unchecked.
- * @param {string} key
- * @returns {[string, unknown][]}
- */
-function storedEntries(key) {
-  const v = JSON.parse(localStorage.getItem(key) || "null");
-  return v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : [];
-}
-// Session id → the Mac draft text "use" copied into its composer. The Mac-draft row stays hidden for
-// that text until the user empties the composer or the Mac draft changes, and a send carries it as
-// `usedDraft` so the bridge cuts the Mac copy instead of stashing it.
-const MAC_USED_KEY = "claude0-mac-used";
-// Session id → a sent copy, which hides the row until the stream shows the Mac's box without it. Out
-// here so it survives a composer remount during the request.
-/** @type {Map<string | null, string>} */
-const sentMacUsed = new Map();
-/** @returns {Record<string, string>} */
-function readMacUsed() {
-  /** @type {Record<string, string>} */
-  const used = {};
-  try {
-    for (const [sid, text] of storedEntries(MAC_USED_KEY)) if (typeof text === "string") used[sid] = text;
-  } catch (err) {
-    traceCatch(err);
-  }
-  return used;
-}
-// Whitespace-free, because the bridge infers a draft's line breaks from the pane's width
-// (`draftText`): a resized pane re-reads the same draft differently.
-/** @param {string} a @param {string} b */
-function sameDraftText(a, b) {
-  return a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
-}
-/** @param {string | null} sid @param {string} text */
-function setMacUsed(sid, text) {
-  if (!sid) return;
-  try {
-    const used = readMacUsed();
-    if (text) used[sid] = text;
-    else delete used[sid];
-    localStorage.setItem(MAC_USED_KEY, JSON.stringify(used));
-  } catch (err) {
-    traceCatch(err);
-  }
-}
-/** @param {string | null} sid @param {string} text */
-function saveDraft(sid, text) {
-  if (!sid) return;
-  try {
-    const drafts = readDrafts();
-    if (text.trim()) drafts[sid] = { text, at: Date.now() };
-    else delete drafts[sid];
-    const ids = Object.entries(drafts)
-      .sort(([, a], [, b]) => b.at - a.at)
-      .map(([id]) => id);
-    for (const id of ids.slice(20)) delete drafts[id];
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
-  } catch (err) {
-    traceCatch(err);
-  }
-}
-
-/** @param {string} text @param {string} [typed] */
-const above = (text, typed = "") => (typed.trim() ? text + "\n\n" + typed : text);
 
 // Stays usable while Claude runs, since Claude queues the input. A pending question, approval or
 // dialog mounts PendingComposer instead.
-/** @param {{ disabled: boolean, status: import("../../types").SessionRow["status"] | undefined, retry: RetryRef }} props */
+/** @param {{ disabled: boolean, status: import("../../types").SessionRow["status"] | undefined, retry: import("./send-failures.js").RetryRef }} props */
 export function Composer({ disabled, status, retry }) {
   const ref = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   // The Return-twice submit runs a `send` bound when the textarea was last replaced, so `send` reads
@@ -325,24 +54,21 @@ export function Composer({ disabled, status, retry }) {
   const [bashMode, setBashMode] = useState(false);
   const bashRef = useRef(false);
   const fadeText = useRef(false);
-  // In a ref, not state: the native listeners below, bound once per textarea, would read stale values.
-  // `front`: opened from "All skills", so a pick goes to the draft's front.
-  /** @type {{ open: boolean, filtered: SlashCommand[], active: number, front: boolean }} */
-  const slashStart = { open: false, filtered: [], active: 0, front: false };
-  const slash = useRef(slashStart);
-  const slashCache = useRef(/** @type {Map<string, SlashCommand[]>} */ (new Map())); // by session id
   const [, forceRender] = useState(0);
   const rerender = () => forceRender((n) => (n + 1) & 0xffff);
   const sid = selectedId.value;
-  // "idle" | "warm" (acquiring the mic) | "rec" | "busy" (transcribing). The take itself lives in the
-  // `dict` ref, so async steps never read stale state: phase "idle" → "arming" (acquiring the mic) →
-  // "recording" → "busy".
-  const [dictFace, setDictFace] = useState("idle");
-  const [cleaning, setCleaning] = useState(0); // cleanups in flight
-  /** @type {{ phase: string, sid: string | null, recorder: ReturnType<typeof startRecorder> | null, liveAt: number, timer: number | undefined, stopMeter: ReturnType<typeof startMeter> | null, releaseWake?: () => void }} */
-  const dictStart = { phase: "idle", sid: null, recorder: null, liveAt: 0, timer: undefined, stopMeter: null };
-  const dict = useRef(dictStart);
-  const dictations = useRef(/** @type {Dictated[]} */ ([])); // { raw, final } inserted into this draft; logged on send
+  const fresh = () => statusNow.current !== "running" && statusNow.current !== "waiting";
+  /** @type {ComposerBox} */
+  const box = {
+    el: () => ref.current,
+    bash: () => bashRef.current,
+    changed() {
+      grow();
+      syncHasText();
+    },
+  };
+  const slash = useSlashMenu(sid, box, insertSkill);
+  const dictation = useDictation(box);
   function grow() {
     const el = ref.current;
     if (!el) return;
@@ -455,28 +181,6 @@ export function Composer({ disabled, status, retry }) {
     // stopped this early, and the next send takes it for a draft. Recoverable at the Mac with C-y.
     void postVerb(id, "clear-input", {});
   }
-  function closeSlash() {
-    if (!slash.current.open) return;
-    slash.current.open = false;
-    rerender();
-  }
-  /** @param {string} id @returns {Promise<SlashCommand[]>} */
-  async function loadSlashItems(id) {
-    const cache = slashCache.current;
-    const cached = cache.get(id);
-    if (cached) return cached;
-    try {
-      const r = await fetch(`/sessions/${encodeURIComponent(id)}/skills`);
-      /** @type {SlashCommand[]} */
-      const data = r.ok ? await bridgeJson(r) : [];
-      const list = Array.isArray(data) ? data : [];
-      cache.set(id, list);
-      return list;
-    } catch (err) {
-      traceCatch(err);
-      return [];
-    }
-  }
   /** @param {InputEvent} [e] */
   async function onInput(e) {
     grow();
@@ -490,44 +194,14 @@ export function Composer({ disabled, status, retry }) {
     // is null for a paste.
     if (!bashRef.current && e && e.inputType === "insertText" && e.data === "!" && el.selectionStart === 1 && el.value.startsWith("!")) {
       enterBash(el.value.slice(1));
-      return closeSlash();
+      return slash.close();
     }
     if (!bashRef.current && e && e.inputType === "insertFromPaste" && pasteWasEmpty.current && el.value.startsWith("!")) {
       enterBash(el.value.slice(1));
-      return closeSlash();
+      return slash.close();
     }
     if (bashRef.current) return; // a "/" here is a path
-    const m = el.value.match(/(?:^|\s)\/(\S*)$/);
-    if (!m || !sid) return closeSlash();
-    const items = await loadSlashItems(sid);
-    const m2 = el.value.match(/(?:^|\s)\/(\S*)$/); // the value may have changed during the await
-    if (!m2) return closeSlash();
-    const token = (m2[1] ?? "").toLowerCase();
-    const filtered = items.filter((c) => c.name.toLowerCase().includes(token));
-    slash.current = { open: filtered.length > 0, filtered, active: 0, front: false };
-    rerender();
-  }
-  /** @param {SlashCommand | undefined} cmd */
-  function selectSlash(cmd) {
-    const el = ref.current;
-    if (!el || !cmd) return;
-    // These two open the native sheet instead of being sent as text.
-    if (cmd.name === "model" || cmd.name === "effort") {
-      if (!slash.current.front) el.value = el.value.replace(/\/\S*$/, ""); // All skills: no typed token
-      grow();
-      syncHasText();
-      slash.current.open = false;
-      configSheet.value = true;
-      rerender();
-      return;
-    }
-    if (slash.current.front) return insertSkill("/" + cmd.name);
-    el.value = el.value.replace(/\/\S*$/, "/" + cmd.name + " "); // the trailing space closes Claude's own "/" menu in the pane
-    grow();
-    syncHasText();
-    el.focus();
-    slash.current.open = false;
-    rerender();
+    await slash.match(el);
   }
   // A shell command takes no attachments.
   /** @param {File[]} files */
@@ -563,38 +237,29 @@ export function Composer({ disabled, status, retry }) {
   function insertSkill(name) {
     const el = ref.current;
     if (!el) return;
-    closeSlash();
+    slash.close();
     setComposerText(withSkill(el.value, name), { focus: document.activeElement === el });
   }
-  async function openAllSkills() {
-    if (!sid) return;
-    const items = await loadSlashItems(sid);
-    slash.current = { open: items.length > 0, filtered: items, active: 0, front: true };
-    rerender();
-  }
-  // An All skills menu has no typed token to delete, and touch devices have no Escape.
-  useEffect(() => {
-    if (!slash.current.open) return;
-    const onDown = (/** @type {PointerEvent} */ e) =>
-      !(e.target instanceof Element && e.target.closest(".slash-menu, .composer textarea")) && closeSlash();
-    document.addEventListener("pointerdown", onDown, true);
-    return () => document.removeEventListener("pointerdown", onDown, true);
-  }, [slash.current.open]);
   function clearDraft() {
     const el = ref.current;
     if (!el) return;
-    const saved = { text: bashRef.current ? "!" + el.value : el.value, items: attachments.value, dictated: dictations.current, macUsed };
+    const saved = {
+      text: bashRef.current ? "!" + el.value : el.value,
+      items: attachments.value,
+      dictated: dictation.takes.current,
+      macUsed,
+    };
     let undone = false;
     attachments.value = [];
-    dictations.current = [];
-    closeSlash();
+    dictation.takes.current = [];
+    slash.close();
     setComposerText("");
     if (macUsed) markMacUsed("");
     flashNotice("Cleared", () => {
       undone = true;
       if (selectedId.value !== sid) return;
       attachments.value = [...saved.items, ...attachments.value];
-      dictations.current = saved.dictated;
+      dictation.takes.current = saved.dictated;
       setComposerText(saved.text);
       if (saved.macUsed) markMacUsed(saved.macUsed);
     });
@@ -602,191 +267,13 @@ export function Composer({ disabled, status, retry }) {
   }
   // Spoken prose in bash mode would run as a shell command.
   function dictateTap() {
-    if (bashRef.current && dict.current.phase === "idle") leaveBashKeepingText();
-    void micTap();
+    if (bashRef.current && dictation.idle()) leaveBashKeepingText();
+    dictation.tap();
   }
   /** @param {string} url */
   function removeAttachment(url) {
     attachments.value = attachments.value.filter((a) => a.url !== url);
     URL.revokeObjectURL(url);
-  }
-  async function micTap() {
-    const d = dict.current;
-    if (d.phase === "idle") markTakeStart();
-    if (d.phase === "recording") return finishDictation();
-    if (d.phase !== "idle") return;
-    const owner = selectedId.value;
-    if (!owner) return;
-    unlockMeter();
-    d.phase = "arming";
-    d.sid = owner;
-    const warm = setTimeout(() => setDictFace("warm"), 150);
-    try {
-      await ensureMic();
-    } catch (err) {
-      traceCatch(err);
-      // iOS's OverconstrainedError may not be an Error.
-      const name = err instanceof Object && "name" in err ? err.name : undefined;
-      const message = err instanceof Object && "message" in err ? err.message : undefined;
-      d.phase = "idle";
-      setDictFace("idle");
-      void micState().then((state) => dtrace("mic-error", { name, error: String(message), ...state }));
-      // A refusal can last until the app is relaunched.
-      if (name === "NotAllowedError") return flashError("✗ iOS refused the mic — if it keeps happening, close Portkey and reopen it");
-      return flashError(`✗ mic unavailable: ${message || err}`);
-    } finally {
-      clearTimeout(warm);
-    }
-    const stream = mic.stream;
-    if (d.phase !== "arming" || !stream) return; // the thread was left while the mic was starting
-    // Only once the mic is ours: iOS refused the mic, until a relaunch, after wake locks requested
-    // first (docs/portkey.md § Dictation).
-    d.releaseWake = holdScreenAwake();
-    const track = stream.getAudioTracks()[0];
-    // A call, Siri or the OS taking the mic ends or mutes the track: transcribe what was captured
-    // rather than show red over a mic that hears nothing.
-    if (track)
-      track.onended = track.onmute = () => {
-        if (dict.current.phase === "recording") void finishDictation();
-      };
-    d.recorder = startRecorder(stream);
-    d.stopMeter = startMeter(stream);
-    d.phase = "recording";
-    d.liveAt = performance.now();
-    setDictFace("rec");
-    d.timer = setInterval(rerender, 250);
-  }
-  function stopDictationTimer() {
-    const d = dict.current;
-    clearInterval(d.timer);
-    d.timer = undefined;
-    if (d.stopMeter && d.stopMeter() === 0) dtrace("meter-silent", { ctx: meter.state });
-    d.stopMeter = null;
-    d.releaseWake?.();
-  }
-  async function finishDictation() {
-    const d = dict.current;
-    const recorder = d.recorder;
-    const forSid = d.sid;
-    if (!recorder || !forSid) return;
-    d.phase = "busy";
-    stopDictationTimer();
-    setDictFace("busy");
-    const spokeMs = d.liveAt ? performance.now() - d.liveAt : 0;
-    const { blob, why, chunks, state } = await recorder.stop();
-    d.recorder = null;
-    const done = () => {
-      d.phase = "idle";
-      setDictFace("idle");
-    };
-    if (spokeMs < 500) {
-      done();
-      return flashNotice("Too short — nothing recorded");
-    }
-    if (blob.size < 1024) {
-      // iOS can leave the kept stream "live" and unmuted while it delivers nothing. Dropping it makes
-      // the next tap acquire a fresh one. Read the track's state first: stopping it ends it.
-      const was = await micState();
-      if (mic.stream) mic.stream.getTracks().forEach((t) => t.stop());
-      mic.stream = null;
-      done();
-      dtrace("empty-recording", { bytes: blob.size, type: blob.type, why, chunks, state, spokeMs: Math.round(spokeMs), ...was });
-      return flashError("✗ the recording came out empty — tap the mic again");
-    }
-    const fd = new FormData();
-    fd.append("audio", blob, "dictation");
-    fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0]?.label) || "");
-    let res;
-    // A 4xx (no audio, bad id) is final; no response at all keeps retrying for DICTATION_OFFLINE_MS.
-    const t0 = Date.now();
-    for (let attempt = 1; ; attempt++) {
-      res = await postVerb(forSid, "dictate", fd, { signal: AbortSignal.timeout(60_000) });
-      if (res.ok) break;
-      const { status, reason } = res;
-      const offline = status === 0 && !res.timedOut && Date.now() - t0 < DICTATION_OFFLINE_MS;
-      if ((status >= 400 && status < 500) || (attempt >= DICTATION_ATTEMPTS && !offline)) break;
-      if (attempt === DICTATION_ATTEMPTS) flashNotice("No connection — the recording is kept and retried");
-      dtrace("retry", { attempt, status, reason });
-      await new Promise((r) => setTimeout(r, Math.min(attempt * 1500, 15_000)));
-    }
-    done();
-    if (!res.ok) return flashError(`✗ ${res.timedOut ? reasonText({ reason: "transcribe-failed" }, 0) : res.reason}`);
-    if (!res.text) return flashNotice("Heard nothing — check the mic and try again");
-    if (selectedId.value === forSid && liveComposer.land && liveComposer.land(forSid, res)) return;
-    const prev = (readDrafts()[forSid] || {}).text || "";
-    saveDraft(forSid, prev ? `${prev.replace(/\s+$/, "")} ${res.text}` : res.text);
-    flashNotice("Dictation saved to the draft of the session you dictated in");
-  }
-  // Possibly not the composer that recorded it (see liveComposer). False when there's no box to land
-  // in.
-  /**
-   * @param {string} forSid
-   * @param {import("../../types").DictateResponse} res
-   */
-  function landDictation(forSid, res) {
-    if (!ref.current) return false;
-    // "!" was typed mid-take: prose in a bash command would run as one.
-    if (bashRef.current) return (flashError("✗ dictation not inserted: the composer is in bash mode"), true);
-    const entry = { id: res.id, raw: res.text, final: res.text };
-    insertDictation(res.text);
-    dictations.current.push(entry);
-    if (res.id) void cleanDictation(forSid, res.id, entry);
-    return true;
-  }
-  // At the end, never at the caret: a tap mid-message leaves the caret there.
-  /** @param {string} text */
-  function insertDictation(text) {
-    const el = ref.current;
-    if (!el) return;
-    const before = el.value;
-    el.value = before + (before && !/\s$/.test(before) ? " " : "") + text;
-    el.setSelectionRange(el.value.length, el.value.length);
-    grow();
-    syncHasText();
-  }
-  // Applied only while the raw text is still in the box exactly as inserted, so an edit made during
-  // the cleanup wins. Every outcome flashes, so "nothing to fix" never looks like "still running".
-  /** @param {string} forSid @param {string} id @param {Dictated} entry */
-  async function cleanDictation(forSid, id, entry) {
-    setCleaning((n) => n + 1);
-    const res = await post("/dictation/clean", { id }, { signal: AbortSignal.timeout(45_000) });
-    setCleaning((n) => n - 1);
-    const el = ref.current;
-    // Already sent, or another session is open.
-    if (!dictations.current.includes(entry) || selectedId.value !== forSid || !el) return;
-    if (!res.ok || !res.text) return flashNotice("Cleanup failed — kept as dictated");
-    if (res.guarded) return flashNotice("Cleanup dropped words — kept as dictated");
-    if (res.text === entry.raw) return flashNotice("✓ Cleanup: nothing to fix");
-    const at = el.value.indexOf(entry.raw);
-    if (at < 0 || el.value.indexOf(entry.raw, at + 1) >= 0) return flashNotice("Cleanup not applied — the text was edited");
-    const rawEnd = at + entry.raw.length;
-    const shift = (/** @type {number} */ p) => (p >= rawEnd ? p + res.text.length - entry.raw.length : p > at ? at + res.text.length : p);
-    const [selStart, selEnd] = [el.selectionStart, el.selectionEnd];
-    el.value = el.value.slice(0, at) + res.text + el.value.slice(rawEnd);
-    if (document.activeElement === el) el.setSelectionRange(shift(selStart), shift(selEnd));
-    entry.final = res.text;
-    grow();
-    syncHasText();
-    const changes = wordChanges(entry.raw, res.text);
-    flashNotice(
-      changes.length
-        ? `Fixed: ${changes.slice(0, 3).join(", ")}${changes.length > 3 ? ` (+${changes.length - 3})` : ""}`
-        : "✓ Cleanup: punctuation and layout",
-    );
-  }
-  /** @param {string} forSid @param {string} sent @param {Dictated[]} list */
-  async function logDictations(forSid, sent, list) {
-    if (!list.length) return;
-    // the bridge answers after its term checks (≤20s)
-    const reply = await post("/dictation/outcome", { sessionId: forSid, dictations: list, sent }, { signal: slowTimeout() });
-    if (!reply.ok || !reply.learned.length) return;
-    const { learned } = reply;
-    const forget = async () => {
-      const forgotten = await post("/dictation/forget", { pairs: learned });
-      if (forgotten.ok) flashNotice("Forgotten");
-      else flashError("✗ Couldn't forget it");
-    };
-    flashNotice(`Learned: ${learned.map((p) => `${p.heard} → ${p.meant}`).join(", ")}`, () => void forget());
   }
   function send() {
     const el = ref.current;
@@ -799,7 +286,7 @@ export function Composer({ disabled, status, retry }) {
     if (!sid) return;
     // From storage, not `macUsed`: the Return-twice submit runs a `send` from an older render.
     const usedDraft = readMacUsed()[sid];
-    const dictated = dictations.current;
+    const dictated = dictation.takes.current;
     const after = newestTurnAt(transcript.value?.turns);
     const message = { id: crypto.randomUUID(), sid, title: sessionTitle(sid), text, items: withoutUrls(items), usedDraft, dictated, after };
     if (!beginSend(message, selectedId.value)) return;
@@ -809,91 +296,21 @@ export function Composer({ disabled, status, retry }) {
     }
     attachments.value = [];
     for (const item of items) URL.revokeObjectURL(item.url);
-    dictations.current = [];
+    dictation.takes.current = [];
     el.value = "";
     grow();
     syncHasText();
-    closeSlash(); // a programmatic clear fires no input event
+    slash.close(); // a programmatic clear fires no input event
     el.blur(); // closes the soft keyboard
     if (bashRef.current) exitBash({ focus: false });
-    void deliver(message, after);
+    void deliver(message, { fresh: fresh(), after });
   }
   useLayoutEffect(() => {
     retry.current = (message) => {
-      if (!disabled && sid === selectedId.value && beginSend(message, sid)) void deliver(message);
+      if (!disabled && sid === selectedId.value && beginSend(message, sid)) void deliver(message, { fresh: fresh() });
     };
     return () => (retry.current = null);
   }, [sid, disabled]);
-  // On a retry `after` is now, so the bubble waits for its own attempt; `message.after` still
-  // recognizes the original send, which may have arrived.
-  /** @param {SendableMessage} message */
-  async function deliver(message, after = newestTurnAt(transcript.value?.turns)) {
-    const { sid, text, items, usedDraft, dictated } = message;
-    // A prompt to an idle session opens a new exchange; until it lands, the thread's live row must not
-    // take over the previous one (`liveOwned`). Read before the overlay below changes the status.
-    const fresh = statusNow.current !== "running" && statusNow.current !== "waiting";
-    const revertStatus = setStatusOverlay(sid, "running");
-    /** @param {import("./actions.js").ActionFailure} failure */
-    function onFailure(failure) {
-      revertStatus();
-      if (usedDraft && sentMacUsed.get(sid) === usedDraft) sentMacUsed.delete(sid);
-      keepFailed(message, { ...failure, uncertain: message.uncertain || failure.uncertain });
-    }
-    function onSuccess() {
-      forgetFailed(message);
-      void logDictations(sid, text, dictated);
-    }
-    if (items.length === 0) {
-      /** @type {import("./state.js").PendingSend} */
-      const entry = { text, after, sentAt: Date.now(), fresh };
-      if (text.trim().startsWith("!")) sentBangs.add(text.trim().slice(1).trim());
-      sendOrder.set(bangKey(text), Date.now());
-      pendingSends.value = [...pendingSends.value, entry];
-      lastSends.set(sid, entry);
-      const ok = await action(sid, "message", { text, usedDraft }, { pushed: true, onFailure });
-      if (!ok) {
-        pendingSends.value = pendingSends.value.filter((p) => p !== entry);
-        if (lastSends.get(sid) === entry) lastSends.delete(sid);
-        return;
-      }
-      onSuccess();
-      entry.ackMs = Date.now() - entry.sentAt;
-      pendingSends.value = [...pendingSends.value]; // repaints with ackMs set
-      const command = text.trim().startsWith("!") || isSlashCommand(text);
-      if ((ok.queued || command) && pendingSends.value.includes(entry)) {
-        const delivered = { queued: !!ok.queued, ...(command && { deliveredAt: Date.now() }) };
-        pendingSends.value = pendingSends.value.map((p) => (p === entry ? { ...p, ...delivered } : p));
-      }
-      return;
-    }
-    const fd = new FormData();
-    fd.append("text", text);
-    if (usedDraft) fd.append("usedDraft", usedDraft);
-    const images = items.filter((it) => it.kind === "image");
-    const files = items.filter((it) => it.kind === "file");
-    images.forEach((it, i) => fd.append("image", it.blob, `image${i}.jpg`));
-    files.forEach((it) => fd.append("file", it.blob, it.name));
-    const entry = {
-      text,
-      urls: images.map((it) => URL.createObjectURL(it.blob)),
-      files: files.map((it) => safeUploadName(it.name)),
-      after,
-      fresh,
-    };
-    pendingImageSends.value = [...pendingImageSends.value, entry];
-    // A slow upload must not time out after the bridge has typed the message: the failed send's Retry
-    // would send it twice.
-    const ok = await action(sid, "message", fd, {
-      pushed: true,
-      signal: files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined,
-      onFailure,
-    });
-    if (ok) onSuccess();
-    else if (pendingImageSends.value.includes(entry)) {
-      entry.urls.forEach(URL.revokeObjectURL);
-      pendingImageSends.value = pendingImageSends.value.filter((e) => e !== entry);
-    }
-  }
   // Not Preact props: Preact writes these as DOM properties, where clearing one turns
   // spellcheck/autocorrect off instead of back to the default. Every render, because the textarea can
   // be replaced.
@@ -934,23 +351,7 @@ export function Composer({ disabled, status, retry }) {
     enterArmed.current = false;
     shiftRun.current = false;
     const onKeyDown = (/** @type {KeyboardEvent} */ e) => {
-      const s = slash.current;
-      if (s.open && s.filtered.length) {
-        if (e.key === "ArrowDown") {
-          e.preventDefault();
-          s.active = Math.min(s.active + 1, s.filtered.length - 1);
-          return rerender();
-        }
-        if (e.key === "ArrowUp") {
-          e.preventDefault();
-          s.active = Math.max(s.active - 1, 0);
-          return rerender();
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
-          return closeSlash();
-        }
-      }
+      if (slash.onKeyDown(e)) return;
       if (e.key === "Enter") enterShift.current = e.shiftKey;
       if (bashRef.current && e.key === "Backspace" && el.value === "") {
         e.preventDefault();
@@ -959,12 +360,10 @@ export function Composer({ disabled, status, retry }) {
     };
     const onBeforeInput = (/** @type {InputEvent} */ e) => {
       if (e.inputType === "insertFromPaste") pasteWasEmpty.current = el.value === "";
-      const s = slash.current;
-      if (s.open && s.filtered.length && (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")) {
+      if ((e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") && slash.pick()) {
         e.preventDefault();
         enterArmed.current = false;
         shiftRun.current = false;
-        selectSlash(s.filtered[s.active]);
         return;
       }
       if (e.inputType !== "insertLineBreak" && e.inputType !== "insertParagraph") {
@@ -991,7 +390,7 @@ export function Composer({ disabled, status, retry }) {
     el.addEventListener("beforeinput", onBeforeInput);
   }); // no cleanup: a discarded node takes its listeners with it
   useEffect(() => {
-    closeSlash();
+    slash.close();
     disarmStop();
     enterArmed.current = false; // else one Enter in the next session would send its draft
     shiftRun.current = false;
@@ -1007,29 +406,8 @@ export function Composer({ disabled, status, retry }) {
   useLayoutEffect(() => {
     const d = sid ? readDrafts()[sid] : undefined;
     setComposerText(d ? d.text : "");
-    dictations.current = [];
+    dictation.takes.current = [];
   }, [sid]);
-  const landRef = useRef(landDictation);
-  landRef.current = landDictation;
-  useEffect(() => {
-    /** @type {typeof landDictation} */
-    const land = (forSid, res) => landRef.current(forSid, res);
-    liveComposer.land = land;
-    return () => {
-      if (liveComposer.land === land) liveComposer.land = null;
-    };
-  }, []);
-  // A mic still starting is abandoned: micTap checks the phase after acquiring.
-  useEffect(() => {
-    const onHide = () => void (document.hidden && dict.current.phase === "recording" && finishDictation());
-    document.addEventListener("visibilitychange", onHide);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      const d = dict.current;
-      if (d.phase === "recording") void finishDictation();
-      else if (d.phase === "arming") d.phase = "idle";
-    };
-  }, []);
   // A layout effect, so the focus happens in the same render as the tap: iOS raises the keyboard only
   // inside the gesture. The sessionId check keeps a stale prefill out of another session's composer.
   useLayoutEffect(() => {
@@ -1064,21 +442,7 @@ export function Composer({ disabled, status, retry }) {
   }
   return html`
     <div class="composerwrap">
-      ${
-        slash.current.open &&
-        html`<div class="slash-menu">
-        ${slash.current.filtered.map(
-          (c, i) => html`<div
-            class=${"slash-item" + (i === slash.current.active ? " active" : "")}
-            key=${c.source + ":" + c.name}
-            onClick=${() => selectSlash(c)}
-          >
-            <span class="slash-name">/${c.name}</span>
-            ${c.description && html`<span class="slash-desc">${c.description}</span>`}
-          </div>`,
-        )}
-      </div>`
-      }
+      ${slash.view()}
       <${MacDraftRow}
         key=${selectedId.value}
         draft=${macDraft && !(macUsed && sameDraftText(macDraft.text, macUsed)) ? macDraft : null}
@@ -1105,9 +469,9 @@ export function Composer({ disabled, status, retry }) {
       }
       <div class="composer">
         <${ComposerButton}
-          face=${dictFace}
-          cleaning=${cleaning > 0}
-          recLabel=${dictFace === "rec" ? `${Math.floor((performance.now() - dict.current.liveAt) / 1000)}s` : ""}
+          face=${dictation.face}
+          cleaning=${dictation.cleaning}
+          recLabel=${dictation.seconds == null ? "" : `${dictation.seconds}s`}
           canDictate=${dictationAvailable.value}
           disabled=${disabled}
           canClear=${hasText || attachments.value.length > 0 || bashMode}
@@ -1115,7 +479,7 @@ export function Composer({ disabled, status, retry }) {
           onDictate=${dictateTap}
           onClear=${clearDraft}
           onSkill=${insertSkill}
-          onAllSkills=${openAllSkills}
+          onAllSkills=${slash.openAll}
           onFiles=${onFiles}
         />
         <!-- The pill's padding is the wrapper's, not the textarea's: a tap there still opens the field. -->
@@ -1147,19 +511,6 @@ export function Composer({ disabled, status, retry }) {
   `;
 }
 
-// The composer's one button: docs/portkey.md § Composer button.
-const CB_HOLD_MS = 260;
-const CB_ICONS = {
-  mic: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="9" y="3" width="6" height="11" rx="3" />
-    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-  </svg>`,
-  clip: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" />
-  </svg>`,
-  slash: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 4L9 20" /></svg>`,
-};
-
 // The live editor stays unmounted while Claude waits, so no keyboard, paste, send or dictation handler
 // can bypass the question, approval or dialog.
 const PENDING = {
@@ -1187,305 +538,6 @@ export function PendingComposer({ kind }) {
       </div>
       <button class="send" aria-label="Send" disabled>↑</button>
     </div>
-  `;
-}
-
-/** @returns {el is HTMLElement} */
-const isTextField = (/** @type {EventTarget | null | undefined} */ el) =>
-  el instanceof HTMLElement && el.matches("textarea, input:not([type=checkbox]):not([type=file])");
-function keepKeyboardDown() {
-  const onFocus = (/** @type {FocusEvent} */ e) => {
-    const t = e.target;
-    if (!isTextField(t)) return;
-    t.blur();
-    dtrace("dictate-tap-focus", { el: `${t.tagName.toLowerCase()}.${t.className}` });
-  };
-  document.addEventListener("focusin", onFocus, true);
-  setTimeout(() => document.removeEventListener("focusin", onFocus, true), 600);
-}
-/**
- * @param {{ face: string, cleaning: boolean, recLabel: string, canDictate: boolean, disabled: boolean, canClear: boolean,
- *   pins: string[], onDictate: () => void, onClear: () => void, onSkill: (name: string) => void, onAllSkills: () => void,
- *   onFiles: (files: File[]) => void }} props
- */
-function ComposerButton({
-  face,
-  cleaning,
-  recLabel,
-  canDictate,
-  disabled,
-  canClear,
-  pins,
-  onDictate,
-  onClear,
-  onSkill,
-  onAllSkills,
-  onFiles,
-}) {
-  const [menu, setMenu] = useState(/** @type {null | "drag" | "tap"} */ (null)); // "drag": lifting picks a row; "tap": rows are tapped
-  const [active, setActive] = useState(/** @type {string | null | undefined} */ (null));
-  const [muted, setMuted] = useState(false);
-  const [armed, setArmed] = useState(/** @type {{ x: number, y: number } | null} */ (null)); // lifted on Attach, waiting for the tap that opens the picker
-  const wrapRef = useRef(/** @type {HTMLDivElement | null} */ (null));
-  // Set straight on the element: a re-render per frame would redraw the whole composer.
-  useEffect(() => micLevel.subscribe((v) => wrapRef.current && wrapRef.current.style.setProperty("--lvl", v.toFixed(3))), []);
-  const menuRef = useRef(/** @type {HTMLDivElement | null} */ (null));
-  const fileRef = useRef(/** @type {HTMLInputElement | null} */ (null));
-  const switchRef = useRef(/** @type {HTMLInputElement | null} */ (null));
-  const g = useRef(
-    /** @type {{ x0: number, y0: number, t0: number, type: string, on: string, moved: boolean, opened: boolean, focused: Element | null, timer?: number } | null} */ (
-      null
-    ),
-  );
-  const live = face !== "idle";
-  const inert = disabled && !live;
-  const center = () => {
-    const el = wrapRef.current;
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, r };
-  };
-  // With the keyboard up iOS pans the page, and a menu above the button would run off the visible top.
-  // While it pans, iOS reports visualViewport.offsetTop equal to the page scroll, so the visible top
-  // in getBoundingClientRect's frame is pageTop - scrollY. The fixed layer can have its own frame.
-  useLayoutEffect(() => {
-    const m = menuRef.current;
-    if (!m) return;
-    const c = center();
-    if (!c || !m.parentElement) return;
-    const { r } = c;
-    const layer = m.parentElement.getBoundingClientRect();
-    const vv = window.visualViewport;
-    const visTop = (vv ? vv.pageTop - window.scrollY : 0) + 8;
-    m.classList.toggle("dense", m.offsetHeight > r.top - 10 - visTop);
-    m.style.left = Math.max(6, r.left - 2) - layer.left + "px";
-    m.style.top = Math.max(visTop, r.top - 10 - m.offsetHeight) - layer.top + "px";
-  }, [menu]);
-  const close = () => {
-    setMenu(null);
-    setActive(null);
-    setMuted(false);
-  };
-  // The hidden switch gives the haptic tick when a swipe up slides its thumb: iOS ticks only for a
-  // real switch moved by the finger, never a scripted click. This re-arms it.
-  const resetSwitch = () => setTimeout(() => switchRef.current && (switchRef.current.checked = false), 80);
-  function open() {
-    const s = g.current;
-    if (!s || s.opened || live) return;
-    s.opened = true;
-    clearTimeout(s.timer);
-    setMenu("drag");
-  }
-  // `before`: what had focus at pointerdown. A dictate tap closes the keyboard: left up, iOS laid the
-  // page out as if it were down, so it covered half the thread. iOS also raises it on a dictate tap
-  // now and then (cause unconfirmed), hence keepKeyboardDown.
-  /** @param {Element | null} [before] */
-  function tap(before) {
-    if (!(live || canDictate)) return setMenu("tap");
-    if (isTextField(before)) before.blur();
-    keepKeyboardDown();
-    onDictate();
-  }
-  // x, y: where the finger lifted, in the fixed layer's frame.
-  function fire(/** @type {string} */ act, x = 0, y = 0) {
-    if (act === "clear") onClear();
-    // iOS opens a file picker only from a tap, never from a drag.
-    else if (act === "attach") setArmed({ x, y });
-    else if (act === "all") onAllSkills();
-    else onSkill(act);
-  }
-  // Where the menu comes to rest, ignoring the open animation's transform: hit-testing the drawn rows
-  // (elementFromPoint) let them move under the finger, and a quick flick fired the wrong row.
-  function menuBox() {
-    const m = menuRef.current;
-    if (!m || !m.parentElement) return null;
-    const layer = m.parentElement.getBoundingClientRect();
-    const left = layer.left + m.offsetLeft;
-    const top = layer.top + m.offsetTop;
-    return { m, left, top, right: left + m.offsetWidth, bottom: top + m.offsetHeight };
-  }
-  /** @param {number} x @param {number} y */
-  function rowAt(x, y) {
-    const box = menuBox();
-    if (!box) return null;
-    const { m, left, top } = box;
-    for (const r of m.querySelectorAll("[data-act]:not(.off)")) {
-      if (!(r instanceof HTMLElement)) continue;
-      const rl = left + m.clientLeft + r.offsetLeft;
-      const rt = top + m.clientTop + r.offsetTop;
-      if (x >= rl && x < rl + r.offsetWidth && y >= rt && y < rt + r.offsetHeight) return r;
-    }
-    return null;
-  }
-  /** @param {import("./markup.js").ElementEvent<PointerEvent>} e */
-  function onPointerDown(e) {
-    e.preventDefault(); // keeps the textarea focused, so the keyboard stays up for the menu
-    if (inert || menu === "tap") return;
-    if (e.pointerType !== "touch") wrapRef.current?.setPointerCapture(e.pointerId); // touch is captured implicitly
-    g.current = {
-      x0: e.clientX,
-      y0: e.clientY,
-      t0: performance.now(),
-      type: e.pointerType,
-      on: e.target.tagName,
-      moved: false,
-      opened: false,
-      focused: document.activeElement,
-    };
-    g.current.timer = setTimeout(open, CB_HOLD_MS);
-  }
-  /** @param {PointerEvent} e */
-  function onPointerMove(e) {
-    const s = g.current;
-    if (!s) return;
-    const dx = e.clientX - s.x0;
-    const dy = e.clientY - s.y0;
-    if (!s.moved && Math.hypot(dx, dy) > 10) s.moved = true;
-    // Any upward lean, not near-vertical: the rows sit up and to the right, so a flick at a pin leans
-    // right.
-    if (!s.opened && s.moved && dy < 0) open();
-    if (!s.opened || !menuRef.current) return;
-    const row = rowAt(e.clientX, e.clientY);
-    setActive(row ? row.dataset.act : null);
-    const m = menuBox();
-    const near = !!m && e.clientX >= m.left - 16 && e.clientX <= m.right + 16 && e.clientY >= m.top - 16 && e.clientY <= m.bottom + 16;
-    const c = center();
-    setMuted(!row && !near && !!c && Math.hypot(e.clientX - c.x, e.clientY - c.y) >= 36);
-  }
-  /** @param {PointerEvent} e */
-  function onPointerUp(e) {
-    resetSwitch();
-    const s = g.current;
-    g.current = null;
-    if (!s) return;
-    clearTimeout(s.timer);
-    if (!s.opened) return s.moved ? undefined : tap(s.focused);
-    const row = rowAt(e.clientX, e.clientY);
-    close();
-    if (!row) return;
-    const layer = row.closest(".cblayer")?.getBoundingClientRect();
-    if (!layer) return;
-    fire(row.dataset.act ?? "", e.clientX - layer.left, e.clientY - layer.top);
-  }
-  function onPointerCancel() {
-    resetSwitch();
-    if (g.current) clearTimeout(g.current.timer);
-    g.current = null;
-    close();
-  }
-  // On iOS a gesture's pointerup sometimes seems never to arrive: the hold timer then opens the menu
-  // with no finger down, and its full-screen layer swallows every later touch. A fresh tap on the
-  // layer closes it, on click and not pointerdown: with the layer gone by then, the tap's click can
-  // land on Send.
-  function rescue() {
-    const s = g.current;
-    dtrace(
-      "cbmenu-rescue",
-      s
-        ? {
-            heldMs: Math.round(performance.now() - s.t0),
-            type: s.type,
-            on: s.on,
-            moved: s.moved,
-            switchOn: !!(switchRef.current && switchRef.current.checked),
-          }
-        : { gesture: false },
-    );
-    onPointerCancel();
-  }
-  /** @param {string} act */
-  function tapRow(act) {
-    close();
-    if (act === "attach") fileRef.current && fileRef.current.click();
-    else if (act) fire(act);
-  }
-  const rows = [
-    { act: canClear ? "clear" : "", cls: canClear ? "danger" : "danger off", icon: "✕", label: "Clear" },
-    null,
-    { act: "attach", icon: CB_ICONS.clip, label: "Attach" },
-    null,
-    { act: "all", icon: "⋯", label: "All skills" },
-    ...[...pins].reverse().map((p) => ({ act: p, cls: "skill", icon: CB_ICONS.slash, label: p })),
-  ];
-  const faceEl =
-    face === "rec" ? recLabel : face === "busy" || face === "warm" ? html`<span class="spin"></span>` : canDictate ? CB_ICONS.mic : "＋";
-  const label = live
-    ? face === "busy"
-      ? "Transcribing"
-      : face === "warm"
-        ? "Starting the mic"
-        : "Stop dictating"
-    : canDictate
-      ? "Dictate; hold for more"
-      : "Attach, clear and skills";
-  return html`
-    <div
-      ref=${wrapRef}
-      class="cbwrap"
-      onPointerDown=${onPointerDown}
-      onPointerMove=${onPointerMove}
-      onPointerUp=${onPointerUp}
-      onPointerCancel=${onPointerCancel}
-      onContextMenu=${(/** @type {Event} */ e) => e.preventDefault()}
-    >
-      <button
-        class=${"cbtn " + face + (cleaning && face === "idle" ? " cleaning" : "") + (menu ? " open" : "")}
-        disabled=${inert}
-        aria-label=${label}
-        onClick=${(/** @type {MouseEvent} */ e) => e.detail === 0 && !inert && tap() /* keyboard / VoiceOver activation */}
-      >
-        ${faceEl}
-      </button>
-      <input ref=${switchRef} class="cbswitch" type="checkbox" switch tabindex="-1" aria-hidden="true" />
-      <input
-        ref=${fileRef}
-        type="file"
-        multiple
-        style="display:none"
-        onChange=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => {
-          const files = [...(e.currentTarget.files || [])];
-          e.currentTarget.value = ""; // allows picking the same file again
-          if (files.length) onFiles(files);
-        }}
-      />
-    </div>
-    ${
-      menu &&
-      html`<div class="cblayer" onClick=${menu === "drag" ? rescue : undefined}>
-      <div class=${menu === "tap" ? "cbscrim" : "cbdim"} onPointerDown=${menu === "tap" ? close : undefined}></div>
-      <div ref=${menuRef} class=${"cbmenu" + (muted ? " muted" : "")} role="menu">
-        ${rows.map((r, i) =>
-          r
-            ? html`<button
-                key=${r.label}
-                role="menuitem"
-                class=${"cbrow" + (r.cls ? ` ${r.cls}` : "") + (active && r.act === active ? " on" : "")}
-                data-act=${r.act}
-                onClick=${menu === "tap" ? () => tapRow(r.act) : undefined}
-              >
-                <span class="ic">${r.icon}</span><span class="nm">${r.label}</span>
-              </button>`
-            : html`<div class="cbsep" key=${`sep${i}`}></div>`,
-        )}
-      </div>
-    </div>`
-    }
-    ${
-      armed &&
-      html`<div class="cblayer">
-      <div class="cbscrim" onPointerDown=${() => setArmed(null)}></div>
-      <button
-        class="cbarmed"
-        style=${`left:${Math.min(Math.max(armed.x, 90), innerWidth - 90)}px;top:${armed.y}px`}
-        onClick=${() => {
-          setArmed(null);
-          if (fileRef.current) fileRef.current.click();
-        }}
-      >
-        ${CB_ICONS.clip}<span>Attach</span>
-      </button>
-    </div>`
-    }
   `;
 }
 

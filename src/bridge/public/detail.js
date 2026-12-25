@@ -1,6 +1,5 @@
 import { useMemo, useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
-import { landedSends, sendKey, withBangPrefix, isCompactCommand } from "/sync.js";
-import { stripAttachmentPrefix } from "/message-text.js";
+import { isCompactCommand } from "/sync.js";
 import { html } from "./markup.js";
 import {
   bubbleWidth,
@@ -8,34 +7,23 @@ import {
   deciding,
   decidingDialog,
   decidingQuestion,
-  flash,
-  flashKind,
-  flashUndo,
   hiddenInterrupts,
   historySession,
-  lightbox,
   openSubagent,
   pendingImageSends,
   pendingSends,
-  restoring,
   rewindFloor,
   searchJump,
   selectedId,
-  sendOrder,
-  sentBangs,
   sessionMenu,
   sessions,
-  showAgents,
-  tick,
   transcript,
   transcriptFresh,
 } from "./state.js";
-import { bangKey, commandBody, dialogSig, EDIT_TOOLS, isPromptTurn, isSlashCommand, sendLanded, upCountByIndex } from "./transcript.js";
-import { attentionSessions, dotStyle, listTitle, plural, shortMode, usageColor } from "./session-format.js";
+import { dialogSig, EDIT_TOOLS, isPromptTurn, upCountByIndex } from "./transcript.js";
+import { attentionSessions, dotStyle, listTitle, shortMode, usageColor } from "./session-format.js";
 import { back, gotoNextAttention, listUnconfirmedSince, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { lastTranscriptPushAt, streamLive } from "./stream.js";
-import { restoreSession } from "./actions.js";
-import { lpProps, lpStartCopyOnly } from "./press.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { CompactingRow, RunningTool, Working } from "./turn.js";
 import { Thread } from "./report.js";
@@ -44,11 +32,14 @@ import { matchTop, reportBounds, topIn, topInset, turnsEnd } from "./reading-pos
 import { resolveSearchHit } from "./search-jump.js";
 import { failedSends, reviewFrom } from "./failed-sends.js";
 import { liveOwned, startsExchange } from "./exchanges.js";
-import { ConnPill, RunningTag, SendingTag, ThreadSkeleton } from "./waiting.js";
+import { ConnPill, ThreadSkeleton } from "./waiting.js";
 import { ApprovalCard, DialogCard, HandoffCard, QuestionCard } from "./cards.js";
-import { Composer, FailedSend, PendingComposer, SendNotice } from "./composer.js";
+import { Composer, PendingComposer } from "./composer.js";
+import { FailedSend, SendNotice } from "./send-failures.js";
 import { ChangesCard, PrCard } from "./files.js";
-import { bgParts, workflowStalled } from "./agents.js";
+import { AgentsPill, backgroundWork } from "./agents.js";
+import { Outgoing, outgoingSends } from "./outgoing.js";
+import { DockBanner } from "./dock-banner.js";
 
 /**
  * @typedef {{ unread: boolean, settled: boolean, fresh: boolean, returned: boolean, moved: boolean, shown: string | null | undefined }} Opened
@@ -76,27 +67,10 @@ export function Detail() {
   const floor = rewindFloor.value;
   const keepTurns = floor ? floor.keepTurns : turns.length;
   const displayTurns = floor ? turns.slice(0, keepTurns) : turns;
-  // On an idle session a surviving queue entry is a stale leftover, not something about to run.
-  const queued = t && (status === "running" || status === "waiting") ? withBangPrefix(t.queuedPending || [], sentBangs) : [];
-  // applyTranscript sets the transcript before it drops the bubble from pendingSends, so without this
-  // a just-sent message shows twice for a render. From displayTurns, so a rewound-then-resent message
-  // still shows as a pending bubble.
-  const landed = landedSends(displayTurns);
-  // Queue entries count as landed: the queued bubble shows them.
-  const queuedTexts = new Set(queued.map(sendKey));
-  const hasLanded = (/** @type {string} */ key, /** @type {number} */ after) =>
-    queuedTexts.has(sendKey(key)) || sendLanded(landed, key, after);
-  // Claude queues an attachment send with its `[Image #N]`/`[File: …]` markers; the optimistic bubble
-  // holds only the caption and the images. While queued, that bubble takes the queued look and the
-  // queue entry isn't drawn.
-  const captionKey = (/** @type {string} */ text) => sendKey(stripAttachmentPrefix(text).trim());
-  const imageSends = pendingImageSends.value.filter((e) => !sendLanded(landed, stripAttachmentPrefix(e.text).trim(), e.after));
-  const imageCaptions = new Set(imageSends.map((e) => captionKey(e.text)));
-  const queuedCaptions = new Set(queued.filter((q) => stripAttachmentPrefix(q) !== q).map(captionKey));
-  const queuedShown = queued.filter((q) => stripAttachmentPrefix(q) === q || !imageCaptions.has(captionKey(q)));
   // CompactingRow stands in for both the /compact sent from here and the bridge's `compacting`. A
   // summary newer than the PreCompact means it already landed.
-  const pendingCompact = pendingSends.value.find((p) => isCompactCommand(p.text) && !p.queued && !hasLanded(p.text.trim(), p.after));
+  const outgoing = outgoingSends(t, status, displayTurns);
+  const pendingCompact = outgoing.compact;
   const compactingSince = t && t.compactingSince ? Date.parse(t.compactingSince) : null;
   const lastSummaryAt = Math.max(0, ...displayTurns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at ?? "")));
   const compactingLive = !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact;
@@ -114,9 +88,7 @@ export function Detail() {
     optimisticHide || !t || !t.dialog || (dd && dd.id === selectedId.value && dd.sig === dialogSig(t.dialog)) ? null : t.dialog;
   const asked = questions || approval;
   const blocked = asked || dialog;
-  const sending =
-    pendingSends.value.some((p) => p.fresh && p !== pendingCompact && !hasLanded(bangKey(p.text), p.after)) ||
-    pendingImageSends.value.some((p) => p.fresh);
+  const sending = outgoing.texts.some((p) => p.fresh) || pendingImageSends.value.some((p) => p.fresh);
   const ownsLive = liveOwned(
     displayTurns,
     {
@@ -215,36 +187,8 @@ export function Detail() {
 
   const otherAttention = attentionSessions().filter((s) => s.id !== selectedId.value).length;
 
-  // A service hands the turn back, so it isn't a ⏳ wait. With nothing live the pill is a bare entry
-  // point to the finished list: an all-time total is noise.
-  const bgp = bgParts(t);
-  const agents = bgp.agents;
-  const runningAgents = agents.filter((a) => a.status === "running").length;
-  const workflowsLive = bgp.workflows;
-  const waits = bgp.scripts.filter((sc) => !sc.service).length;
-  const services = bgp.scripts.length - waits;
-  const activeWork = runningAgents + workflowsLive.length + bgp.scripts.length;
-  // What the thread's footer reads as "Waiting on background tasks".
-  const waitedOn = [
-    ...[...workflowsLive, ...bgp.scripts.filter((sc) => !sc.service)].map((sc) => ({
-      id: sc.toolUseId,
-      at: Date.parse(sc.launchedAt || ""),
-    })),
-    ...agents.filter((a) => a.status === "running").map((a) => ({ at: Date.parse(a.startedAt || "") })),
-  ];
-  const workflowsStalled = workflowsLive.filter((wf) => workflowStalled(wf.progress, tick.value)).length;
-  const pillLabel =
-    activeWork > 0
-      ? [
-          workflowsLive.length > 0 &&
-            `${plural(workflowsLive.length, "workflow")} running${workflowsStalled > 0 ? `, ${workflowsStalled} stalled` : ""}`,
-          runningAgents > 0 && `${plural(runningAgents, "agent")} running`,
-          waits > 0 && `${plural(waits, "wait")} running`,
-          services > 0 && `${plural(services, "service")} up`,
-        ]
-          .filter(Boolean)
-          .join(", ")
-      : "nothing running";
+  const work = backgroundWork(t);
+  const activeWork = work.active;
 
   // A safety poll: a hard-killed agent fires no SubagentStop hook, and a script wake may produce no
   // immediate hook event.
@@ -606,7 +550,7 @@ export function Detail() {
                 live=${to === keepTurns && ownsLive}
                 beforeLive=${beforeLive && changes}
                 searchHit=${searchHit}
-                background=${to === keepTurns ? waitedOn : null}
+                background=${to === keepTurns ? work.waitedOn : null}
                 needsYou=${!!blocked}
                 upBy=${upByIndex}
                 editAfter=${editAfter}
@@ -619,81 +563,7 @@ export function Detail() {
             ${thread(skip.to, keepTurns)}`;
         })()}</div>
         ${compactingLive && !blocked && html`<${CompactingRow} since=${compactingFrom} />`}
-        ${[
-          // One list in send order (`sendOrder`): during a compaction a prompt stays an optimistic
-          // bubble while a `!cmd` sent after it reaches the server queue, and two lists would show
-          // them in the wrong order. Entries sent from elsewhere sort first.
-          ...queuedShown.map((text, i) => ({
-            at: sendOrder.get(bangKey(text)) || 0,
-            el: text.trim().startsWith("!")
-              ? html`<div
-                class="bang-cmd queued"
-                key=${`q${i}`}
-                ...${lpProps(lpStartCopyOnly(text))}
-              >
-                <span class="glyph">!</span>${text.trim().slice(1)}
-                <div class="queuedtag">queued</div>
-              </div>`
-              : html`<div
-                class="bubble user queued"
-                key=${`q${i}`}
-                ...${lpProps(lpStartCopyOnly(text))}
-              >
-                ${isSlashCommand(text) ? commandBody(text) : text}
-                <div class="queuedtag">queued</div>
-              </div>`,
-          })),
-          ...pendingSends.value
-            .filter((p) => p !== pendingCompact && !hasLanded(bangKey(p.text), p.after))
-            .map(({ text, queued, deliveredAt, sentAt, ackMs }, i) => ({
-              at: sendOrder.get(bangKey(text)) || Infinity,
-              el:
-                // `deliveredAt`: running. `ackMs`: the bridge confirmed the prompt reached the pane.
-                text.trim().startsWith("!")
-                  ? html`<div
-                  class=${`bang-cmd ${queued ? "queued" : deliveredAt ? "running" : "pending"}`}
-                  key=${`p${i}`}
-                  ...${lpProps(lpStartCopyOnly(text))}
-                >
-                  <span class="glyph">!</span>${text.trim().slice(1)}
-                  ${
-                    queued
-                      ? html`<div class="queuedtag">queued</div>`
-                      : deliveredAt
-                        ? html`<${RunningTag} since=${deliveredAt} />`
-                        : html`<${SendingTag} since=${sentAt} />`
-                  }
-                </div>`
-                  : html`<div
-                  class=${`bubble user ${queued ? "queued" : deliveredAt || ackMs != null ? "" : "pending"}`}
-                  key=${`p${i}`}
-                  ...${lpProps(lpStartCopyOnly(text))}
-                >${isSlashCommand(text) ? commandBody(text) : text}${
-                  queued
-                    ? html`<div class="queuedtag">queued</div>`
-                    : !deliveredAt && ackMs == null && html`<${SendingTag} since=${sentAt} />`
-                }</div>`,
-            })),
-        ]
-          .sort((x, y) => x.at - y.at)
-          .map((x) => x.el)}
-        ${imageSends.map(
-          // Laid out like the landed turn (Turn).
-          (entry, i) => {
-            const caption = stripAttachmentPrefix(entry.text).trim();
-            const isQueued = queuedCaptions.has(captionKey(entry.text));
-            const tag = isQueued ? html`<div class="queuedtag">queued</div>` : html`<${SendingTag} />`;
-            return html`<div class=${`turn ${isQueued ? "" : "sending"}`} key=${`pi${i}`}>
-              ${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = { src: u })} /></div>`)}
-              ${(entry.files || []).map((n) => html`<div class="imgmark" key=${n}>📎 ${n}</div>`)}
-              ${
-                caption
-                  ? html`<div class=${`bubble user ${isQueued ? "queued" : ""}`} ...${lpProps(lpStartCopyOnly(entry.text))}>${caption}${tag}</div>`
-                  : html`<div class=${isQueued ? "queued" : ""}>${tag}</div>`
-              }
-            </div>`;
-          },
-        )}
+        <${Outgoing} sends=${outgoing} />
         ${!ownsLive && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
         ${!ownsLive && t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
         ${!beforeLive && changes}
@@ -704,7 +574,7 @@ export function Detail() {
           message=${m}
           retry=${retry}
           disabled=${blocked || archived || !session}
-          landed=${(m.items.length && queuedCaptions.has(captionKey(m.text))) || hasLanded(m.items.length ? stripAttachmentPrefix(m.text).trim() : bangKey(m.text), m.after)}
+          landed=${outgoing.arrived(m)}
         />`,
         )}
         ${
@@ -757,52 +627,7 @@ export function Detail() {
           </button>
         </div>
         <div class="dock-inner">
-          ${missing && html`<div class="flash archived">${review.notice || "Session unavailable for retry."}</div>`}
-          ${
-            archived
-              ? session && (session.restorable === "yes" || session.restorable === "relocated")
-                ? html`<div class="flash archived restore-row">
-                  <button
-                    class="primary restore-btn"
-                    disabled=${restoring.value}
-                    onClick=${restoreSession}
-                  >
-                    ${
-                      restoring.value
-                        ? "Restoring…"
-                        : session.restorable === "relocated"
-                          ? `⟲ Restore in ${session.repo}`
-                          : "⟲ Restore session"
-                    }
-                  </button>
-                  ${
-                    session.restorable === "relocated" &&
-                    !flash.value &&
-                    html`<span class="restore-note">worktree gone — resumes in the base repo</span>`
-                  }
-                  ${flash.value && html`<span class="restore-err">${flash.value}</span>`}
-                </div>`
-                : session && session.restorable === "no"
-                  ? html`<div class="flash archived">Repo folder is gone — readable, but nowhere to restore.</div>`
-                  : html`<div class="flash archived">Archived — resume from your Mac to continue this session.</div>`
-              : flash.value &&
-                html`<div class=${"flash" + (flashKind.value ? ` ${flashKind.value}` : "")}>
-                ${flash.value}
-                ${
-                  flashKind.value === "notice" &&
-                  flashUndo.value &&
-                  html`<button
-                  class="flashundo"
-                  onClick=${() => {
-                    const undo = flashUndo.value;
-                    flash.value = "";
-                    flashUndo.value = null;
-                    undo?.();
-                  }}
-                >Undo</button>`
-                }
-              </div>`
-          }
+          <${DockBanner} session=${session} archived=${archived} missing=${missing ? review.notice || "Session unavailable for retry." : null} />
           ${
             search &&
             html`<div class="search-nav">
@@ -838,27 +663,7 @@ export function Detail() {
               ⚡ ${otherAttention} ›
             </button>`
             }
-            ${
-              (agents.length > 0 || activeWork > 0 || bgp.ended.length > 0) &&
-              html`<button
-              class="agentspill${activeWork > 0 ? "" : " archive"}"
-              onClick=${() => (showAgents.value = true)}
-              aria-label=${`Background work: ${pillLabel}`}
-              aria-haspopup="dialog"
-              aria-expanded=${showAgents.value}
-            >
-              ${
-                activeWork > 0
-                  ? html`${
-                      workflowsLive.length > 0 &&
-                      html`<span class="slot">🧩<span class="run${workflowsStalled > 0 ? " stalled" : ""}">${workflowsLive.length}</span></span>`
-                    }${runningAgents > 0 && html`<span class="slot">🤖<span class="run">${runningAgents}</span></span>`}${
-                      waits > 0 && html`<span class="slot">⏳<span class="run">${waits}</span></span>`
-                    }${services > 0 && html`<span class="slot">◉<span class="run">${services}</span></span>`}`
-                  : html`<span class="slot">${agents.length > 0 ? "🤖" : "🧩"}</span>`
-              }<span class="more" aria-hidden="true">+</span>
-            </button>`
-            }
+            <${AgentsPill} work=${work} />
             ${
               session &&
               html`<button
