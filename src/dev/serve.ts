@@ -9,7 +9,9 @@ import { MODES, served, serveStatus, type Dev } from "./cli";
 // starts drop it too.
 const dir = process.env.RUNTIME_DIRECTORY;
 const mode = process.env.CLAUDE0_DEV_MODE;
-if (!dir || !process.env.CLAUDE0_DEV || !process.env.CLAUDE0_BRIDGE_PORT || !isOneOf(mode, MODES)) throw new Error("Use c0 dev up.");
+if (!dir || !process.env.CLAUDE0_DEV || !process.env.CLAUDE0_BRIDGE_PORT) throw new Error("Use c0 dev up.");
+// The installed c0 starts this checkout's copy of this file.
+if (!isOneOf(mode, MODES)) throw new Error("The installed c0 is older than this checkout. Pull main in the base checkout.");
 const root = process.cwd();
 const branch = (await Bun.$`git branch --show-current`.quiet().text()).trim() || "detached";
 const port = process.env.CLAUDE0_BRIDGE_PORT;

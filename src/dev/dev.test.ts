@@ -283,3 +283,12 @@ test.skipIf(process.platform !== "linux")("c0 dev lists the running bridges, and
     rmSync(runtime, { recursive: true });
   }
 });
+
+test("a c0 older than the checkout is told so, not to run the command it just ran", async () => {
+  const child = Bun.spawn([process.execPath, "--env-file=/dev/null", join(import.meta.dir, "serve.ts")], {
+    env: { PATH: "/usr/bin:/bin", HOME: tmpdir(), RUNTIME_DIRECTORY: tmpdir(), CLAUDE0_DEV: "1", CLAUDE0_BRIDGE_PORT: "1" },
+    stderr: "pipe",
+  });
+  expect(await new Response(child.stderr).text()).toContain("The installed c0 is older than this checkout");
+  expect(await child.exited).not.toBe(0);
+});
