@@ -20,27 +20,31 @@ export function useSlashMenu(sid, box, insert) {
   /** @type {{ open: boolean, filtered: SlashCommand[], active: number, front: boolean }} */
   const closed = { open: false, filtered: [], active: 0, front: false };
   const menu = useRef(closed);
-  const cache = useRef(/** @type {Map<string, SlashCommand[]>} */ (new Map())); // by session id
+  // By session id. The request, not its answer: with one per keystroke, a late answer would move the highlighted row back to the top.
+  const cache = useRef(/** @type {Map<string, Promise<SlashCommand[]>>} */ (new Map()));
   function close() {
     if (!menu.current.open) return;
     menu.current.open = false;
     redraw();
   }
   /** @param {string} id @returns {Promise<SlashCommand[]>} */
-  async function load(id) {
-    const cached = cache.current.get(id);
-    if (cached) return cached;
+  async function ask(id) {
     try {
       const r = await fetch(`/sessions/${encodeURIComponent(id)}/skills`);
       /** @type {SlashCommand[]} */
       const data = r.ok ? await bridgeJson(r) : [];
-      const list = Array.isArray(data) ? data : [];
-      cache.current.set(id, list);
-      return list;
+      return Array.isArray(data) ? data : [];
     } catch (err) {
       traceCatch(err);
+      cache.current.delete(id); // so the next keystroke asks again
       return [];
     }
+  }
+  /** @param {string} id */
+  function load(id) {
+    const list = cache.current.get(id) ?? ask(id);
+    cache.current.set(id, list);
+    return list;
   }
   /** @param {HTMLTextAreaElement} el */
   async function match(el) {
