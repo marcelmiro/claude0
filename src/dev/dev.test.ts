@@ -5,11 +5,21 @@ import { join } from "node:path";
 import { InboxStore } from "../core/inbox-store";
 import { parseClaudeSettings } from "../core/claude-formats";
 import { portkeyOrigin } from "../core/doctor";
-import { dev, devUnit, paneFor, parseUp, served, serveStatus } from "./cli";
+import { dev, devPorts, devUnit, paneFor, parseUp, served, serveStatus } from "./cli";
 import { buildSandbox, sandboxPaths } from "./sandbox";
 
 test("ownership follows the full checkout path", () => {
   expect(devUnit("/one/topic")).not.toBe(devUnit("/two/topic"));
+});
+
+test("a checkout keeps its ports per mode, and live never shares fixtures' range", () => {
+  expect(devPorts("/one/topic", "live")).toEqual(devPorts("/one/topic", "live"));
+  expect(devPorts("/one/topic", "live")[0]).not.toBe(devPorts("/two/topic", "live")[0]);
+  for (const root of ["/one/topic", "/two/topic", "/three/topic"]) {
+    for (const port of devPorts(root, "live")) expect(port >= 20000 && port < 25000).toBe(true);
+    for (const mode of ["fixtures", "sandbox"] as const)
+      for (const port of devPorts(root, mode)) expect(port >= 25000 && port < 30000).toBe(true);
+  }
 });
 
 test("port allocation skips both permanent services and foreground tunnels", () => {
