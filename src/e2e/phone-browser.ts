@@ -260,8 +260,20 @@ async function touchPoint(cdp: CDP, selector: string, text: string): Promise<{ x
       for (let next = await frames(); next.x !== r.x || next.y !== r.y; next = await frames()) r = next;
       const x = r.x + r.width / 2, y = r.y + r.height / 2;
       const under = document.elementFromPoint(x, y);
-      window.touched = undefined;
-      addEventListener("touchstart", (t) => (window.touched = t.target === under), { capture: true, once: true });
+      // Something can still move it before the finger lands or lifts, as a row does when another session answers. The
+      // page never hears of that touch, and it's aimed again.
+      window.missed = false;
+      const kinds = ["pointerdown", "touchstart", "touchmove", "touchend", "touchcancel", "pointerup", "click"];
+      window.unguard?.();
+      const guard = (t) => {
+        const now = e.getBoundingClientRect();
+        if (t.type === "pointerdown") window.missed = t.target !== under;
+        // Still there but covered is no miss: the touch opened something over it.
+        if (t.type === "click") window.missed ||= !e.isConnected || y < now.top || y > now.bottom || x < now.left || x > now.right;
+        if (window.missed) { t.stopImmediatePropagation(); if (t.cancelable) t.preventDefault(); }
+      };
+      for (const kind of kinds) addEventListener(kind, guard, { capture: true, passive: false });
+      window.unguard = () => { for (const kind of kinds) removeEventListener(kind, guard, { capture: true }); };
       return { x, y };
     })()`,
   );
@@ -269,31 +281,25 @@ async function touchPoint(cdp: CDP, selector: string, text: string): Promise<{ x
   return { x: p.x, y: p.y };
 }
 
-// A real touch, so pointer and touch handlers run as on the phone.
-export async function tap(cdp: CDP, selector: string, text = "") {
-  const point = await touchPoint(cdp, selector, text);
-  // Nothing between the two: a slow answer would turn the tap into a hold.
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await Bun.sleep(50); // the click Chrome derives from the tap lands after touchEnd
-}
-
-export async function hold(cdp: CDP, selector: string, text = "") {
+/** One real touch, so pointer and touch handlers run as on the phone. `lasts` keeps the finger down. */
+async function touch(cdp: CDP, selector: string, text: string, release: "touchEnd" | "touchCancel", lasts?: () => Promise<unknown>) {
   await until(`a finger to land on ${selector}`, async () => {
     const point = await touchPoint(cdp, selector, text);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-    if (await evaluate(cdp, "window.touched")) return true;
-    // The list moved it in between. Dragged off first, so nothing starts.
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x, y: point.y + 40 }] });
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
-    return false;
+    await lasts?.();
+    await cdp.send("Input.dispatchTouchEvent", { type: release, touchPoints: [] });
+    await Bun.sleep(50); // the click Chrome derives from a tap lands after touchEnd
+    return !(await evaluate(cdp, "window.unguard?.(), window.missed"));
   });
-  // On the page's clock: a busy page may start its long-press timer late.
-  await evaluate(cdp, "new Promise((done) => setTimeout(done, 600))");
-  // Cancel, not end: Chrome sends the release's click to whatever is under the finger by then (the
-  // sheet's backdrop, which closes it), where iOS keeps it on the row.
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
 }
+
+export const tap = (cdp: CDP, selector: string, text = "") => touch(cdp, selector, text, "touchEnd");
+
+// On the page's clock: a busy page may start its long-press timer late.
+// Cancel, not end: Chrome sends the release's click to whatever is under the finger by then (the
+// sheet's backdrop, which closes it), where iOS keeps it on the row.
+export const hold = (cdp: CDP, selector: string, text = "") =>
+  touch(cdp, selector, text, "touchCancel", () => evaluate(cdp, "new Promise((done) => setTimeout(done, 600))"));
 
 // The native setter, so Preact's onInput fires as for a real keystroke.
 export async function type(cdp: CDP, selector: string, text: string) {
