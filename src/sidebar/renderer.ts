@@ -455,15 +455,11 @@ export function runSidebarRenderer(): void {
       blur(from);
       paint(from);
     }
-    await showPane(target.windowId, target.stubPane);
-    // The focus-in escape may have come first: its wait would end by re-seeding the selection, after a key
-    // pressed meanwhile has moved it.
-    cancelPendingFocus(target);
-    target.focused = true;
-    target.clickArmed = true;
-    target.scrollHold = null;
     if (sessionId) target.selectedId = sessionId;
     else seedSelection(target);
+    takeFocus(target); // before the move, for a key that beats tmux's answer
+    await showPane(target.windowId, target.stubPane);
+    takeFocus(target); // and after it: a tick that listed the panes earlier has blurred it
     paint(target);
   }
 
@@ -875,6 +871,14 @@ export function runSidebarRenderer(): void {
     }
   }
 
+  /** Also ends a focus-in escape's wait, which would re-seed the selection after a key has moved it. */
+  function takeFocus(win: WinState): void {
+    cancelPendingFocus(win);
+    win.focused = true;
+    win.clickArmed = true;
+    win.scrollHold = null;
+  }
+
   /** Leaving the sidebar takes back whatever was open in it, `e`'s question included. The selection stays: invisible unfocused, re-seeded on focus. */
   function blur(win: WinState): void {
     cancelPendingFocus(win);
@@ -1257,10 +1261,7 @@ export function runSidebarRenderer(): void {
     } catch (err) {
       traceCatch(err);
     }
-    cancelPendingFocus(win);
-    win.focused = true;
-    win.clickArmed = true;
-    win.scrollHold = null;
+    takeFocus(win);
     reloadSessions();
     const from = sessions.find((s) => s.real?.paneId === invokerPane);
     if (from) win.selectedId = win.seededId = from.id;
