@@ -40,7 +40,7 @@ import { useSwipeBack } from "./swipe-back.js";
 import { CompactingRow, RunningTool, Working } from "./turn.js";
 import { Thread } from "./report.js";
 import { foldAnchor } from "./state.js";
-import { matchTop, reportBounds, topIn, topInset } from "./reading-position.js";
+import { matchTop, reportBounds, topIn, topInset, turnsEnd } from "./reading-position.js";
 import { resolveSearchHit } from "./search-jump.js";
 import { failedSends, reviewFrom } from "./failed-sends.js";
 import { liveOwned, startsExchange } from "./exchanges.js";
@@ -54,7 +54,7 @@ import { bgParts, workflowStalled } from "./agents.js";
  * @typedef {{ unread: boolean, settled: boolean, fresh: boolean, returned: boolean, moved: boolean, shown: string | null | undefined }} Opened
  *   `shown`: the report the open position last went to
  * @typedef {NonNullable<typeof searchJump.value>} SearchJump
- * @typedef {{ partial: boolean, scrollHeight: number, start: number, card: Element | null, sending: boolean, report: string | undefined,
+ * @typedef {{ partial: boolean, turnsEnd: number, start: number, card: Element | null, sending: boolean, report: string | undefined,
  *   matched: SearchJump | null, moved: boolean | undefined, figuresSized: number, top: number }} Paint what the last paint positioned the thread by
  */
 /** @type {Opened} */
@@ -462,13 +462,13 @@ export function Detail() {
       el.scrollTop = el.scrollHeight;
     } else if (prev && ((prev.partial && t && !t.partial) || start < prev.start || filledAbove.current)) {
       // History was added above the viewport: shift by its height so the turn being read doesn't move.
-      el.scrollTop += el.scrollHeight - prev.scrollHeight;
+      el.scrollTop += turnsEnd(el) - prev.turnsEnd;
     }
     filledAbove.current = false;
     if (report) o.shown = report.report; // so a return doesn't take it as new
     prevPaint.current = {
       partial: !!t?.partial,
-      scrollHeight: el.scrollHeight,
+      turnsEnd: turnsEnd(el),
       start,
       card,
       sending,
