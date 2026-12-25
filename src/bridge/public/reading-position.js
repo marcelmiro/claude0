@@ -39,7 +39,6 @@ export function reportBounds(scroller) {
   const block = illustrated instanceof HTMLElement ? illustrated : doc;
   const top = topIn(scroller, block);
   const start = top - topInset(scroller) - PEEK;
-  if (top + block.offsetHeight - start <= scroller.clientHeight) return null;
   const ex = doc.closest(".ex");
   return { report: ex instanceof HTMLElement ? ex.dataset.report : undefined, start };
 }

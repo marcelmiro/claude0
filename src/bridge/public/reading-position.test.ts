@@ -20,7 +20,7 @@ const box = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
 const el = (fake: object) => fake as unknown as HTMLElement;
 const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };
 
-test("a long report is the exchange's newest reply and opens at its start", () => {
+test("a report is the exchange's newest reply and opens at its start", () => {
   const older = node({ ...box(-900), offsetHeight: 400, closest: () => null });
   const ex = (report: string) => node({ dataset: { report } });
   const doc = node({
@@ -33,8 +33,6 @@ test("a long report is the exchange's newest reply and opens at its start", () =
   // An open step's note in the Worked row below is a document too, never the report.
   const stepNote = node({ ...box(1500), offsetHeight: 900, closest: (s: string) => (s === ".wfold-body" ? {} : null) });
   expect(reportBounds(el({ ...thread, querySelectorAll: () => [older, doc, stepNote] }))).toEqual(reportBounds(el(thread)));
-  doc.offsetHeight = 200;
-  expect(reportBounds(el(thread))).toBeNull();
   expect(reportBounds(el({ ...viewport, querySelectorAll: () => [] }))).toBeNull();
   // An illustrated reply's last prose block sits under its figures: the whole reply is measured.
   const illustrated = node({ ...box(125), offsetHeight: 1300 });

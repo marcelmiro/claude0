@@ -55,7 +55,7 @@ import { bgParts, workflowStalled } from "./agents.js";
  *   `shown`: the report the open position last went to
  * @typedef {NonNullable<typeof searchJump.value>} SearchJump
  * @typedef {{ partial: boolean, turnsEnd: number, start: number, card: Element | null, sending: boolean, report: string | undefined,
- *   matched: SearchJump | null, moved: boolean | undefined, figuresSized: number, top: number }} Paint what the last paint positioned the thread by
+ *   matched: SearchJump | null, moved: boolean | undefined, top: number }} Paint what the last paint positioned the thread by
  */
 /** @type {Opened} */
 const OPENED = { unread: false, settled: false, fresh: false, returned: false, moved: false, shown: null };
@@ -444,19 +444,16 @@ export function Detail() {
     // The cached thread can be several replies behind: a fresh copy may replace its opening position
     // until the reader moves.
     const opening = follow.current || !prev?.moved;
+    let placed = false;
     if (mark && prev?.matched !== search) {
       follow.current = false;
       el.scrollTop = matchTop(el, mark);
     } else if (opening && card && card !== prev?.card && !mark) {
       showDecision();
-    } else if (
-      (opening || o.returned) &&
-      report &&
-      ((report.report !== prev?.report && report.report !== o.shown) ||
-        (report.report === prev?.report && figuresSized !== prev?.figuresSized && !prev?.moved))
-    ) {
+    } else if ((opening || o.returned) && report && (report.report === prev?.report ? !prev?.moved : report.report !== o.shown)) {
       follow.current = false;
       el.scrollTop = report.start;
+      placed = true;
     } else if (follow.current || (opening && !o.returned && !mark && !card && !report) || (sending && !prev?.sending)) {
       follow.current = true;
       el.scrollTop = el.scrollHeight;
@@ -474,25 +471,12 @@ export function Detail() {
       sending,
       report: report?.report,
       matched: mark ? search : null,
-      moved: prev?.moved,
-      figuresSized,
+      moved: !placed && prev?.moved,
       top: el.scrollTop,
     };
     // New content can push us off the bottom without firing a scroll event.
     syncFloat();
   });
-
-  // An illustrated reply's figures take their height once its image sizes arrive (aria-busy clears).
-  // Re-render then, so the opening position measures the full report. That render lands before the
-  // size observer below would pin the thread to the bottom.
-  const [figuresSized, setFiguresSized] = useState(0);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const sized = new MutationObserver(() => setFiguresSized((n) => n + 1));
-    sized.observe(el, { subtree: true, attributeFilter: ["aria-busy"] });
-    return () => sized.disconnect();
-  }, []);
 
   // The thread also changes size without a Detail render: the changes card's fetch landing (its first
   // element is a new child, so no observed box resizes), an image decoding, the dock growing.
@@ -512,9 +496,17 @@ export function Detail() {
       if (foldAnchor.el && Date.now() < foldAnchor.until && el.contains(foldAnchor.el)) {
         follow.current = false;
         el.scrollTop += foldAnchor.el.getBoundingClientRect().top - foldAnchor.top;
+        if (prev) prev.moved = true;
         return;
       }
-      if (follow.current) {
+      const report = reading.current && reportBounds(el);
+      if (report && prev && !prev.moved) {
+        // A reply that fit until a card or its figures loaded was at the bottom, so this comes before
+        // following: the bottom would now cut off its start.
+        follow.current = false;
+        el.scrollTop = report.start;
+        prev.top = el.scrollTop;
+      } else if (follow.current) {
         el.scrollTop = el.scrollHeight;
         if (prev) prev.top = el.scrollTop; // the pin's own scroll isn't the reader moving
       } else if (prev?.card && !prev.moved && !prev.matched) {
@@ -522,7 +514,6 @@ export function Detail() {
         el.scrollTop = topIn(el, prev.card) - topInset(el);
         prev.top = el.scrollTop;
       }
-      if (reading.current) reading.current = reportBounds(el);
     };
     // `.turnlist` is `display: contents`, so it has no box and its turns are watched directly.
     const list = el.querySelector(":scope > .turnlist");
