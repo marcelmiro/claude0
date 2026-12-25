@@ -228,7 +228,9 @@ before painting (a killed window's tty can be reused by a new pane at once).
   focused, above the detail row and hints. That line exists only while it holds a
   count, a flash or the selected row's group; otherwise the list runs into it
   (`renderView`).
-- **Unfocused**, the sidebar is a glance surface (no chrome). **Focus**
+- **Unfocused**, the sidebar is a glance surface (no chrome). Leaving it, whichever way, takes back
+  whatever was open in it: a menu, a note, a mode, the question before `e` closes a running session
+  (`blur`). **Focus**
   (`sidebarFocus`, default `M-s`) is instant: the toggle signals the renderer directly, and
   the selector lands on the session of the pane you came from — and if that row leaves
   Needs You before you press a key or click (you just submitted, so it turns Running), the
@@ -262,7 +264,8 @@ before painting (a killed window's tty can be reused by a new pane at once).
 - **Dispositions walk the view.** Every disposition moves the selector to the row under
   (else above) the disposed one. When the disposed session lived in the window you're
   viewing, the display also switches to the next session's window, focused in its
-  sidebar, before the old window dies.
+  sidebar, before the old window dies. The closed pane is dropped from its row at once (`closedPanes`),
+  ahead of discovery, so an undo or a preview a moment later finds the session closed.
 - **Preview, not peek** ([ADR 35](adr/0035-enter-never-refiles-a-parked-or-recent-row.md)).
   Enter or a double-click on a pane-less Parked/Recent row opens the read-only
   [preview popup](preview.md); `J`/`K` there flip through the Parked and Recent rows and
