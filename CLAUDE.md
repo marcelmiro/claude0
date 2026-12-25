@@ -15,7 +15,7 @@ This file is the map. Vocabulary lives in [GLOSSARY.md](GLOSSARY.md).
 ```sh
 bun run status            # Tmux status-right monitor
 bun run check             # Before calling it done: typecheck, lint, format check, then bun run test
-bun run test              # Every test, four files at a time: unit tests beside the code, then src/e2e (a stand-in Claude in a real tmux, the phone page in a real Chrome)
+bun run test              # Every test, four files at a time: unit tests beside the code, then src/e2e (a stand-in Claude in a real tmux, the phone page in a real Chrome, the sidebar in a real terminal)
 bun run test:claude       # src/e2e's sessions against the installed Claude (~30s, uses quota). Run it after a Claude Code update
 bun run typecheck         # bun check on the TS, then on portkey's JS in strict mode (tsconfig.web.json) and its service worker (tsconfig.sw.json); bun runs none of them itself, the pre-commit hook does
 bun run lint              # bun lint --type-aware in three passes (scripts/lint.ts): portkey's browser JS against tsconfig.web.json, its service worker against tsconfig.sw.json, the rest against tsconfig.json. Rules in bunfig.toml [lint]; a warning fails it. Then three checks of our own: catches that drop an error (scripts/quiet-catches.ts), doc comments separated from their owner (scripts/detached-comments.ts) and, on a whole run, exports no other file uses (scripts/unused-exports.ts). The pre-commit hook lints the staged files
