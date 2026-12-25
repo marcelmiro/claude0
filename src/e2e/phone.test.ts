@@ -3,7 +3,8 @@
  * answers and the stand-in Claude replies (docs/testing.md).
  */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { DEVICES, evaluate, hold, launchChrome, navigate, tap, type, waitForSelector } from "./phone-browser";
+import { join } from "node:path";
+import { answerFor, DEVICES, evaluate, hold, launchChrome, navigate, pick, press, tap, type, waitForSelector } from "./phone-browser";
 import { startSandbox, until, type ClaudeSession, type Sandbox } from "./sandbox";
 
 const say = (word: string) => `Reply with just: ${word}`;
@@ -24,9 +25,10 @@ afterAll(async () => {
   await Promise.all([box?.stop(), chrome?.close()]);
 });
 
-/** A phone with the app open on `path`, and what a thumb can do with it. */
-async function phone(path = "") {
+/** A phone with the app open on `path`, and what a thumb can do with it. `answers`: see `answerFor`. */
+async function phone(path = "", answers?: Record<string, unknown>) {
   const cdp = await chrome.phone(DEVICES.iphone);
+  if (answers) await answerFor(cdp, answers);
   await navigate(cdp, `${box.url}/${path}`);
   const text = async (selector: string) =>
     String(await evaluate(cdp, `[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.innerText).join("\\n")`));
@@ -36,6 +38,10 @@ async function phone(path = "") {
     sees: (selector: string, holding?: string) => waitForSelector(cdp, selector, holding),
     gone: (selector: string) => until(`${selector} to go`, async () => !(await evaluate(cdp, `!!document.querySelector('${selector}')`))),
     text,
+    press: (...keys: string[]) => press(cdp, ...keys),
+    pick: (selector: string, ...files: string[]) => pick(cdp, selector, files),
+    write: (text: string) => type(cdp, BOX, text),
+    goTo: (s: ClaudeSession) => navigate(cdp, `${box.url}/?s=${s.id}`),
     run: (js: string) => evaluate(cdp, js),
     /** What is typed in the message box. */
     typed: async () => String(await evaluate(cdp, `document.querySelector("${BOX}").value`)),
@@ -49,7 +55,9 @@ async function phone(path = "") {
   };
   return it;
 }
-const openOn = (s: ClaudeSession) => phone(`?s=${s.id}`);
+const windowGone = (s: ClaudeSession) =>
+  until("its window to close", async () => !(await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n").includes(s.pane));
+const openOn = (s: ClaudeSession, answers?: Record<string, unknown>) => phone(`?s=${s.id}`, answers);
 
 test.concurrent("the list opens a session, and a message sent there gets its answer", async () => {
   const s = await box.open();
@@ -151,7 +159,7 @@ test.concurrent("an archived session is found in history, restored and answered"
   await p.tap('[aria-label="Session actions"]');
   await p.tap(".vrow.danger", "Archive");
   await p.tap(".danger-fill");
-  await until("its window to close", async () => !(await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n").includes(s.pane));
+  await windowGone(s);
   await p.tap('[aria-label="Session history"]');
   await p.tap(".row", "SHELVED");
   await p.tap(".restore-btn");
@@ -191,6 +199,123 @@ test.concurrent("whatever covers a search match brings up the button back to it"
   expect(await after('flash.value = ""')).toBe("");
   expect(await after('write("one\\ntwo\\nthree\\nfour")')).toStartWith("↓ Match");
   expect(await after('write("")')).toBe("");
+});
+
+test.concurrent("the / menu narrows as you type, and the arrows and Return pick from it", async () => {
+  const p = await openOn(await box.open());
+  await p.tap(BOX);
+  await p.press(..."see /com");
+  await p.sees(".slash-item.active", "/compact");
+  await p.press("Backspace");
+  await p.sees(".slash-item", "/cost");
+  await p.press("ArrowDown");
+  await p.sees(".slash-item.active", "/cost");
+  await p.press("Enter");
+  await p.typedIs("see /cost ");
+  await p.gone(".slash-menu");
+});
+
+test.concurrent("a ! starts shell mode, and what is sent there runs in the shell", async () => {
+  const p = await openOn(await box.open());
+  await p.tap(BOX);
+  await p.press("!");
+  await p.sees(".bangglyph");
+  await p.press("Backspace");
+  await p.gone(".bangglyph");
+  await p.press(..."!touch from-the-shell");
+  await p.typedIs("touch from-the-shell");
+  await p.tap('[aria-label="Send"]');
+  await until("the command to run", () => box.files(box.paths.project).includes("from-the-shell"));
+  await p.gone(".bangglyph");
+});
+
+test.concurrent("a dictated message lands after what was typed, is cleaned up, and goes out", async () => {
+  const p = await openOn(await box.open(), {
+    "/dictation": { available: true },
+    "/dictate": { ok: true, id: "take", text: "um reply with just spoken" },
+    "/dictation/clean": { ok: true, text: say("SPOKEN") },
+  });
+  await p.sees('[aria-label^="Dictate"]');
+  await p.write("Hello.");
+  await p.tap('[aria-label^="Dictate"]');
+  await p.sees('[aria-label="Stop dictating"]', "1s"); // under half a second counts as a mis-tap
+  await p.tap('[aria-label="Stop dictating"]');
+  await p.typedIs(`Hello. ${say("SPOKEN")}`);
+  await p.tap('[aria-label="Send"]');
+  await p.sees(REPLY, "SPOKEN");
+});
+
+test.concurrent("a draft waits in its own session, and outlives a reload", async () => {
+  const [s, other] = await Promise.all([box.open(), box.open()]);
+  await s.message(say("DRAFTED"));
+  await s.says("assistant: DRAFTED");
+  const p = await openOn(s);
+  await p.sees(BOX);
+  await p.write("half a thought");
+  await p.tap('[aria-label="Back to sessions"]');
+  await p.tap(".inboxrow", "DRAFTED");
+  await p.sees(BOX);
+  await p.typedIs("half a thought");
+  await p.goTo(other);
+  await p.sees(BOX);
+  await p.typedIs("");
+  await p.goTo(s);
+  await p.sees(BOX);
+  await p.typedIs("half a thought");
+});
+
+test.concurrent("a picture and a file go out with the message, and one taken off the tray doesn't", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  const [notes, wrong] = [join(box.dir, "notes.txt"), join(box.dir, "wrong.txt")];
+  await Promise.all([Bun.write(notes, "the notes"), Bun.write(wrong, "the wrong file")]);
+  await p.pick(".cbwrap input[type=file]", join(import.meta.dir, "../bridge/public/icon-512.png"), notes, wrong);
+  await p.sees(".thumb img");
+  await p.tap(".thumb:last-child .thumbx");
+  await p.write(say("RECEIVED"));
+  await p.tap('[aria-label="Send"]');
+  await p.sees(REPLY, "RECEIVED");
+  await p.gone(".thumb");
+  const [picture, file] = (await s.thread())[0]?.match(/\/\S+?(?=[\s\]])/g) ?? [];
+  expect((await s.thread())[0]).toBe(`user: ${picture} [File: ${file}] ${say("RECEIVED")}`);
+  expect([...(await Bun.file(String(picture)).bytes()).slice(0, 2)]).toEqual([0xff, 0xd8]); // a JPEG
+  expect(await Bun.file(String(file)).text()).toBe("the notes");
+});
+
+test.concurrent("Clear empties the message box, and Undo fills it again", async () => {
+  const p = await openOn(await box.open());
+  await p.sees(BOX);
+  await p.write("a long message");
+  await p.tap(".cbtn");
+  await p.tap(".cbrow", "Clear");
+  await p.typedIs("");
+  await p.tap(".flashundo");
+  await p.typedIs("a long message");
+});
+
+test.concurrent("a command left running shows in the pill, and in the list it opens", async () => {
+  const p = await openOn(await box.open());
+  await p.send("Run exactly this Bash command in the background: sleep 60");
+  await p.tap(".btn-allow");
+  await p.sees(REPLY, "Done.");
+  await p.sees('.agentspill[aria-label="Background work: 1 wait running"]');
+  await p.tap(".agentspill");
+  await p.sees(".sheet[role=dialog]", "Run it");
+});
+
+test.concurrent("a session snoozed from its menu leaves its window, and Unsnooze brings it back", async () => {
+  const s = await box.open();
+  await s.message(say("LATER"));
+  await s.says("assistant: LATER");
+  const p = await openOn(s);
+  await p.tap('[aria-label="Session actions"]');
+  await p.tap(".snoozerow button", "4h");
+  await p.sees(".inboxrow", "in 4h");
+  await windowGone(s);
+  await p.hold(".inboxrow", "LATER");
+  await p.tap(".vrow", "Unsnooze");
+  await until("the row to lose its wake time", async () => !(await p.text(".inboxrow")).includes("in 4h"));
+  await p.sees(".inboxrow", "LATER");
 });
 
 test.concurrent("a new session starts in the chosen repo and takes its first message", async () => {

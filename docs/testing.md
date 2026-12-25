@@ -7,7 +7,8 @@
   (`src/e2e/sandbox.ts`); only Claude is a stand-in (`src/e2e/fake-claude.ts`).
 - **`src/e2e/phone.test.ts`**: Portkey's main screens in a headless Chrome that taps them as a thumb
   would (`src/e2e/phone-browser.ts`, which `bun run shoot` shares). It needs Chrome or Chromium on PATH
-  or `CHROME` set, and fails without one.
+  or `CHROME` set, and fails without one. Dictation speaks into Chrome's fake microphone, and the test
+  answers for the host (`answerFor`), since the real answers come from OpenAI.
 - **`src/e2e/sidebar.test.ts`**: the inbox sidebar as a person at the terminal uses it. The real daemon
   draws it, and keys, clicks and the wheel go through a real tmux client, which runs in a pane of a second
   tmux server (`src/e2e/desk.ts`). The sidebar is read from its own pane, a popup off that client's screen.

@@ -297,6 +297,40 @@ export async function type(cdp: CDP, selector: string, text: string) {
   );
 }
 
+/** Presses keys one at a time in whatever has focus, as a keyboard does: the page sees each before it lands. */
+export async function press(cdp: CDP, ...keys: string[]) {
+  const CODES: Record<string, number> = { Enter: 13, Backspace: 8, ArrowDown: 40 };
+  for (const key of keys) {
+    const text = key === "Enter" ? "\r" : CODES[key] ? undefined : key;
+    const event = { key, windowsVirtualKeyCode: CODES[key], text };
+    await cdp.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...event });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...event, text: undefined });
+  }
+}
+
+/** Puts files in a file input, as the picker does. */
+export async function pick(cdp: CDP, selector: string, files: string[]) {
+  await waitForSelector(cdp, selector);
+  const input = await cdp.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})` });
+  const objectId = isRecord(input) && isRecord(input.result) ? input.result.objectId : undefined;
+  await cdp.send("DOM.setFileInputFiles", { files, objectId });
+}
+
+/** Answers these requests itself, by path suffix, in place of the host. Before the page loads. */
+export async function answerFor(cdp: CDP, answers: Record<string, unknown>) {
+  cdp.on("Fetch.requestPaused", (p) => {
+    if (!isRecord(p) || !isRecord(p.request)) return;
+    const url = String(p.request.url);
+    const body = Object.entries(answers).find(([path]) => url.endsWith(path))?.[1];
+    const responseHeaders = [{ name: "content-type", value: "application/json" }];
+    const reply = { requestId: p.requestId, responseCode: 200, responseHeaders, body: btoa(JSON.stringify(body)) };
+    cdp.send("Fetch.fulfillRequest", reply).catch((err: unknown) => {
+      traceCatch(err); // the page is gone
+    });
+  });
+  await cdp.send("Fetch.enable", { patterns: Object.keys(answers).map((path) => ({ urlPattern: `*${path}` })) });
+}
+
 /** One Chrome; each phone in it is its own profile, as a second device would be. */
 export async function launchChrome(): Promise<{ phone: (d: Device) => Promise<CDP>; close: () => Promise<void> }> {
   const chromePath = resolveChrome();
@@ -309,6 +343,8 @@ export async function launchChrome(): Promise<{ phone: (d: Device) => Promise<CD
       "--hide-scrollbars",
       "--no-first-run",
       "--no-default-browser-check",
+      "--use-fake-device-for-media-stream", // a microphone that beeps
+      "--use-fake-ui-for-media-stream", // and is allowed without asking
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "about:blank",
