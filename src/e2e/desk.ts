@@ -6,6 +6,7 @@
 import { join } from "node:path";
 import { C } from "../sidebar/ansi";
 import { SIDEBAR_STUB_MARK } from "../core/tmux";
+import { parseTmuxRows, tmuxFormat } from "../core/tmux-rows";
 import { DEFAULT_CONFIG, PATHS } from "../core/config";
 import { traceCatch } from "../core/debug";
 import { isRecord } from "../core/parse";
@@ -47,9 +48,10 @@ export async function startDesk() {
 
   /** The panes of the window on screen, sidebar first. */
   async function panes() {
-    const format = `#{pane_active} #{pane_id} #{m:*${SIDEBAR_STUB_MARK}*,#{pane_start_command}}`;
-    const rows = (await box.tmux("list-panes", "-t", "e2e", "-F", format)).trim().split("\n");
-    return rows.map((r) => r.split(" ")).map(([active, id, sidebar]) => ({ id: id!, active: active === "1", sidebar: sidebar === "1" }));
+    const fields = ["pane_active", "pane_id", "sidebar"] as const;
+    const format = tmuxFormat(fields, { sidebar: `#{m:*${SIDEBAR_STUB_MARK}*,#{pane_start_command}}` });
+    const rows = parseTmuxRows(fields, await box.tmux("list-panes", "-t", "e2e", "-F", format));
+    return rows.map((p) => ({ id: p.pane_id, active: p.pane_active === "1", sidebar: p.sidebar === "1" }));
   }
   /** The sidebar on screen. */
   async function sidebar() {
