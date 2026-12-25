@@ -241,9 +241,11 @@ export async function dispatchAttentionPushes(
   nameCache?: NameCache,
 ): Promise<Set<string>> {
   const pushed = new Set<string>();
+  const approvals = new Set(listPendingApprovals().map((hold) => hold.sessionId));
   for (const session of sessions) {
     const key = session.tmuxPane?.paneId;
     if (!key || !needsAttention.has(key) || alreadyPushed(key) || !session.id) continue;
+    if (attentionTypes.get(key) === "blocked" && approvals.has(session.id)) continue; // `dispatchHeldApprovalPushes` has it
     const src = sourceForSession(session.id);
     if (src.source !== "portkey" || !src.deviceId || deviceConnected(src.deviceId)) continue;
     const classification = attentionTypes.get(key) ?? "turnComplete";
@@ -260,10 +262,10 @@ export async function dispatchAttentionPushes(
 }
 
 /**
- * Approvals the PreToolUse hook is holding for the phone. A held approval never renders the pane
- * picker, so the status stays `running` and no transition fires. The sidecar is written only when
- * the push service accepts, so a push that failed or was held back while the device watched goes
- * out on a later tick.
+ * Approvals the PreToolUse hook is holding for the phone, once per hold: a second one right after Allow
+ * can fall between two ticks, where the status reads `waiting` throughout and no transition fires. The
+ * sidecar is written only when the push service accepts, so a push that failed or was held back while the
+ * device watched goes out on a later tick.
  */
 export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?: NameCache): Promise<void> {
   for (const hold of listPendingApprovals()) {
