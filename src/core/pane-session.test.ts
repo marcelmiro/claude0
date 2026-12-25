@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ClaudeProcess, PaneInfo } from "../types";
-import { claudePanes, paneSessionId, type ClaudePane } from "./pane-session";
+import { claudePanes, paneSessionId, pickPane, type ClaudePane } from "./pane-session";
 
 const pane = (paneId: string, tty: string): PaneInfo => ({
   paneId,
@@ -45,4 +45,19 @@ test.each<[string, Partial<ClaudeProcess>, string | undefined, string | undefine
 ])("paneSessionId: %s", (_, process, hooked, id) => {
   const on: ClaudePane = { pane: pane("%1", "/dev/pts/1"), proc: proc("pts/1", process) };
   expect(paneSessionId(on, hooked ? { "%1": hooked } : {})).toBe(id);
+});
+
+const claudeIn = (paneId: string, nativeId?: string): ClaudePane => ({
+  pane: { paneId, tty: `/dev/pts/${paneId}`, sessionName: "main", windowIndex: 1, windowName: "", currentPath: "/" },
+  proc: { pid: 1, tty: `pts/${paneId}`, command: "claude", nativeId, isFork: false },
+});
+
+test.each<[string, Parameters<typeof pickPane>, string | null]>([
+  ["none once its Claude has exited to the shell", ["s1", [], { "%1": "s1" }, []], null],
+  ["the new one when resumed, though the old pane's record remains", ["s1", [claudeIn("%2", "s1")], { "%1": "s1", "%2": "s1" }, []], "%2"],
+  ["by the pane's record while Claude boots", ["s2", [claudeIn("%1", "s1"), claudeIn("%2")], { "%1": "s1", "%2": "s2" }, []], "%2"],
+  ["a parked job's is its parent's", ["job", [claudeIn("%1", "s1")], {}, [["s1", "job"]]], "%1"],
+  ["none for a parked job whose parent exited", ["job", [], { "%1": "s1" }, [["s1", "job"]]], null],
+])("pickPane: %s", (_, args, paneId) => {
+  expect(pickPane(...args)).toBe(paneId);
 });

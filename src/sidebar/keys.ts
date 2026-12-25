@@ -2,7 +2,7 @@
 import { traceCatch } from "../core/debug";
 import { getBaseRepoPath } from "../core/git";
 import { wakeAt, type InboxSession } from "../core/inbox-model";
-import { openFork } from "../core/session-api";
+import { openFork } from "../core/launch-session";
 import type { Section } from "../types";
 import { fmtWakeAbs } from "./ansi";
 import { closeRow } from "./close";

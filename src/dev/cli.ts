@@ -6,7 +6,7 @@ import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
 import { has, hasOneOf, isRecord, str } from "../core/parse";
 import { findClaudeProcesses } from "../core/process";
-import { inputBox } from "../core/session-api";
+import { inputBox } from "../core/input-box";
 import { loadPaneSessions } from "../core/state";
 import { tmuxRows } from "../core/tmux-rows";
 import { sandboxDir, sandboxPaths } from "./sandbox";

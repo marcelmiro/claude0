@@ -140,7 +140,8 @@ export async function startDesk() {
     sees: (text: RegExp) => wait(`the sidebar to show ${text}`, (s) => text.test(s.text)),
     /** Waits for text anywhere on the terminal's screen, popups included. */
     shows: (text: RegExp) => until(`the terminal to show ${text}`, async () => text.test(await screen()), screen),
-    gone: (text: RegExp) => until(`${text} to leave the screen`, async () => !text.test(await screen()), screen),
+    /** By its border: the preview wipes its text first, and takes the keys until its window is off the screen. */
+    popupGone: () => until("the popup to close", async () => !(await screen()).includes("╰"), screen),
     selects: (word: string) => wait(`the selector on ${word}`, (s) => wordIn(s.selected ?? "") === word),
     lists: (section: string, words: string[]) =>
       wait(`${section} to list ${words.join(", ")}`, (s) => String(s.sections[section] ?? []) === String(words)),

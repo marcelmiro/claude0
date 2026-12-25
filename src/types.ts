@@ -397,7 +397,7 @@ export interface ClaudeSettings {
 }
 
 /**
- * The fields of a tool call the phone's chips read. `slimToolUse` (core/session-api.ts) copies
+ * The fields of a tool call the phone's chips read. `slimToolUse` (core/slim-turns.ts) copies
  * exactly these (`TOOL_ARG_FIELDS`), and only when they hold a string.
  */
 export type ToolArgs = {
@@ -420,7 +420,7 @@ export type SlimToolInput = ToolArgs & { message?: string };
 /**
  * A tool call's arguments as Claude Code logs them: any tool's shape, an MCP tool's included, so
  * check every field with `typeof` before use. Naming the `ToolArgs` keys keeps a raw turn from
- * passing as a `SlimTurn` (`_RAW_TURN_IS_NOT_SLIM`, core/session-api.ts).
+ * passing as a `SlimTurn` (`_RAW_TURN_IS_NOT_SLIM`, core/slim-turns.ts).
  */
 export type ToolInput = { [K in ToolArgField]?: unknown } & { [key: string]: unknown };
 
@@ -576,7 +576,7 @@ export interface PendingToolCall {
   waitingSince?: number;
 }
 
-/** A turn as the bridge ships it (`slimTurns`, core/session-api.ts). */
+/** A turn as the bridge ships it (`slimTurns`, core/slim-turns.ts). */
 export type SlimTurn = TranscriptTurn<SlimToolInput>;
 
 export interface SessionTranscript {
@@ -901,8 +901,8 @@ export type GuardRefusalCode = "bad-host" | "not-owner" | "cross-origin";
  */
 type AnyRouteRefusalCode = GuardRefusalCode | "bad-args" | "bad-request" | "internal-error" | "no-fixture";
 
-/** What `core/session-api.ts`'s session verbs refuse with; the bridge sends them as they are. */
-export type SendRefusalCode =
+/** What the session verbs (`SendResult`) refuse with; the bridge sends them as they are. */
+type SendRefusalCode =
   | "no-pane"
   | "no-question"
   | "stale-question"
@@ -1010,6 +1010,12 @@ export interface ActionReply<R extends RefusalCode | HandoffRefusalText = Refusa
 export type EscapeOutcome = { outcome: "queued" | "kept" } | { outcome: "reverted"; text: string; at: string };
 
 export type InterruptReply = { ok: true; stopped: EscapeOutcome } | Refusal<"no-pane" | "still-running" | AnyRouteRefusalCode>;
+
+/** `reason` is set only on failure, which can come after some keys went in (`no-confirm`). */
+export type SendResult<R extends SendRefusalCode = SendRefusalCode> = Pick<
+  ActionReply<R>,
+  "ok" | "reason" | "sessionId" | "queued" | "restashFailed"
+>;
 
 export type AnswerReply = ActionReply<AnswerRefusalCode | AnyRouteRefusalCode>;
 
@@ -1352,9 +1358,9 @@ interface BlockRequest {
   note: string;
 }
 
-/** `MODEL_ARGS` (core/session-api.ts) lists every one at runtime. */
+/** `MODEL_ARGS` (core/model-effort.ts) lists every one at runtime. */
 export type ModelArg = "default" | "opus[1m]" | "fable" | "sonnet" | "haiku";
-/** `EFFORT_ARGS` (core/session-api.ts) lists every one at runtime. */
+/** `EFFORT_ARGS` (core/model-effort.ts) lists every one at runtime. */
 export type EffortArg = "low" | "medium" | "high" | "xhigh" | "max" | "ultracode";
 
 export type ConfigRequest = { model: ModelArg } | { effort: EffortArg };
