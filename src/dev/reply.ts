@@ -50,6 +50,7 @@ export async function replyTo(
   const sentAt = Date.now();
   let ran = false;
   let endedAt = 0;
+  let waitingAt = 0;
   for (;;) {
     const status = (await loadNativeStatuses(statuses)).get(sessionId);
     const tx = await transcript();
@@ -62,7 +63,8 @@ export async function replyTo(
     const stopped = stoppedOn(tx);
     if (stopped) return { stoppedOn: stopped };
     const now = Date.now();
-    if (status === "waiting" && now - sentAt > TEXT_MS) return { stoppedOn: "something the bridge can't name: see the screen" };
+    waitingAt = status === "waiting" ? waitingAt || now : 0;
+    if (waitingAt && now - waitingAt > TEXT_MS) return { stoppedOn: "something the bridge can't name: see the screen" };
     if (status === "ready" && (ran || reply)) {
       endedAt ||= now;
       if (reply || now - endedAt > TEXT_MS) return { reply };

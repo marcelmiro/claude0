@@ -67,3 +67,20 @@ test.concurrent("say reports a bridge that refuses, never an old reply or a miss
     },
   );
 });
+
+test.concurrent("say gives the bridge time to name a prompt that comes late in a turn", async () => {
+  const sentAt = Date.now();
+  const since = () => Date.now() - sentAt;
+  const approval = { tool: "Bash", input: { command: "ls" } };
+  await against(
+    () => Response.json({ turns: [], approval: since() > 4500 ? approval : null }),
+    async (watched) => {
+      const claude = (status: string) =>
+        Bun.write(join(watched.statuses, "1.json"), JSON.stringify({ pid: process.pid, sessionId: "s1", kind: "interactive", status }));
+      await claude("busy");
+      const late = Bun.sleep(4000).then(() => claude("waiting"));
+      expect(await replyTo(async () => {}, watched, 10_000)).toEqual({ stoppedOn: "a permission prompt: Bash: ls" });
+      await late;
+    },
+  );
+});
