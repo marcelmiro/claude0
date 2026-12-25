@@ -262,11 +262,21 @@ async function stopped(ms: number): Promise<boolean> {
   return Promise.race([Bun.sleep(ms).then(() => false), new Promise<boolean>((r) => signal?.addEventListener("abort", () => r(true)))]);
 }
 
-/** False when the hooks or the user refused it. */
-async function runBash(command: string): Promise<void> {
+/** Starts it and leaves it running, with its output in a file it holds open. Its end is not reported. */
+function launch(command: string): string {
+  const task = `b${crypto.randomUUID().slice(0, 8)}`;
+  const output = `${config}/tasks/${task}.output`;
+  mkdirSync(dirname(output), { recursive: true });
+  writeFileSync(output, "");
+  Bun.spawn(["/bin/sh", "-c", command], { stdout: Bun.file(output) });
+  return `Command running in background with ID: ${task}. Output is being written to: ${output}. You will be notified when it completes.`;
+}
+
+async function runBash(command: string, background = false): Promise<void> {
   const id = `toolu_${crypto.randomUUID().replaceAll("-", "")}`;
-  assistant({ type: "tool_use", id, name: "Bash", input: { command, description: "Run it" } }, "tool_use");
-  const [answer] = await hooks("PreToolUse", { tool_name: "Bash", tool_input: { command, description: "Run it" }, tool_use_id: id });
+  const input = { command, description: "Run it", ...(background && { run_in_background: true }) };
+  assistant({ type: "tool_use", id, name: "Bash", input }, "tool_use");
+  const [answer] = await hooks("PreToolUse", { tool_name: "Bash", tool_input: input, tool_use_id: id });
   let allow = answer?.permissionDecision === "allow";
   if (!answer) {
     status("waiting");
@@ -283,7 +293,7 @@ async function runBash(command: string): Promise<void> {
     userText("[Request interrupted by user for tool use]");
     return;
   }
-  const out = Bun.spawnSync(["/bin/sh", "-c", command]).stdout.toString().trim();
+  const out = background ? launch(command) : Bun.spawnSync(["/bin/sh", "-c", command]).stdout.toString().trim();
   toolResult(id, out);
   await hooks("PostToolUse", { tool_name: "Bash", tool_input: { command }, tool_use_id: id });
   say(`● Bash(${command})`, `  ⎿  ${out || "(No output)"}`, "● Done.");
@@ -325,9 +335,9 @@ async function ask(question: string, options: string[]): Promise<void> {
 
 async function answer(text: string): Promise<void> {
   const replies = [...text.matchAll(/Reply with just:? (\w+)/g)].map((m) => m[1]!);
-  const bash = text.match(/exactly this Bash command: (.+)$/m);
+  const bash = text.match(/exactly this Bash command( in the background)?: (.+)$/m);
   const question = text.match(/question "(.+?)" with options (.+?)\./);
-  if (bash) return runBash(bash[1]!);
+  if (bash) return runBash(bash[2]!, !!bash[1]);
   if (question) return ask(question[1]!, question[2]!.split(", "));
   const thinks = text.startsWith("Think until");
   if (thinks || text.startsWith("Count slowly")) {

@@ -258,30 +258,48 @@ async function touchPoint(cdp: CDP, selector: string, text: string): Promise<{ x
       const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); return e.getBoundingClientRect(); };
       let r = await frames();
       for (let next = await frames(); next.x !== r.x || next.y !== r.y; next = await frames()) r = next;
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const under = document.elementFromPoint(x, y);
+      // Something can still move it before the finger lands or lifts, as a row does when another session answers. The
+      // page never hears of that touch, and it's aimed again.
+      window.missed = false;
+      const kinds = ["pointerdown", "touchstart", "touchmove", "touchend", "touchcancel", "pointerup", "click"];
+      window.unguard?.();
+      const guard = (t) => {
+        const now = e.getBoundingClientRect();
+        if (t.type === "pointerdown") window.missed = t.target !== under;
+        // Still there but covered is no miss: the touch opened something over it.
+        if (t.type === "click") window.missed ||= !e.isConnected || y < now.top || y > now.bottom || x < now.left || x > now.right;
+        if (window.missed) { t.stopImmediatePropagation(); if (t.cancelable) t.preventDefault(); }
+      };
+      for (const kind of kinds) addEventListener(kind, guard, { capture: true, passive: false });
+      window.unguard = () => { for (const kind of kinds) removeEventListener(kind, guard, { capture: true }); };
+      return { x, y };
     })()`,
   );
   if (!isRecord(p) || typeof p.x !== "number" || typeof p.y !== "number") throw new Error(`${selector} has no box`);
   return { x: p.x, y: p.y };
 }
 
-// A real touch, so pointer and touch handlers run as on the phone.
-export async function tap(cdp: CDP, selector: string, text = "") {
-  const point = await touchPoint(cdp, selector, text);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await Bun.sleep(50); // the click Chrome derives from the tap lands after touchEnd
+/** One real touch, so pointer and touch handlers run as on the phone. `lasts` keeps the finger down. */
+async function touch(cdp: CDP, selector: string, text: string, release: "touchEnd" | "touchCancel", lasts?: () => Promise<unknown>) {
+  await until(`a finger to land on ${selector}`, async () => {
+    const point = await touchPoint(cdp, selector, text);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await lasts?.();
+    await cdp.send("Input.dispatchTouchEvent", { type: release, touchPoints: [] });
+    await Bun.sleep(50); // the click Chrome derives from a tap lands after touchEnd
+    return !(await evaluate(cdp, "window.unguard?.(), window.missed"));
+  });
 }
 
-export async function hold(cdp: CDP, selector: string, text = "") {
-  const point = await touchPoint(cdp, selector, text);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-  // On the page's clock: a busy page may start its long-press timer late.
-  await evaluate(cdp, "new Promise((done) => setTimeout(done, 600))");
-  // Cancel, not end: Chrome sends the release's click to whatever is under the finger by then (the
-  // sheet's backdrop, which closes it), where iOS keeps it on the row.
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
-}
+export const tap = (cdp: CDP, selector: string, text = "") => touch(cdp, selector, text, "touchEnd");
+
+// On the page's clock: a busy page may start its long-press timer late.
+// Cancel, not end: Chrome sends the release's click to whatever is under the finger by then (the
+// sheet's backdrop, which closes it), where iOS keeps it on the row.
+export const hold = (cdp: CDP, selector: string, text = "") =>
+  touch(cdp, selector, text, "touchCancel", () => evaluate(cdp, "new Promise((done) => setTimeout(done, 600))"));
 
 // The native setter, so Preact's onInput fires as for a real keystroke.
 export async function type(cdp: CDP, selector: string, text: string) {
@@ -297,6 +315,40 @@ export async function type(cdp: CDP, selector: string, text: string) {
   );
 }
 
+/** Presses keys one at a time in whatever has focus, as a keyboard does: the page sees each before it lands. */
+export async function press(cdp: CDP, ...keys: string[]) {
+  const CODES: Record<string, number> = { Enter: 13, Backspace: 8, ArrowDown: 40 };
+  for (const key of keys) {
+    const text = key === "Enter" ? "\r" : CODES[key] ? undefined : key;
+    const event = { key, windowsVirtualKeyCode: CODES[key], text };
+    await cdp.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...event });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...event, text: undefined });
+  }
+}
+
+/** Puts files in a file input, as the picker does. */
+export async function pick(cdp: CDP, selector: string, files: string[]) {
+  await waitForSelector(cdp, selector);
+  const input = await cdp.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})` });
+  const objectId = isRecord(input) && isRecord(input.result) ? input.result.objectId : undefined;
+  await cdp.send("DOM.setFileInputFiles", { files, objectId });
+}
+
+/** Answers these requests itself, by path suffix, in place of the host. Before the page loads. */
+export async function answerFor(cdp: CDP, answers: Record<string, unknown>) {
+  cdp.on("Fetch.requestPaused", (p) => {
+    if (!isRecord(p) || !isRecord(p.request)) return;
+    const url = String(p.request.url);
+    const body = Object.entries(answers).find(([path]) => url.endsWith(path))?.[1];
+    const responseHeaders = [{ name: "content-type", value: "application/json" }];
+    const reply = { requestId: p.requestId, responseCode: 200, responseHeaders, body: btoa(JSON.stringify(body)) };
+    cdp.send("Fetch.fulfillRequest", reply).catch((err: unknown) => {
+      traceCatch(err); // the page is gone
+    });
+  });
+  await cdp.send("Fetch.enable", { patterns: Object.keys(answers).map((path) => ({ urlPattern: `*${path}` })) });
+}
+
 /** One Chrome; each phone in it is its own profile, as a second device would be. */
 export async function launchChrome(): Promise<{ phone: (d: Device) => Promise<CDP>; close: () => Promise<void> }> {
   const chromePath = resolveChrome();
@@ -309,6 +361,8 @@ export async function launchChrome(): Promise<{ phone: (d: Device) => Promise<CD
       "--hide-scrollbars",
       "--no-first-run",
       "--no-default-browser-check",
+      "--use-fake-device-for-media-stream", // a microphone that beeps
+      "--use-fake-ui-for-media-stream", // and is allowed without asking
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "about:blank",

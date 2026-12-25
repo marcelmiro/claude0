@@ -3,10 +3,11 @@
  * keys and clicks go through an attached client (docs/testing.md). Every scenario has a desk of its own,
  * since the sidebar lists every session and there is one window on screen.
  */
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, setDefaultTimeout } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { startDesk, type Desk } from "./desk";
+import { lanes } from "./lanes";
 import { until } from "./sandbox";
 
 const THINK = "Think until I stop you.";
@@ -15,21 +16,16 @@ const HINTS = /^ ↵ {2}[sbe ]+f {2}\?$/m;
 
 setDefaultTimeout(120_000); // the wait for a lane included
 
-/** Desks are heavy (a daemon, a bridge and two tmux servers each), so four lanes run them one after another. */
-const lanes: Promise<void>[] = Array.from({ length: 4 }, () => Promise.resolve());
-let scenarios = 0;
-const scenario = (name: string, run: (desk: Desk) => Promise<void>) => {
-  const lane = scenarios++ % lanes.length;
-  const turn = async () => {
+const inLane = lanes(4); // desks are heavy: a daemon, a bridge and two tmux servers each
+const scenario = (name: string, run: (desk: Desk) => Promise<void>) =>
+  inLane(name, async () => {
     const desk = await startDesk();
     try {
       await run(desk);
     } finally {
       await desk.stop();
     }
-  };
-  test.concurrent(name, () => (lanes[lane] = lanes[lane]!.then(turn, turn)));
-};
+  });
 
 const windows = async (desk: Desk) => (await desk.box.tmux("list-windows", "-F", "#{window_id}")).trim().split("\n").length;
 const alive = async (desk: Desk, pane: string) =>
