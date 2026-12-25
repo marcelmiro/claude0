@@ -199,6 +199,11 @@ export function wakeBanner(snoozedAt: number, now: number): string {
   return `-- snooze wake: snoozed ${snoozeSpan(snoozedAt, now)} ago, due now - reopened automatically --`;
 }
 
+/** A session's row once its pane is gone, its activity dropped with it: Enter then resumes the session instead of chasing the dead pane. */
+export function withoutPane(s: InboxSession): InboxSession {
+  return { ...s, real: undefined, script: undefined, scriptSince: undefined };
+}
+
 /** Null = History, off the sidebar. */
 export function sectionOf(s: InboxSession, now: number): Section | null {
   if (s.archivedAt) {

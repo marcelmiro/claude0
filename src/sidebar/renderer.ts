@@ -10,7 +10,7 @@
 import { openSync, writeSync, closeSync, mkdirSync, rmSync, statSync } from "node:fs";
 import type { Subprocess } from "bun";
 import { InboxStore } from "../core/inbox-store";
-import { composeSessions, sessionGroups, overlayAttention, sectionOf, wakeAt, type InboxSession } from "../core/inbox-model";
+import { composeSessions, sessionGroups, overlayAttention, sectionOf, wakeAt, withoutPane, type InboxSession } from "../core/inbox-model";
 import { loadState } from "../core/state";
 import { resolveRestoreTarget } from "../core/resurrect";
 import { openFork } from "../core/session-api";
@@ -139,9 +139,9 @@ export function runSidebarRenderer(): void {
   // sessionId → window spawned by an Enter-resume. Discovery stamps the new pane onto the row
   // only ~3s later, so a second Enter must commit into this window instead of double-spawning.
   const resumedWindows = new Map<string, string>();
-  // Panes this sidebar has closed. Discovery takes ~3s to drop one from its session's row, and until then
+  // Panes this sidebar has killed. Discovery takes ~3s to drop one from its session's row, and until then
   // an undo or a preview would treat the session as open.
-  const closedPanes = new Set<string>();
+  const killedPanes = new Set<string>();
   // tmux server start time: a change means remembered window ids may name unrelated windows.
   let tmuxEpoch: string | null = null;
   let standing = false;
@@ -149,12 +149,9 @@ export function runSidebarRenderer(): void {
   function reloadSessions(): void {
     try {
       lastDataVersion = store.dataVersion();
-      sessions = composeSessions(store);
+      sessions = composeSessions(store).map((s) => (s.real && killedPanes.has(s.real.paneId) ? withoutPane(s) : s));
       const groups = sessionGroups(store.links(), sessions);
-      for (const s of sessions) {
-        s.group = groups.get(s.id);
-        if (s.real && closedPanes.has(s.real.paneId)) delete s.real;
-      }
+      for (const s of sessions) s.group = groups.get(s.id);
     } catch (err) {
       traceCatch(err);
     }
@@ -531,7 +528,8 @@ export function runSidebarRenderer(): void {
         console.error(`[sidebar] kill-pane ${s.real.paneId} reason=disposition session=${s.id}`);
         await Bun.$`tmux kill-pane -t ${s.real.paneId}`.quiet();
       }
-      closedPanes.add(paneId);
+      killedPanes.add(paneId);
+      resumedWindows.delete(s.id); // the window may live on, split, without the session
       reloadSessions();
     } catch (err) {
       traceCatch(err);
@@ -1693,7 +1691,7 @@ export function runSidebarRenderer(): void {
       const epoch = (await Bun.$`tmux display-message -p ${"#{start_time}"}`.quiet().text()).trim();
       if (tmuxEpoch !== null && epoch !== tmuxEpoch) {
         resumedWindows.clear();
-        closedPanes.clear();
+        killedPanes.clear();
       }
       tmuxEpoch = epoch;
     } catch (err) {

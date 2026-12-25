@@ -264,7 +264,7 @@ before painting (a killed window's tty can be reused by a new pane at once).
 - **Dispositions walk the view.** Every disposition moves the selector to the row under
   (else above) the disposed one. When the disposed session lived in the window you're
   viewing, the display also switches to the next session's window, focused in its
-  sidebar, before the old window dies. The closed pane is dropped from its row at once (`closedPanes`),
+  sidebar, before the old window dies. The closed pane is dropped from its row at once (`killedPanes`),
   ahead of discovery, so an undo or a preview a moment later finds the session closed.
 - **Preview, not peek** ([ADR 35](adr/0035-enter-never-refiles-a-parked-or-recent-row.md)).
   Enter or a double-click on a pane-less Parked/Recent row opens the read-only
