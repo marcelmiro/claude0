@@ -5,7 +5,7 @@ import { streamGap } from "/net-trace.js";
 import { authed, connected, dictationAvailable, error, loadingAuth, openSubagent, selectedId, skillPins, tick } from "./state.js";
 import { refreshRepos } from "./repos.js";
 import { DEVICE_ID, foregroundAt, hiddenAt, linkDeadSince, markWait, NO_RESPONSE, noteForeground, startWait, traceNet } from "./net.js";
-import { bridgeBody, bridgeJson } from "./bridge-json.js";
+import { bridgeBody, bridgeJson, pageBuild } from "./bridge-json.js";
 import { setTracing, traceCatch } from "./trace.js";
 import {
   applySessionsPush,
@@ -17,7 +17,7 @@ import {
   refreshTranscript,
   subscribeFresh,
 } from "./data.js";
-import { followNotificationTap, initPush } from "./push.js";
+import { followNotificationTap, initPush, IS_STANDALONE } from "./push.js";
 
 /**
  * @typedef {import("../../types").ComposerConfig} ComposerConfig
@@ -67,12 +67,20 @@ function refreshComposerConfig() {
     });
 }
 
+/** For `claude0 version`: iPadOS calls itself a Mac, which has no touch screen. */
+function deviceName() {
+  const ua = navigator.userAgent;
+  const kind = /iPhone/.test(ua) ? "iPhone" : /Macintosh/.test(ua) ? (navigator.maxTouchPoints > 1 ? "iPad" : "Mac") : "other";
+  return `${kind} ${IS_STANDALONE ? "app" : "tab"}`;
+}
+
 export function connectStream() {
   if (es) {
     es.close();
     streamDownAt ||= Date.now();
   }
-  es = new EventSource(`/stream?device=${encodeURIComponent(DEVICE_ID)}`);
+  const who = new URLSearchParams({ device: DEVICE_ID, build: pageBuild(), name: deviceName() });
+  es = new EventSource(`/stream?${who}`);
   // On every (re)connect the server pushes the sessions list by itself, but no transcript, and a
   // goodbye or prune may have dropped the open thread's subscription while the socket was down.
   es.onopen = () => {
