@@ -82,11 +82,16 @@ async function installedPhone(url: string) {
   return {
     open,
     runs,
-    /** Chrome often keeps the old worker 30s after the new one is ready, unless something stops it. */
+    /**
+     * Chrome often keeps the old worker 30s after the new one is ready, unless something stops it. A stop
+     * that lands while the old worker owes the page an answer hands nothing over, so stop it until one does.
+     */
     async handsOver() {
-      const ready = `navigator.serviceWorker.getRegistration().then((r) => !!r.waiting || !!document.querySelector("${BANNER}"))`;
-      await until("the new version to be saved", () => evaluate(cdp, ready));
-      await cdp.send("ServiceWorker.stopAllWorkers");
+      const waiting = "navigator.serviceWorker.getRegistration().then((r) => !!r.waiting)";
+      await until("the new version to take over", async () => {
+        if (await evaluate(cdp, waiting)) await cdp.send("ServiceWorker.stopAllWorkers");
+        return evaluate(cdp, `!!document.querySelector("${BANNER}")`);
+      });
     },
     sees: (selector: string, text?: string) => waitForSelector(cdp, selector, text),
     gone: (selector: string) => until(`${selector} to go`, async () => !(await evaluate(cdp, `!!document.querySelector("${selector}")`))),
