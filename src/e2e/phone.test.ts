@@ -190,6 +190,24 @@ scenario("the box offers its answer again once the cursor leaves it: keyboard cl
   await p.sees(PROMPT, "go with your recommendation");
 });
 
+scenario("a field closed with the keyboard up doesn't cost the next one its cursor", async () => {
+  const p = await openOn(await box.open());
+  await p.run(`document.body.appendChild(document.createElement("input")).focus()`);
+  await p.keyboard(true);
+  // Without the focusout, which Chrome sends for a removed field and Safari doesn't, or a resize, which iOS can skip.
+  await p.run(`(() => {
+    const drop = (e) => e.stopImmediatePropagation();
+    addEventListener("focusout", drop, true);
+    document.activeElement.remove();
+    removeEventListener("focusout", drop, true);
+    delete visualViewport.height;
+  })()`);
+  await Bun.sleep(700); // the page looks every 300ms
+  await p.run(`document.querySelector("${BOX}").focus()`); // not a tap, whose helper would tap again
+  await Bun.sleep(700);
+  expect(await p.run("document.activeElement.tagName")).toBe("TEXTAREA");
+});
+
 scenario("work still running after 15 minutes gets its progress checked with a swipe", async () => {
   const s = await box.open();
   const p = await openOn(s);

@@ -69,7 +69,8 @@
       (window.visualViewport || window).addEventListener("resize", updateKeyboard);
       document.addEventListener("focusin", updateKeyboard);
       document.addEventListener("focusout", () => setTimeout(updateKeyboard, 0));
-      setInterval(() => typingNow() && updateKeyboard(), 300); // iOS doesn't report every change
+      // iOS doesn't report every change, and a field removed while focused sends no focusout.
+      setInterval(() => (raised || typingNow()) && updateKeyboard(), 300);
       // The app is full-height, so the page itself only scrolls while the keyboard pans it. Any
       // other page scroll is iOS's leftover from rotating back to portrait: it shifts the app up
       // and opens a gap under the dock.
