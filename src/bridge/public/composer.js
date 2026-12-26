@@ -260,6 +260,9 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     slash.close();
     setComposerText("");
     if (macUsed) markMacUsed("");
+    // On iOS 27 a touch that starts near the cursor can arrive without its moves (it looks like WebKit bug
+    // 322561), and the cursor would sit where the swipe starts.
+    if (usualAnswer) el.blur();
     flashNotice("Cleared", () => {
       undone = true;
       if (selectedId.value !== sid) return;

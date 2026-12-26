@@ -13,6 +13,7 @@ import {
   navigate,
   pick,
   press,
+  slide,
   swipe,
   tap,
   type,
@@ -58,6 +59,7 @@ async function phone(path = "", answers?: Record<string, unknown>) {
     write: (text: string) => type(cdp, BOX, text),
     goTo: (s: ClaudeSession) => navigate(cdp, `${box.url}/?s=${s.id}`),
     run: (js: string) => evaluate(cdp, js),
+    slide: (from: string, to: string) => slide(cdp, from, to),
     swipe: (selector: string, dx: number) => swipe(cdp, selector, dx),
     /** What is typed in the message box. */
     typed: async () => String(await evaluate(cdp, `document.querySelector("${BOX}").value`)),
@@ -166,9 +168,9 @@ scenario("a box typed in and cleared still swipes, from on top of the text field
   await until("the offer to step aside for a paste", async () => (await p.run(under)) === "TEXTAREA");
   await p.write("wait");
   await p.gone(OFFER);
-  await p.tap(".cbtn");
-  await p.tap(".cbrow", "Clear");
+  await p.slide(".cbtn", '[data-act="clear"]');
   await p.sees(OFFER);
+  expect(await p.run("document.activeElement.tagName")).not.toBe("TEXTAREA"); // iOS loses a swipe that starts near the cursor
   expect(await p.run(under)).toBe("DIV"); // iOS can keep a touch that starts on editable text
   const onArrow = `(() => { const r = document.querySelector(".answer-swipe i").getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).tagName; })()`;
   expect(await p.run(onArrow)).toBe("DIV"); // the first move removes the arrow, and its touch would go with it

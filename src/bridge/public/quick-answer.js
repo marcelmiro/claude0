@@ -43,8 +43,8 @@ const START_PX = 8;
 const MAX_REACH_PX = 170; // half an iPad's box is too far for a thumb
 
 /**
- * Rendered inside the box's `.field`, over the text field, so a swipe doesn't start on editable text:
- * iOS's own caret and selection gestures can take that touch, most of all in a box just edited.
+ * Rendered inside the box's `.field`, over the text field, so a swipe doesn't start on editable text,
+ * where iOS has caret and selection gestures of its own.
  * @param {{ text: string, onSend: () => void, onType: () => void }} props `onType`: a tap, to type instead
  */
 export function AnswerSwipe({ text, onSend, onType }) {

@@ -407,6 +407,11 @@ costing the keyboard and 5–15s.
 - **What takes the touch**: `AnswerSwipe` lies over the text field, because a touch that starts on
   editable text is also iOS's to use for its caret and selection. A tap on it focuses the box and
   makes it step aside until the box loses focus or the offer comes back, so a paste still works.
+- **The cursor**: on iOS 27 a touch that starts near the text cursor can arrive without its moves: after a
+  Clear, an iPad's log showed the swipe's `touchstart`, no `touchmove`, and its `touchend` only as the next
+  touch began. That matches [WebKit bug 322561](https://bugs.webkit.org/show_bug.cgi?id=322561), though that
+  one needs a text selection and here there was only a cursor. So the menu's Clear
+  takes focus out of the box when an answer is on offer, and the keyboard closes with it.
 - **Swipe-back** can't start here: it owns the outer 28px of the screen, and the box starts past the
   composer button.
 

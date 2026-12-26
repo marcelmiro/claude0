@@ -302,6 +302,14 @@ export const tap = (cdp: CDP, selector: string, text = "") => touch(cdp, selecto
 export const hold = (cdp: CDP, selector: string, text = "") =>
   touch(cdp, selector, text, "touchCancel", () => evaluate(cdp, "new Promise((done) => setTimeout(done, 600))"));
 
+/** A finger held on one element until another shows, then slid to it and lifted: a pick from the composer button's menu. */
+export async function slide(cdp: CDP, from: string, to: string) {
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await touchPoint(cdp, from, "")] });
+  await waitForSelector(cdp, to);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [await touchPoint(cdp, to, "")] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
 /** A finger down on the element's middle, moved sideways by `dx` px in steps, then lifted. */
 export async function swipe(cdp: CDP, selector: string, dx: number) {
   const { x, y } = await touchPoint(cdp, selector, "");
