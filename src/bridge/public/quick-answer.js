@@ -12,20 +12,23 @@ const NEEDS_YOU = new RegExp(`${LEAD}Needs you\\b`, "i");
 const RUNNING = new RegExp(`${LEAD}Running:`, "i");
 const ALSO_POSSIBLE = new RegExp(`${LEAD}Also possible\\b`, "i");
 
+const CHECK_AFTER_MS = 15 * 60_000; // sooner, the work nearly always reports back by itself
+
 /**
  * Worded to stay right whatever Claude recommended: "yes" would be wrong when it recommends no, picks
  * an option, or asks several things at once.
  * @param {string} reply
+ * @param {number} ageMs since the reply
  * @returns {string} "" when the ending has no usual answer
  */
-export function answerFor(reply) {
+export function answerFor(reply, ageMs) {
   const closing = reply
     .split("\n")
     .filter((line) => line.trim())
     .slice(-4);
   const ask = closing.findIndex((line) => NEEDS_YOU.test(line));
   if (ask >= 0) return /\brecommend/i.test(closing.slice(ask).join(" ")) ? "go with your recommendation" : "";
-  if (RUNNING.test(closing.at(-1) ?? "")) return "";
+  if (RUNNING.test(closing.at(-1) ?? "")) return ageMs >= CHECK_AFTER_MS ? "check progress" : "";
   return closing.some((line) => ALSO_POSSIBLE.test(line)) ? "do also possible" : "";
 }
 

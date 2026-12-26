@@ -1,5 +1,5 @@
 import { useMemo, useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
-import { isCompactCommand } from "/sync.js";
+import { isCompactCommand, newestTurnAt } from "/sync.js";
 import { html } from "./markup.js";
 import {
   bubbleWidth,
@@ -19,6 +19,7 @@ import {
   sessions,
   transcript,
   threadAtEnd,
+  tick,
   transcriptFresh,
 } from "./state.js";
 import { dialogSig, EDIT_TOOLS, isPromptTurn, upCountByIndex } from "./transcript.js";
@@ -122,7 +123,8 @@ export function Detail() {
   const failures = failedSends.value.filter((m) => m.sid === selectedId.value && !m.retrying);
   const reviewing = !!review || failures.length > 0;
   const searchHit = useMemo(() => (t && !t.partial && search && !floor ? resolveSearchHit(turns, search) : null), [t, search, floor]);
-  const answer = useMemo(() => answerFor(closingReply(turns)), [t]);
+  const closing = useMemo(() => ({ reply: closingReply(turns), at: newestTurnAt(turns) }), [t]);
+  const answer = answerFor(closing.reply, Math.max(tick.value, Date.now()) - closing.at); // `tick` redraws it each minute
   const finished = !compactingLive && !blocked && !sending && status !== "running" && status !== "waiting";
 
   // Thread window: drawing all 2,400 turns of a long thread froze the main thread for ~300ms. `from`

@@ -395,9 +395,12 @@ costing the keyboard and 5–15s.
 
 - **What it offers** (`answerFor`, from the last four lines of the thread's closing reply): "go with
   your recommendation" for a `Needs you` line with a recommendation, "do also possible" for an
-  `Also possible` line. Never "yes": it is wrong when Claude recommends no, picks an option or asks
-  several things. `session-context.md` asks Claude for both wordings, and
-  `quick-answer.test.ts` fails when the two drift apart.
+  `Also possible` line, "check progress" for a last line of `Running:` once the report is 15 minutes
+  old. Never "yes": it is wrong when Claude recommends no, picks an option or asks several things.
+  `session-context.md` asks Claude for these wordings, and `quick-answer.test.ts` fails when the two
+  drift apart.
+- **Why 15 minutes**: over 30 days of `Running` reports, 2 of the 64 messages typed sooner asked for
+  progress, and 11 of the 19 typed later.
 - **When**: the turn is finished, the thread is confirmed by the bridge (a cached copy can end on a
   question already answered) and scrolled to its end, so the question has been on screen, and the box
   has no draft, attachment, Mac draft or dictation. Many of these answers approve a merge.
@@ -411,7 +414,8 @@ costing the keyboard and 5–15s.
   Clear, an iPad's log showed the swipe's `touchstart`, no `touchmove`, and its `touchend` only as the next
   touch began. That matches [WebKit bug 322561](https://bugs.webkit.org/show_bug.cgi?id=322561), though that
   one needs a text selection and here there was only a cursor. So the menu's Clear
-  takes focus out of the box when an answer is on offer, and the keyboard closes with it.
+  takes focus out of the box whenever the report has a usual answer, showing or not, and the keyboard
+  closes with it.
 - **Swipe-back** can't start here: it owns the outer 28px of the screen, and the box starts past the
   composer button.
 

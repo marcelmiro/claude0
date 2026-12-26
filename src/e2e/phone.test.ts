@@ -178,6 +178,22 @@ scenario("a box typed in and cleared still swipes, from on top of the text field
   await p.sees(PROMPT, "go with your recommendation");
 });
 
+scenario("work still running after 15 minutes gets its progress checked with a swipe", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.send("Reply with exactly this line: Running: CI, armed: a watcher");
+  await p.sees(REPLY, "Running: CI");
+  const OFFER = `${BOX}[placeholder="check progress"]`;
+  const minutesOn = (n: number) => p.run(`import("/state.js").then((s) => void (s.tick.value = Date.now() + ${n} * 60_000))`);
+  await minutesOn(13);
+  await Bun.sleep(300);
+  expect(await p.run(`!!document.querySelector('${OFFER}')`)).toBe(false);
+  await minutesOn(16);
+  await p.sees(OFFER);
+  await p.swipe(".composer .field", 200);
+  await p.sees(PROMPT, "check progress");
+});
+
 scenario("a question is answered on its card", async () => {
   const s = await box.open();
   const p = await openOn(s);

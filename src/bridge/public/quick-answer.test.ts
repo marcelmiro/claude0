@@ -4,6 +4,8 @@ import type { Turn } from "./exchanges.js";
 
 const REC = "go with your recommendation";
 const ALSO = "do also possible";
+const CHECK = "check progress";
+const MINUTE = 60_000;
 
 test.each([
   ["one question", "Tests pass.\n\nNeeds you: merge PR #12? (I recommend yes.)", REC],
@@ -19,14 +21,24 @@ test.each([
   ["plain done", "Merged.\n\nDone: close me.", ""],
   ["the words earlier in the report", "Needs you: is the line it looks for. I recommend it.\n\na\n\nb\n\nc\n\nDone: close me.", ""],
   ["no reply", "", ""],
-])("%s", (_, reply, want) => expect(answerFor(reply)).toBe(want));
+])("%s", (_, reply, want) => expect(answerFor(reply, 0)).toBe(want));
+
+test("background work gets its progress checked once its report is 15 minutes old", () => {
+  const running = "Tests pass.\n\nRunning: CI, ETA 20 min, armed: a watcher";
+  expect(answerFor(running, 14 * MINUTE)).toBe("");
+  expect(answerFor(running, 15 * MINUTE)).toBe(CHECK);
+  expect(answerFor("Merged.\n\nDone: close me.", 60 * MINUTE)).toBe("");
+  expect(answerFor("Needs you: merge? (I recommend yes)\n\nRunning: CI, armed: a watcher", 60 * MINUTE)).toBe(REC);
+});
 
 test("the closing lines every session is told to write (session-context.md) are the ones the swipe answers", async () => {
   const context = await Bun.file(`${import.meta.dir}/../../session-context.md`).text();
   const needsYou = context.match(/`(Needs you: [^`]+)`/)?.[1];
   const also = context.match(/`(Also possible: [^`]+)`/)?.[1];
-  expect(answerFor(`Report.\n\n${needsYou}`)).toBe(REC);
-  expect(answerFor(`Report.\n\n${also}`)).toBe(ALSO);
+  const running = context.match(/`(Running: [^`]+)`/)?.[1];
+  expect(answerFor(`Report.\n\n${needsYou}`, 0)).toBe(REC);
+  expect(answerFor(`Report.\n\n${also}`, 0)).toBe(ALSO);
+  expect(answerFor(`Report.\n\n${running}`, 15 * MINUTE)).toBe(CHECK);
 });
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
