@@ -184,7 +184,13 @@ scenario("work still running after 15 minutes gets its progress checked with a s
   await p.send("Reply with exactly this line: Running: CI, armed: a watcher");
   await p.sees(REPLY, "Running: CI");
   const OFFER = `${BOX}[placeholder="check progress"]`;
-  const minutesOn = (n: number) => p.run(`import("/state.js").then((s) => void (s.tick.value = Date.now() + ${n} * 60_000))`);
+  // The clock itself, since the page's minute timer sets `tick` from it.
+  const minutesOn = (n: number) =>
+    p.run(`import("/state.js").then((s) => {
+      const real = (window.realNow ??= Date.now);
+      Date.now = () => real() + ${n} * 60_000;
+      s.tick.value = Date.now();
+    })`);
   await minutesOn(13);
   await Bun.sleep(300);
   expect(await p.run(`!!document.querySelector('${OFFER}')`)).toBe(false);
