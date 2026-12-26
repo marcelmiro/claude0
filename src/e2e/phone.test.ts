@@ -170,6 +170,8 @@ scenario("a box typed in and cleared still swipes, from on top of the text field
   await p.tap(".cbrow", "Clear");
   await p.sees(OFFER);
   expect(await p.run(under)).toBe("DIV"); // iOS can keep a touch that starts on editable text
+  const onArrow = `(() => { const r = document.querySelector(".answer-swipe i").getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).tagName; })()`;
+  expect(await p.run(onArrow)).toBe("DIV"); // the first move removes the arrow, and its touch would go with it
   await p.swipe(".composer .field", 200);
   await p.sees(PROMPT, "go with your recommendation");
 });
