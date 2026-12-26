@@ -310,9 +310,10 @@ export async function slide(cdp: CDP, from: string, to: string) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
-/** The on-screen keyboard over the page's lower half, or gone: the page only sees its height change. */
-export async function keyboard(cdp: CDP, d: Device, up: boolean) {
-  await emulate(cdp, up ? { ...d, height: Math.floor(d.height / 2) } : d);
+/** The on-screen keyboard over the page's lower half, or gone. No event: iOS doesn't always send one. */
+export async function keyboard(cdp: CDP, up: boolean) {
+  const cover = `Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight / 2 })`;
+  await evaluate(cdp, up ? `void ${cover}` : "void delete visualViewport.height");
   await until("the page to see the keyboard", () => evaluate(cdp, `document.documentElement.classList.contains("kb") === ${up}`));
 }
 

@@ -415,8 +415,10 @@ costing the keyboard and 5–15s.
   touch began. That matches [WebKit bug 322561](https://bugs.webkit.org/show_bug.cgi?id=322561), though that
   one needs a text selection and here there was only a cursor. So an answer is on offer only while the
   box has no focus. Focus can outlast the keyboard: the iPad's hide key leaves the cursor in the box,
-  through trips out of the app too, so `updateKeyboard` (`index.html`) takes focus out of a field whose
-  keyboard closes. The menu's Clear does the same whenever the report has a usual answer.
+  through trips out of the app too, so `updateKeyboard` (`index.html`) takes focus out of an empty field
+  whose keyboard closed. It reads the height every 300ms as well, since iOS doesn't report every change. A
+  field with a draft keeps its focus, or the keyboard wouldn't come back with you after a trip out of the
+  app. The menu's Clear takes focus out whenever the report has a usual answer.
 - **Swipe-back** can't start here: it owns the outer 28px of the screen, and the box starts past the
   composer button.
 

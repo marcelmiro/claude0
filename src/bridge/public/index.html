@@ -47,27 +47,29 @@
       keepSafeBottom();
       addEventListener("resize", keepSafeBottom);
       document.addEventListener("visibilitychange", keepSafeBottom);
-      // html.kb = the on-screen keyboard is up: a text field has focus and the visible height
-      // fell well below its height with nothing focused (793 → 397 on an iPhone). A hardware
-      // keyboard's shortcut bar shrinks it far less, so it doesn't count.
-      let unfocusedHeight = 0;
-      let last = { width: 0, height: 0 };
+      // html.kb = the on-screen keyboard is up: a text field has focus and the visible height is well
+      // below the page's (397 of 793 on an iPhone). A hardware keyboard's shortcut bar shrinks it far
+      // less, so it doesn't count.
+      const pageProbe = document.createElement("div");
+      pageProbe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;height:100dvh"; // the keyboard doesn't change dvh
+      document.documentElement.append(pageProbe);
       const typingNow = () => !!document.activeElement && document.activeElement.matches("textarea, input:not([type=checkbox]):not([type=file])");
+      let raised = false; // it has been up since the field got focus
       const updateKeyboard = () => {
-        const h = visualViewport ? visualViewport.height : innerHeight;
         const typing = typingNow();
-        if (!typing) unfocusedHeight = h;
-        document.documentElement.classList.toggle("kb", typing && h < unfocusedHeight - 150);
+        const up = typing && (visualViewport ? visualViewport.height : innerHeight) < pageProbe.offsetHeight - 150;
+        document.documentElement.classList.toggle("kb", up);
         // The iPad's hide key leaves the field its cursor, and iOS 27 can lose a swipe that starts near one
-        // (docs/portkey.md § Swipe to answer). A new width is a rotation, with the keyboard still up.
-        const closed = innerWidth === last.width && h > last.height + 150;
-        last = { width: innerWidth, height: h };
-        if (typing && closed) document.activeElement.blur();
+        // (docs/portkey.md § Swipe to answer). A draft keeps it: iOS closes the keyboard as you leave the app
+        // and brings it back on return only to a focused field.
+        if (raised && typing && !up && !document.activeElement.value.trim()) document.activeElement.blur();
+        raised = typing && (raised || up);
       };
       updateKeyboard();
       (window.visualViewport || window).addEventListener("resize", updateKeyboard);
       document.addEventListener("focusin", updateKeyboard);
       document.addEventListener("focusout", () => setTimeout(updateKeyboard, 0));
+      setInterval(() => typingNow() && updateKeyboard(), 300); // iOS doesn't report every change
       // The app is full-height, so the page itself only scrolls while the keyboard pans it. Any
       // other page scroll is iOS's leftover from rotating back to portrait: it shifts the app up
       // and opens a gap under the dock.

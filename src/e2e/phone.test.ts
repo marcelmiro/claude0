@@ -62,7 +62,7 @@ async function phone(path = "", answers?: Record<string, unknown>) {
     run: (js: string) => evaluate(cdp, js),
     slide: (from: string, to: string) => slide(cdp, from, to),
     swipe: (selector: string, dx: number) => swipe(cdp, selector, dx),
-    keyboard: (up: boolean) => keyboard(cdp, DEVICES.iphone, up),
+    keyboard: (up: boolean) => keyboard(cdp, up),
     /** What is typed in the message box. */
     typed: async () => String(await evaluate(cdp, `document.querySelector("${BOX}").value`)),
     typedIs: (want: string) => until(`the message box to hold "${want}"`, async () => (await it.typed()) === want, it.typed),
@@ -177,7 +177,9 @@ scenario("the box offers its answer again once the cursor leaves it: keyboard cl
   await p.tap(BOX);
   await p.keyboard(true);
   await p.write("wait");
-  await p.gone(OFFER);
+  await p.keyboard(false);
+  await Bun.sleep(700); // the page looks every 300ms
+  expect(await p.run("document.activeElement.tagName")).toBe("TEXTAREA"); // iOS brings the keyboard back only to a focused draft
   await p.slide(".cbtn", '[data-act="clear"]');
   await p.sees(OFFER);
   expect(await p.run("document.activeElement.tagName")).not.toBe("TEXTAREA");
