@@ -448,7 +448,9 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
   }
   // Only at the thread's end, where the question it answers is on screen: many of these approve a merge.
   // Keyed by the newest turn, so a reply landing mid-swipe cancels it.
-  const typing = !!ref.current && document.activeElement === ref.current; // the cursor can cost the swipe its moves
+  // The cursor can cost the swipe its moves. Kept current by focusin and focusout: as the iPad's hide key
+  // closes the keyboard, `blur` comes while the box is still the active element, and never again.
+  const typing = !!ref.current && document.activeElement === ref.current;
   const boxInUse = typing || hasText || bashMode || attachments.value.length > 0 || !!macDraft || dictation.face !== "idle";
   const offered = threadAtEnd.value && !disabled && !boxInUse && !sendInFlight(sid) ? usualAnswer : "";
   function sendOffered() {
@@ -509,8 +511,8 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
             placeholder=${bashMode ? "command…" : offered || "Message…"}
             autocapitalize="none"
             disabled=${disabled}
-            onFocus=${rerender}
-            onBlur=${rerender}
+            onFocusIn=${rerender}
+            onFocusOut=${rerender}
             onInput=${onInput}
             onPaste=${bashMode ? undefined : onPaste}
           ></textarea>
