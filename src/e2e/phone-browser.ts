@@ -310,6 +310,12 @@ export async function slide(cdp: CDP, from: string, to: string) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
+/** The on-screen keyboard over the page's lower half, or gone: the page only sees its height change. */
+export async function keyboard(cdp: CDP, d: Device, up: boolean) {
+  await emulate(cdp, up ? { ...d, height: Math.floor(d.height / 2) } : d);
+  await until("the page to see the keyboard", () => evaluate(cdp, `document.documentElement.classList.contains("kb") === ${up}`));
+}
+
 /** A finger down on the element's middle, moved sideways by `dx` px in steps, then lifted. */
 export async function swipe(cdp: CDP, selector: string, dx: number) {
   const { x, y } = await touchPoint(cdp, selector, "");

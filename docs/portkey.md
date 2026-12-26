@@ -408,14 +408,15 @@ costing the keyboard and 5–15s.
   sends; less, a second finger or a mostly vertical move does nothing. The touch never becomes a
   click, so the keyboard stays down.
 - **What takes the touch**: `AnswerSwipe` lies over the text field, because a touch that starts on
-  editable text is also iOS's to use for its caret and selection. A tap on it focuses the box and
-  makes it step aside until the box loses focus or the offer comes back, so a paste still works.
+  editable text is also iOS's to use for its caret and selection. A tap on it focuses the box, which
+  ends the offer until the box loses focus.
 - **The cursor**: on iOS 27 a touch that starts near the text cursor can arrive without its moves: after a
   Clear, an iPad's log showed the swipe's `touchstart`, no `touchmove`, and its `touchend` only as the next
   touch began. That matches [WebKit bug 322561](https://bugs.webkit.org/show_bug.cgi?id=322561), though that
-  one needs a text selection and here there was only a cursor. So the menu's Clear
-  takes focus out of the box whenever the report has a usual answer, showing or not, and the keyboard
-  closes with it.
+  one needs a text selection and here there was only a cursor. So an answer is on offer only while the
+  box has no focus. Focus can outlast the keyboard: the iPad's hide key leaves the cursor in the box,
+  through trips out of the app too, so `updateKeyboard` (`index.html`) takes focus out of a field whose
+  keyboard closes. The menu's Clear does the same whenever the report has a usual answer.
 - **Swipe-back** can't start here: it owns the outer 28px of the screen, and the box starts past the
   composer button.
 

@@ -51,12 +51,18 @@
       // fell well below its height with nothing focused (793 → 397 on an iPhone). A hardware
       // keyboard's shortcut bar shrinks it far less, so it doesn't count.
       let unfocusedHeight = 0;
+      let last = { width: 0, height: 0 };
       const typingNow = () => !!document.activeElement && document.activeElement.matches("textarea, input:not([type=checkbox]):not([type=file])");
       const updateKeyboard = () => {
         const h = visualViewport ? visualViewport.height : innerHeight;
         const typing = typingNow();
         if (!typing) unfocusedHeight = h;
         document.documentElement.classList.toggle("kb", typing && h < unfocusedHeight - 150);
+        // The iPad's hide key leaves the field its cursor, and iOS 27 can lose a swipe that starts near one
+        // (docs/portkey.md § Swipe to answer). A new width is a rotation, with the keyboard still up.
+        const closed = innerWidth === last.width && h > last.height + 150;
+        last = { width: innerWidth, height: h };
+        if (typing && closed) document.activeElement.blur();
       };
       updateKeyboard();
       (window.visualViewport || window).addEventListener("resize", updateKeyboard);
@@ -985,7 +991,6 @@
       .composer .field.offering { position: relative; overflow: hidden; touch-action: pan-y; }
       .composer .field.offering textarea::placeholder { color: var(--muted); }
       .answer-swipe { position: absolute; inset: 0; display: flex; padding: 9px 14px; line-height: 1.35; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
-      .answer-swipe.aside { pointer-events: none; }
       .answer-swipe > * { pointer-events: none; } /* the first move replaces the ›, and a touch that began on it would go with it */
       .answer-swipe::before {
         content: ""; position: absolute; inset: 0; background: var(--peach);

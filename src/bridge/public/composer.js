@@ -260,9 +260,7 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     slash.close();
     setComposerText("");
     if (macUsed) markMacUsed("");
-    // On iOS 27 a touch that starts near the cursor can arrive without its moves (it looks like WebKit bug
-    // 322561), and the cursor would sit where the swipe starts.
-    if (usualAnswer) el.blur();
+    if (usualAnswer) el.blur(); // the answer is on offer only without the cursor
     flashNotice("Cleared", () => {
       undone = true;
       if (selectedId.value !== sid) return;
@@ -450,20 +448,14 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
   }
   // Only at the thread's end, where the question it answers is on screen: many of these approve a merge.
   // Keyed by the newest turn, so a reply landing mid-swipe cancels it.
-  const boxInUse = hasText || bashMode || attachments.value.length > 0 || !!macDraft || dictation.face !== "idle";
+  const typing = !!ref.current && document.activeElement === ref.current; // the cursor can cost the swipe its moves
+  const boxInUse = typing || hasText || bashMode || attachments.value.length > 0 || !!macDraft || dictation.face !== "idle";
   const offered = threadAtEnd.value && !disabled && !boxInUse && !sendInFlight(sid) ? usualAnswer : "";
   function sendOffered() {
     const el = ref.current;
     if (!el || el.value.trim()) return;
     el.value = offered;
     send();
-  }
-  function typeInstead() {
-    const el = ref.current;
-    if (!el) return;
-    // Focused with the keyboard put away (iPad's hide key), focus() alone would not bring it back.
-    if (document.activeElement === el && !document.documentElement.classList.contains("kb")) el.blur();
-    el.focus();
   }
   return html`
     <div class="composerwrap">
@@ -517,10 +509,12 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
             placeholder=${bashMode ? "command…" : offered || "Message…"}
             autocapitalize="none"
             disabled=${disabled}
+            onFocus=${rerender}
+            onBlur=${rerender}
             onInput=${onInput}
             onPaste=${bashMode ? undefined : onPaste}
           ></textarea>
-          ${offered && html`<${AnswerSwipe} key=${newestTurnAt(transcript.value?.turns)} text=${offered} onSend=${sendOffered} onType=${typeInstead} />`}
+          ${offered && html`<${AnswerSwipe} key=${newestTurnAt(transcript.value?.turns)} text=${offered} onSend=${sendOffered} onType=${() => ref.current?.focus()} />`}
         </div>
         ${
           !hasText && attachments.value.length === 0 && status === "running" && !disabled

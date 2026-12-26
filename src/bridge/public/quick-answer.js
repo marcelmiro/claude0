@@ -53,7 +53,6 @@ const MAX_REACH_PX = 170; // half an iPad's box is too far for a thumb
 export function AnswerSwipe({ text, onSend, onType }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [progress, setProgress] = useState(0); // 1: letting go sends
-  const [typing, setTyping] = useState(false); // steps aside, so the empty box can be pasted into
   const latest = useRef(onSend);
   latest.current = onSend;
   useEffect(() => {
@@ -93,14 +92,11 @@ export function AnswerSwipe({ text, onSend, onType }) {
       setProgress(0);
       if (at >= 1 && e.type === "touchend") latest.current();
     };
-    const onBlur = () => setTyping(false);
-    field.addEventListener("focusout", onBlur);
     field.addEventListener("touchstart", onStart, { passive: true });
     field.addEventListener("touchmove", onMove, { passive: false });
     field.addEventListener("touchend", onEnd, { passive: false });
     field.addEventListener("touchcancel", onEnd, { passive: false });
     return () => {
-      field.removeEventListener("focusout", onBlur);
       field.removeEventListener("touchstart", onStart);
       field.removeEventListener("touchmove", onMove);
       field.removeEventListener("touchend", onEnd);
@@ -109,14 +105,10 @@ export function AnswerSwipe({ text, onSend, onType }) {
   }, []);
   return html`<div
     ref=${ref}
-    class=${`answer-swipe${progress >= 1 ? " ready" : ""}${typing ? " aside" : ""}`}
+    class=${`answer-swipe${progress >= 1 ? " ready" : ""}`}
     style=${`--p:${progress}`}
     aria-hidden="true"
-    onMouseDown=${(/** @type {MouseEvent} */ e) => e.preventDefault() /* keeps the box focused, so the keyboard stays up */}
-    onClick=${() => {
-      onType();
-      setTyping(true);
-    }}
+    onClick=${onType}
   >
     ${progress > 0 ? html`<span>${progress >= 1 ? "Let go to send" : text}</span>` : html`<i>›</i>`}
   </div>`;
