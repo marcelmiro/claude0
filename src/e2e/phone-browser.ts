@@ -267,7 +267,8 @@ async function touchPoint(cdp: CDP, selector: string, text: string): Promise<{ x
       window.unguard?.();
       const guard = (t) => {
         const now = e.getBoundingClientRect();
-        if (t.type === "pointerdown") window.missed = t.target !== under;
+        // Inside it is enough: on the line between two of its parts, elementFromPoint and the touch can each pick one.
+        if (t.type === "pointerdown") window.missed = t.target !== under && !e.contains(t.target);
         // Still there but covered is no miss: the touch opened something over it.
         if (t.type === "click") window.missed ||= !e.isConnected || y < now.top || y > now.bottom || x < now.left || x > now.right;
         if (window.missed) { t.stopImmediatePropagation(); if (t.cancelable) t.preventDefault(); }
@@ -300,6 +301,24 @@ export const tap = (cdp: CDP, selector: string, text = "") => touch(cdp, selecto
 // sheet's backdrop, which closes it), where iOS keeps it on the row.
 export const hold = (cdp: CDP, selector: string, text = "") =>
   touch(cdp, selector, text, "touchCancel", () => evaluate(cdp, "new Promise((done) => setTimeout(done, 600))"));
+
+/** A finger held on one element until another shows, then slid to it and lifted: a pick from the composer button's menu. */
+export async function slide(cdp: CDP, from: string, to: string) {
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await touchPoint(cdp, from, "")] });
+  await waitForSelector(cdp, to);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [await touchPoint(cdp, to, "")] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+/** A finger down on the element's middle, moved sideways by `dx` px in steps, then lifted. */
+export async function swipe(cdp: CDP, selector: string, dx: number) {
+  const { x, y } = await touchPoint(cdp, selector, "");
+  const from = x - dx / 2;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y }] });
+  for (let i = 1; i <= 10; i++)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + (dx * i) / 10, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
 
 // The native setter, so Preact's onInput fires as for a real keystroke.
 export async function type(cdp: CDP, selector: string, text: string) {

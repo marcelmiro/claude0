@@ -4,7 +4,21 @@
  */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
-import { answerFor, DEVICES, evaluate, hold, launchChrome, navigate, pick, press, tap, type, waitForSelector } from "./phone-browser";
+import {
+  answerFor,
+  DEVICES,
+  evaluate,
+  hold,
+  launchChrome,
+  navigate,
+  pick,
+  press,
+  slide,
+  swipe,
+  tap,
+  type,
+  waitForSelector,
+} from "./phone-browser";
 import { lanes } from "./lanes";
 import { startSandbox, until, type ClaudeSession, type Sandbox } from "./sandbox";
 
@@ -45,6 +59,8 @@ async function phone(path = "", answers?: Record<string, unknown>) {
     write: (text: string) => type(cdp, BOX, text),
     goTo: (s: ClaudeSession) => navigate(cdp, `${box.url}/?s=${s.id}`),
     run: (js: string) => evaluate(cdp, js),
+    slide: (from: string, to: string) => slide(cdp, from, to),
+    swipe: (selector: string, dx: number) => swipe(cdp, selector, dx),
     /** What is typed in the message box. */
     typed: async () => String(await evaluate(cdp, `document.querySelector("${BOX}").value`)),
     typedIs: (want: string) => until(`the message box to hold "${want}"`, async () => (await it.typed()) === want, it.typed),
@@ -102,6 +118,86 @@ scenario("an offer Claude draws above its input box comes up as a card", async (
   await p.gone(".opt");
   await p.send(say("MORE"));
   await p.sees(REPLY, "MORE");
+});
+
+scenario("a full swipe across the box sends the usual answer, and nothing less does", async () => {
+  const s = await box.open();
+  const ask = "Reply with exactly this line: Needs you: merge it? (I recommend yes.)";
+  const p = await openOn(s);
+  await p.send(ask);
+  const OFFER = `${BOX}[placeholder="go with your recommendation"]`;
+  await p.sees(OFFER);
+  const scrolledUp = (px: number) =>
+    p.run(`(async () => {
+      const thread = document.querySelector(".scroll.thread");
+      thread.style.flex = "0 0 60px";
+      thread.scrollTop = thread.scrollHeight - thread.clientHeight - ${px};
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      return !document.querySelector('${OFFER}');
+    })()`);
+  // Retried: any update pulls a thread this near its end back down.
+  await until("no offer while the question's last line is out of view", () => scrolledUp(30));
+  await scrolledUp(0);
+  await p.sees(OFFER);
+  await p.write("wait");
+  await p.gone(OFFER);
+  await p.write("");
+  await p.sees(OFFER);
+  await p.swipe(".composer .field", 60);
+  await p.swipe(".composer .field", -200);
+  await p.typedIs("");
+  await p.sees(OFFER);
+  await p.write(" "); // a stray space is not a draft
+  await p.swipe(".composer .field", 200);
+  await p.sees(PROMPT, "go with your recommendation");
+  expect(await p.run("document.activeElement.tagName")).not.toBe("TEXTAREA"); // the keyboard stayed down
+  await p.sees(REPLY, "OK");
+  await p.gone(OFFER);
+  expect((await s.thread()).filter((t) => t.startsWith("user:"))).toEqual([`user: ${ask}`, "user: go with your recommendation"]);
+});
+
+scenario("a box typed in and cleared still swipes, from on top of the text field", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.send("Reply with exactly this line: Needs you: merge it? (I recommend yes.)");
+  const OFFER = `${BOX}[placeholder="go with your recommendation"]`;
+  await p.sees(OFFER);
+  const under = `(() => { const r = document.querySelector(".composer .field").getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).tagName; })()`;
+  await p.tap(BOX);
+  expect(await p.run("document.activeElement.tagName")).toBe("TEXTAREA");
+  await until("the offer to step aside for a paste", async () => (await p.run(under)) === "TEXTAREA");
+  await p.write("wait");
+  await p.gone(OFFER);
+  await p.slide(".cbtn", '[data-act="clear"]');
+  await p.sees(OFFER);
+  expect(await p.run("document.activeElement.tagName")).not.toBe("TEXTAREA"); // iOS loses a swipe that starts near the cursor
+  expect(await p.run(under)).toBe("DIV"); // iOS can keep a touch that starts on editable text
+  const onArrow = `(() => { const r = document.querySelector(".answer-swipe i").getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).tagName; })()`;
+  expect(await p.run(onArrow)).toBe("DIV"); // the first move removes the arrow, and its touch would go with it
+  await p.swipe(".composer .field", 200);
+  await p.sees(PROMPT, "go with your recommendation");
+});
+
+scenario("work still running after 15 minutes gets its progress checked with a swipe", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.send("Reply with exactly this line: Running: CI, armed: a watcher");
+  await p.sees(REPLY, "Running: CI");
+  const OFFER = `${BOX}[placeholder="check progress"]`;
+  // The clock itself, since the page's minute timer sets `tick` from it.
+  const minutesOn = (n: number) =>
+    p.run(`import("/state.js").then((s) => {
+      const real = (window.realNow ??= Date.now);
+      Date.now = () => real() + ${n} * 60_000;
+      s.tick.value = Date.now();
+    })`);
+  await minutesOn(13);
+  await Bun.sleep(300);
+  expect(await p.run(`!!document.querySelector('${OFFER}')`)).toBe(false);
+  await minutesOn(16);
+  await p.sees(OFFER);
+  await p.swipe(".composer .field", 200);
+  await p.sees(PROMPT, "check progress");
 });
 
 scenario("a question is answered on its card", async () => {

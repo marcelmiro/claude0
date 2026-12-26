@@ -125,6 +125,7 @@ export const decidingDialog = signal(/** @type {{ id: string | null, sig: string
 // Whether the open thread has been confirmed current since it was opened or the app
 // foregrounded. Until then it may be a cached copy.
 export const transcriptFresh = signal(false);
+export const threadAtEnd = signal(false); // the open thread is scrolled to its end, its last line in full view
 
 export const lightbox = signal(/** @type {{ src: string, figure?: { number: number, caption: string } } | null} */ (null)); // the image shown full-screen
 

@@ -80,6 +80,7 @@ const SHELL_PATHS = [
   "/dictation-take.js",
   "/slash-menu.js",
   "/composer-button.js",
+  "/quick-answer.js",
   "/composer.js",
   "/files.js",
   "/sheets.js",

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
-import { isCompactCommand } from "/sync.js";
+import { isCompactCommand, newestTurnAt } from "/sync.js";
 import { html } from "./markup.js";
 import {
   bubbleWidth,
@@ -18,6 +18,8 @@ import {
   sessionMenu,
   sessions,
   transcript,
+  threadAtEnd,
+  tick,
   transcriptFresh,
 } from "./state.js";
 import { dialogSig, EDIT_TOOLS, isPromptTurn, upCountByIndex } from "./transcript.js";
@@ -35,6 +37,7 @@ import { liveOwned, startsExchange } from "./exchanges.js";
 import { ConnPill, ThreadSkeleton } from "./waiting.js";
 import { ApprovalCard, DialogCard, HandoffCard, QuestionCard } from "./cards.js";
 import { Composer, PendingComposer } from "./composer.js";
+import { answerFor, closingReply } from "./quick-answer.js";
 import { FailedSend, SendNotice } from "./send-failures.js";
 import { ChangesCard, PrCard } from "./files.js";
 import { AgentsPill, backgroundWork } from "./agents.js";
@@ -120,6 +123,8 @@ export function Detail() {
   const failures = failedSends.value.filter((m) => m.sid === selectedId.value && !m.retrying);
   const reviewing = !!review || failures.length > 0;
   const searchHit = useMemo(() => (t && !t.partial && search && !floor ? resolveSearchHit(turns, search) : null), [t, search, floor]);
+  const closing = useMemo(() => ({ reply: closingReply(turns), at: newestTurnAt(turns) }), [t]);
+  const answer = answerFor(closing.reply, Math.max(tick.value, Date.now()) - closing.at); // `tick` redraws it each minute
   const finished = !compactingLive && !blocked && !sending && status !== "running" && status !== "waiting";
 
   // Thread window: drawing all 2,400 turns of a long thread froze the main thread for ~300ms. `from`
@@ -260,6 +265,7 @@ export function Detail() {
     const el = scrollRef.current;
     if (!el) return;
     updateJump(el);
+    threadAtEnd.value = atEnd(el);
     // Following live output allows slack; a reading or decision target needs an exact position.
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < (reading.current || blocked || searchHit ? 2 : 80);
     // Only scrolling UP stops following. Content that grows between a pin and its scroll event (an
@@ -462,7 +468,10 @@ export function Detail() {
     };
     // `.turnlist` is `display: contents`, so it has no box and its turns are watched directly.
     const list = el.querySelector(":scope > .turnlist");
-    const resized = new ResizeObserver(pin);
+    const resized = new ResizeObserver(() => {
+      pin();
+      threadAtEnd.value = atEnd(el); // after the pin: measured before, a keyboard opening reads as scrolled away
+    });
     const watch = () => {
       resized.disconnect();
       for (const box of [el, ...el.children, ...(list ? list.children : [])]) resized.observe(box, { box: "border-box" });
@@ -487,6 +496,8 @@ export function Detail() {
   const tokens = usage ? usage.tokens : null;
   const size = t && t.contextWindow;
   const percent = tokens != null && size ? Math.round((tokens * 100) / size) : null;
+  // From a thread the bridge has confirmed: a cached copy can end on a question already answered.
+  const usualAnswer = finished && threadFresh && !floor && !reviewing && !outgoing.texts.length ? answer : "";
   const changes = !archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`;
   const beforeLive = blocked && ownsLive;
   return html`
@@ -679,13 +690,16 @@ export function Detail() {
           ${
             blocked
               ? html`<${PendingComposer} kind=${questions ? "question" : approval ? "approval" : "dialog"} />`
-              : html`<${Composer} disabled=${archived || missing} status=${status} retry=${retry} />`
+              : html`<${Composer} disabled=${archived || missing} status=${status} retry=${retry} usualAnswer=${usualAnswer} />`
           }
         </div>
       </div>
     </div>
   `;
 }
+
+// Less than the space under a reply's last line: any more and the answer is offered before its question shows.
+const atEnd = (/** @type {HTMLElement} */ el) => el.scrollHeight - el.scrollTop - el.clientHeight < 16;
 
 const THREAD_WINDOW = 100;
 const THREAD_WINDOW_STEP = 200;

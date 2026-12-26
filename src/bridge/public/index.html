@@ -127,6 +127,7 @@
     <link rel="modulepreload" href="/dictation-take.js" />
     <link rel="modulepreload" href="/slash-menu.js" />
     <link rel="modulepreload" href="/composer-button.js" />
+    <link rel="modulepreload" href="/quick-answer.js" />
     <link rel="modulepreload" href="/composer.js" />
     <link rel="modulepreload" href="/files.js" />
     <link rel="modulepreload" href="/sheets.js" />
@@ -979,6 +980,22 @@
         resize: none;
         max-height: 100px; /* the pill's 120px, less padding and border (grow() caps the same) */
       }
+      /* A usual answer on offer (quick-answer.js): the fill follows the finger, --p from 0 to 1. The
+         padding and line-height match the textarea's, or the text jumps as the swipe starts. */
+      .composer .field.offering { position: relative; overflow: hidden; touch-action: pan-y; }
+      .composer .field.offering textarea::placeholder { color: var(--muted); }
+      .answer-swipe { position: absolute; inset: 0; display: flex; padding: 9px 14px; line-height: 1.35; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+      .answer-swipe.aside { pointer-events: none; }
+      .answer-swipe > * { pointer-events: none; } /* the first move replaces the ›, and a touch that began on it would go with it */
+      .answer-swipe::before {
+        content: ""; position: absolute; inset: 0; background: var(--peach);
+        opacity: calc(0.25 + var(--p) * 0.25); transform: scaleX(var(--p)); transform-origin: left;
+      }
+      .answer-swipe.ready::before { opacity: 1; }
+      .answer-swipe span { position: relative; }
+      .answer-swipe.ready span { color: var(--bg); font-weight: 600; }
+      .answer-swipe i { margin-left: auto; font-style: normal; color: var(--muted); }
+      .composer .field:has(.answer-swipe span) textarea { opacity: 0; } /* its placeholder is the same text */
       /* The ring is a box-shadow: `outline: auto` ignores the color in Chrome. */
       .composer .bashfield { border-color: rgba(255, 199, 153, 0.6); }
       .composer .bashfield:focus-within { outline: none; box-shadow: 0 0 0 3px rgba(255, 199, 153, 0.45); }
