@@ -310,6 +310,25 @@ export async function slide(cdp: CDP, from: string, to: string) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
+/**
+ * The on-screen keyboard over the page's lower half, or gone by the iPad's hide key. The page gets no resize:
+ * iOS doesn't always send one. As the key closes it, the field gets its `blur` while still the active element,
+ * and none when it stops being that, only a `focusout`.
+ */
+export async function keyboard(cdp: CDP, up: boolean) {
+  const cover = `void Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight / 2 })`;
+  const hide = `(() => {
+    const field = document.activeElement;
+    field.dispatchEvent(new FocusEvent("blur"));
+    const drop = (e) => e.stopImmediatePropagation();
+    field.addEventListener("focusout", () => setTimeout(() => removeEventListener("blur", drop, true)), { once: true });
+    addEventListener("blur", drop, true);
+    delete visualViewport.height;
+  })()`;
+  await evaluate(cdp, up ? cover : hide);
+  await until("the page to see the keyboard", () => evaluate(cdp, `document.documentElement.classList.contains("kb") === ${up}`));
+}
+
 /** A finger down on the element's middle, moved sideways by `dx` px in steps, then lifted. */
 export async function swipe(cdp: CDP, selector: string, dx: number) {
   const { x, y } = await touchPoint(cdp, selector, "");

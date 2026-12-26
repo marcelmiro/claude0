@@ -9,6 +9,7 @@ import {
   DEVICES,
   evaluate,
   hold,
+  keyboard,
   launchChrome,
   navigate,
   pick,
@@ -61,6 +62,7 @@ async function phone(path = "", answers?: Record<string, unknown>) {
     run: (js: string) => evaluate(cdp, js),
     slide: (from: string, to: string) => slide(cdp, from, to),
     swipe: (selector: string, dx: number) => swipe(cdp, selector, dx),
+    keyboard: (up: boolean) => keyboard(cdp, up),
     /** What is typed in the message box. */
     typed: async () => String(await evaluate(cdp, `document.querySelector("${BOX}").value`)),
     typedIs: (want: string) => until(`the message box to hold "${want}"`, async () => (await it.typed()) === want, it.typed),
@@ -156,7 +158,7 @@ scenario("a full swipe across the box sends the usual answer, and nothing less d
   expect((await s.thread()).filter((t) => t.startsWith("user:"))).toEqual([`user: ${ask}`, "user: go with your recommendation"]);
 });
 
-scenario("a box typed in and cleared still swipes, from on top of the text field", async () => {
+scenario("the box offers its answer again once the cursor leaves it: keyboard closed, or text cleared", async () => {
   const s = await box.open();
   const p = await openOn(s);
   await p.send("Reply with exactly this line: Needs you: merge it? (I recommend yes.)");
@@ -165,17 +167,45 @@ scenario("a box typed in and cleared still swipes, from on top of the text field
   const under = `(() => { const r = document.querySelector(".composer .field").getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).tagName; })()`;
   await p.tap(BOX);
   expect(await p.run("document.activeElement.tagName")).toBe("TEXTAREA");
-  await until("the offer to step aside for a paste", async () => (await p.run(under)) === "TEXTAREA");
+  await p.gone(OFFER); // iOS can lose a swipe that starts near the cursor
+  expect(await p.run(under)).toBe("TEXTAREA"); // so a paste works
+  // The iPad's hide key closes the keyboard and leaves the box focused.
+  await p.keyboard(true);
+  await p.keyboard(false);
+  await p.sees(OFFER);
+  expect(await p.run("document.activeElement.tagName")).not.toBe("TEXTAREA");
+  await p.tap(BOX);
+  await p.keyboard(true);
   await p.write("wait");
-  await p.gone(OFFER);
+  await p.keyboard(false);
+  await Bun.sleep(700); // the page looks every 300ms
+  expect(await p.run("document.activeElement.tagName")).toBe("TEXTAREA"); // iOS brings the keyboard back only to a focused draft
   await p.slide(".cbtn", '[data-act="clear"]');
   await p.sees(OFFER);
-  expect(await p.run("document.activeElement.tagName")).not.toBe("TEXTAREA"); // iOS loses a swipe that starts near the cursor
+  expect(await p.run("document.activeElement.tagName")).not.toBe("TEXTAREA");
   expect(await p.run(under)).toBe("DIV"); // iOS can keep a touch that starts on editable text
   const onArrow = `(() => { const r = document.querySelector(".answer-swipe i").getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).tagName; })()`;
   expect(await p.run(onArrow)).toBe("DIV"); // the first move removes the arrow, and its touch would go with it
   await p.swipe(".composer .field", 200);
   await p.sees(PROMPT, "go with your recommendation");
+});
+
+scenario("a field closed with the keyboard up doesn't cost the next one its cursor", async () => {
+  const p = await openOn(await box.open());
+  await p.run(`document.body.appendChild(document.createElement("input")).focus()`);
+  await p.keyboard(true);
+  // Without the focusout, which Chrome sends for a removed field and Safari doesn't, or a resize, which iOS can skip.
+  await p.run(`(() => {
+    const drop = (e) => e.stopImmediatePropagation();
+    addEventListener("focusout", drop, true);
+    document.activeElement.remove();
+    removeEventListener("focusout", drop, true);
+    delete visualViewport.height;
+  })()`);
+  await Bun.sleep(700); // the page looks every 300ms
+  await p.run(`document.querySelector("${BOX}").focus()`); // not a tap, whose helper would tap again
+  await Bun.sleep(700);
+  expect(await p.run("document.activeElement.tagName")).toBe("TEXTAREA");
 });
 
 scenario("work still running after 15 minutes gets its progress checked with a swipe", async () => {
