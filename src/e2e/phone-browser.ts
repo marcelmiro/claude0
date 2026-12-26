@@ -267,7 +267,8 @@ async function touchPoint(cdp: CDP, selector: string, text: string): Promise<{ x
       window.unguard?.();
       const guard = (t) => {
         const now = e.getBoundingClientRect();
-        if (t.type === "pointerdown") window.missed = t.target !== under;
+        // Inside it is enough: on the line between two of its parts, elementFromPoint and the touch can each pick one.
+        if (t.type === "pointerdown") window.missed = t.target !== under && !e.contains(t.target);
         // Still there but covered is no miss: the touch opened something over it.
         if (t.type === "click") window.missed ||= !e.isConnected || y < now.top || y > now.bottom || x < now.left || x > now.right;
         if (window.missed) { t.stopImmediatePropagation(); if (t.cancelable) t.preventDefault(); }
