@@ -696,7 +696,8 @@ export function Detail() {
   `;
 }
 
-const atEnd = (/** @type {HTMLElement} */ el) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+// Less than the space under a reply's last line: any more and the answer is offered before its question shows.
+const atEnd = (/** @type {HTMLElement} */ el) => el.scrollHeight - el.scrollTop - el.clientHeight < 16;
 
 const THREAD_WINDOW = 100;
 const THREAD_WINDOW_STEP = 200;

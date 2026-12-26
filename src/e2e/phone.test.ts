@@ -125,6 +125,18 @@ scenario("a full swipe across the box sends the usual answer, and nothing less d
   await p.send(ask);
   const OFFER = `${BOX}[placeholder="go with your recommendation"]`;
   await p.sees(OFFER);
+  const scrolledUp = (px: number) =>
+    p.run(`(async () => {
+      const thread = document.querySelector(".scroll.thread");
+      thread.style.flex = "0 0 60px";
+      thread.scrollTop = thread.scrollHeight - thread.clientHeight - ${px};
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      return !document.querySelector('${OFFER}');
+    })()`);
+  // Retried: any update pulls a thread this near its end back down.
+  await until("no offer while the question's last line is out of view", () => scrolledUp(30));
+  await scrolledUp(0);
+  await p.sees(OFFER);
   await p.write("wait");
   await p.gone(OFFER);
   await p.write("");
