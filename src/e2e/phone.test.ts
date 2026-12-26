@@ -117,6 +117,26 @@ test.concurrent("a full swipe across the box sends the usual answer, and nothing
   expect((await s.thread()).filter((t) => t.startsWith("user:"))).toEqual([`user: ${ask}`, "user: go with your recommendation"]);
 });
 
+test.concurrent("a box typed in and cleared still swipes, from on top of the text field", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.send("Reply with exactly this line: Needs you: merge it? (I recommend yes.)");
+  const OFFER = `${BOX}[placeholder="go with your recommendation"]`;
+  await p.sees(OFFER);
+  const under = `(() => { const r = document.querySelector(".composer .field").getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).tagName; })()`;
+  await p.tap(BOX);
+  expect(await p.run("document.activeElement.tagName")).toBe("TEXTAREA");
+  await until("the offer to step aside for a paste", async () => (await p.run(under)) === "TEXTAREA");
+  await p.type("wait");
+  await p.gone(OFFER);
+  await p.tap(".cbtn");
+  await p.tap(".cbrow", "Clear");
+  await p.sees(OFFER);
+  expect(await p.run(under)).toBe("DIV"); // iOS can keep a touch that starts on editable text
+  await p.swipe(".composer .field", 200);
+  await p.sees(PROMPT, "go with your recommendation");
+});
+
 test.concurrent("a question is answered on its card", async () => {
   const s = await box.open();
   const p = await openOn(s);

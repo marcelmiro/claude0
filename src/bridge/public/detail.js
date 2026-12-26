@@ -439,7 +439,6 @@ export function Detail() {
       if (now === size) return;
       size = now;
       updateJump(el); // the dock growing can cover the match without a scroll
-      threadAtEnd.value = atEnd(el);
       const prev = prevPaint.current;
       // A fold toggle keeps its header in place (anchorFold). One in the subagent overlay isn't in
       // this scroller, so it must not move the thread underneath.
@@ -467,7 +466,10 @@ export function Detail() {
     };
     // `.turnlist` is `display: contents`, so it has no box and its turns are watched directly.
     const list = el.querySelector(":scope > .turnlist");
-    const resized = new ResizeObserver(pin);
+    const resized = new ResizeObserver(() => {
+      pin();
+      threadAtEnd.value = atEnd(el); // after the pin: measured before, a keyboard opening reads as scrolled away
+    });
     const watch = () => {
       resized.disconnect();
       for (const box of [el, ...el.children, ...(list ? list.children : [])]) resized.observe(box, { box: "border-box" });

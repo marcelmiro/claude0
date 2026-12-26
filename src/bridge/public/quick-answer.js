@@ -43,12 +43,14 @@ const START_PX = 8;
 const MAX_REACH_PX = 170; // half an iPad's box is too far for a thumb
 
 /**
- * Rendered inside the box's `.field`, which it takes the touches of.
- * @param {{ text: string, onSend: () => void }} props
+ * Rendered inside the box's `.field`, over the text field, so a swipe doesn't start on editable text:
+ * iOS's own caret and selection gestures can take that touch, most of all in a box just edited.
+ * @param {{ text: string, onSend: () => void, onType: () => void }} props `onType`: a tap, to type instead
  */
-export function AnswerSwipe({ text, onSend }) {
+export function AnswerSwipe({ text, onSend, onType }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [progress, setProgress] = useState(0); // 1: letting go sends
+  const [typing, setTyping] = useState(false); // steps aside, so the empty box can be pasted into
   const latest = useRef(onSend);
   latest.current = onSend;
   useEffect(() => {
@@ -88,18 +90,31 @@ export function AnswerSwipe({ text, onSend }) {
       setProgress(0);
       if (at >= 1 && e.type === "touchend") latest.current();
     };
+    const onBlur = () => setTyping(false);
+    field.addEventListener("focusout", onBlur);
     field.addEventListener("touchstart", onStart, { passive: true });
     field.addEventListener("touchmove", onMove, { passive: false });
     field.addEventListener("touchend", onEnd, { passive: false });
     field.addEventListener("touchcancel", onEnd, { passive: false });
     return () => {
+      field.removeEventListener("focusout", onBlur);
       field.removeEventListener("touchstart", onStart);
       field.removeEventListener("touchmove", onMove);
       field.removeEventListener("touchend", onEnd);
       field.removeEventListener("touchcancel", onEnd);
     };
   }, []);
-  return html`<div ref=${ref} class=${`answer-swipe${progress >= 1 ? " ready" : ""}`} style=${`--p:${progress}`} aria-hidden="true">
+  return html`<div
+    ref=${ref}
+    class=${`answer-swipe${progress >= 1 ? " ready" : ""}${typing ? " aside" : ""}`}
+    style=${`--p:${progress}`}
+    aria-hidden="true"
+    onMouseDown=${(/** @type {MouseEvent} */ e) => e.preventDefault() /* keeps the box focused, so the keyboard stays up */}
+    onClick=${() => {
+      onType();
+      setTyping(true);
+    }}
+  >
     ${progress > 0 ? html`<span>${progress >= 1 ? "Let go to send" : text}</span>` : html`<i>›</i>`}
   </div>`;
 }

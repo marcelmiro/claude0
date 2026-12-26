@@ -455,6 +455,13 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     el.value = offered;
     send();
   }
+  function typeInstead() {
+    const el = ref.current;
+    if (!el) return;
+    // Focused with the keyboard put away (iPad's hide key), focus() alone would not bring it back.
+    if (document.activeElement === el && !document.documentElement.classList.contains("kb")) el.blur();
+    el.focus();
+  }
   return html`
     <div class="composerwrap">
       ${slash.view()}
@@ -510,7 +517,7 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
             onInput=${onInput}
             onPaste=${bashMode ? undefined : onPaste}
           ></textarea>
-          ${offered && html`<${AnswerSwipe} key=${newestTurnAt(transcript.value?.turns)} text=${offered} onSend=${sendOffered} />`}
+          ${offered && html`<${AnswerSwipe} key=${newestTurnAt(transcript.value?.turns)} text=${offered} onSend=${sendOffered} onType=${typeInstead} />`}
         </div>
         ${
           !hasText && attachments.value.length === 0 && status === "running" && !disabled

@@ -403,7 +403,10 @@ costing the keyboard and 5–15s.
   has no draft, attachment, Mac draft or dictation. Many of these answers approve a merge.
 - **The gesture**: the fill follows the finger, and letting go past half the box (170px at most)
   sends; less, a second finger or a mostly vertical move does nothing. The touch never becomes a
-  click, so the keyboard stays down. A tap still opens the box to type.
+  click, so the keyboard stays down.
+- **What takes the touch**: `AnswerSwipe` lies over the text field, because a touch that starts on
+  editable text is also iOS's to use for its caret and selection. A tap on it focuses the box and
+  makes it step aside until the box loses focus or the offer comes back, so a paste still works.
 - **Swipe-back** can't start here: it owns the outer 28px of the screen, and the box starts past the
   composer button.
 
