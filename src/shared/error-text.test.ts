@@ -3,9 +3,9 @@ import { callerSite, describe, errorText, firstLine, repeatsNote } from "./error
 
 test("the call site reads the same from WebKit's, Chrome's and Bun's stacks, naming the catch and its caller", () => {
   const webkit =
-    "traceCatch@https://vm.ts.net:8473/trace.js:70:24\nload@https://vm.ts.net:8473/data.js:379:12\n@https://vm.ts.net:8473/stream.js:140:5";
+    "traceCatch@https://vm.ts.net:8473/trace.js:70:24\nload@https://vm.ts.net:8473/data.js?b=58f2db7f3054fc14:379:12\n@https://vm.ts.net:8473/stream.js:140:5";
   const chrome =
-    "Error\n    at traceCatch (https://h/trace.js:70:24)\n    at async load (https://h/data.js:379:12)\n    at https://h/stream.js:140:5";
+    "Error\n    at traceCatch (https://h/trace.js:70:24)\n    at async load (https://h/data.js?b=58f2db7f3054fc14:379:12)\n    at https://h/stream.js:140:5";
   const bun =
     "Error\n    at traceCatch (/home/u/claude0/src/core/debug.ts:96:18)\n    at async load (/home/u/claude0/src/core/data.ts:379:12)\n    at processTicksAndRejections (native:7:39)";
   expect(callerSite(webkit)).toBe("data.js:379 load ← stream.js:140");

@@ -462,6 +462,21 @@ function shellBuild(): string {
   return buildMemo.id;
 }
 
+const MODULES = Object.keys(STATIC).filter((path) => /\.m?js$/.test(path) && path !== "/sw.js");
+
+/**
+ * The page, asking for every module at an address of its build. WebKit answers a module it still holds
+ * in memory without asking the worker, whatever its cache headers say, so at a fixed address the reload
+ * into a new build ran the old one's code (docs/portkey.md § App shell and updates).
+ */
+function stampPage(html: string, build: string): string {
+  const own = MODULES.map((path) => `"${path}": "${path}?b=${build}",`).join("\n          ");
+  return html
+    .replaceAll("__BUILD__", build)
+    .replace(/"(\/[^"]+\.m?js)"/g, `"$1?b=${build}"`)
+    .replace('"imports": {', `$&\n          ${own}`); // for the modules' own imports of each other
+}
+
 async function staticResponse(rel: string): Promise<Response> {
   const type = rel.endsWith(".html")
     ? "text/html;charset=utf-8"
@@ -479,7 +494,12 @@ async function staticResponse(rel: string): Promise<Response> {
   // request-guard can't tell a page on another site steering it (ADR 33).
   const build = shellBuild();
   const file = Bun.file(`${PUBLIC_DIR}/${DEV && rel === "sw.js" ? "sw-dev.js" : rel}`);
-  const body = rel === "index.html" || rel === "sw.js" ? (await file.text()).replaceAll("__BUILD__", build) : file;
+  const body =
+    rel === "index.html"
+      ? stampPage(await file.text(), build)
+      : rel === "sw.js"
+        ? (await file.text()).replaceAll("__BUILD__", build)
+        : file;
   return new Response(body, {
     headers: {
       "content-type": type,

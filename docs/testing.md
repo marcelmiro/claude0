@@ -7,7 +7,11 @@
   (`src/e2e/sandbox.ts`); only Claude is a stand-in (`src/e2e/fake-claude.ts`).
 - **`src/e2e/phone.test.ts`**: Portkey's main screens in a headless Chrome that taps them as a thumb
   would (`src/e2e/phone-browser.ts`, which `bun run shoot` shares). It needs Chrome or Chromium on PATH
-  or `CHROME` set, and fails without one.
+  or `CHROME` set, and fails without one. Dictation speaks into Chrome's fake microphone, and the test
+  answers for the host (`answerFor`), since the real answers come from OpenAI.
+- **`src/e2e/app-shell.test.ts`**: the installed app's saved copy, in the same Chrome: taking an update, and
+  opening with the host unreachable. Its bridge serves canned sessions from a copy of the source, not as a dev
+  bridge, whose worker saves nothing.
 - **`src/e2e/sidebar.test.ts`**: the inbox sidebar as a person at the terminal uses it. The real daemon
   draws it, and keys, clicks and the wheel go through a real tmux client, which runs in a pane of a second
   tmux server (`src/e2e/desk.ts`). The sidebar is read from its own pane, a popup off that client's screen.
@@ -17,6 +21,10 @@
 A new behaviour a person can see starts as a scenario; a new edge case of a pure function as one more
 case of its unit test. A test that would fail only when the code is rewritten, not when it is wrong, has
 no place here.
+
+`bun run test` gives them a network holding only loopback (`scripts/test.ts`), so nothing they start can reach
+the internet, the tailnet or the installed bridge. A bare `bun test` runs on the host's network, where Chrome
+drops its connections (`ERR_NETWORK_CHANGED`) each time a container starts or stops.
 
 ## The stand-in Claude
 
@@ -34,8 +42,8 @@ does: after a send the phone waits to see the turn run (`setStatusOverlay`, `dat
 
 ## Writing a scenario
 
-- Each one opens its own session (`box.open()`), so they run side by side (`test.concurrent`). A sidebar
-  scenario has a whole desk to itself, since the sidebar lists every session; four run at a time.
+- Each one opens its own session (`box.open()`), so they run side by side. A sidebar scenario has a whole
+  desk to itself, since the sidebar lists every session. `lanes` caps how many phones and desks run at once.
 - A sidebar key pressed before the last one has shown is a guess: wait for the row or the bottom line it
   changes (`desk.selects`, `desk.sees`) before the next.
 - Wait for a state (`s.sees`, `s.says`, `s.idle`, `until`), never for a time.
