@@ -1,7 +1,7 @@
 # 26. Background work is one visibility-only surface
 
 Date: 2026-08-24 (records decisions made when the feature shipped, 2026-07-21 → 27)
-Status: accepted; amended 2026-10-24 (a script Claude waits on holds inbox placement), 2026-11-06 (the hold lasts 12h, not 2h), 2026-11-08 (a Monitor is a script, live until its deadline), 2026-11-12 (scripts the session's agents launched count too, read from the agents' transcripts), 2026-11-17 (a running workflow is a wait: its runner is the session's own Claude process), 2026-12-16 (a turn ending on the session's own wait holds its ⚡ and push until the wait ends, at most 60m)
+Status: accepted; amended 2026-10-24 (a script Claude waits on holds inbox placement), 2026-11-06 (the hold lasts 12h, not 2h), 2026-11-08 (a Monitor is a script, live until its deadline), 2026-11-12 (scripts the session's agents launched count too, read from the agents' transcripts), 2026-11-17 (a running workflow is a wait: its runner is the session's own Claude process), 2026-12-16 (a turn ending on the session's own wait holds its ⚡ and push until the wait ends, at most 60m), 2026-12-27 (a turn that asks something or ends on `Done:` hands the turn back, whatever still runs)
 
 How detection, the runner-liveness probe, the caches and the phone sheet work:
 [docs/background-work.md](../background-work.md).
@@ -43,7 +43,12 @@ forever. Real data had a 3-day-old wait on a live pane.
   for multi-hour rollouts and backfills (2h released 1.6% of real waits while they still
   ran), short enough that a missed service or a hung wait surfaces the same day. A
   held alert is released within 60m (below), and a session with ⚡ files under Needs You
-  despite its wait, so a long hold only costs placement.
+  despite its wait, so a long hold only costs placement. The turn's own words outrank the
+  wait: one that asks something or ends on a `Done:` line files under Needs You even once
+  read. A demo page left open once kept a finished session in Running, and a question read
+  but not answered went back there while CI ran. In sessions active over the 30 days to
+  2026-12-27, 587 turns ended on a question with a wait live, and in 474 the wait started the
+  next turn before the user replied, so such a row moves between the two sections each round.
 - **A pending task counts only once the harness confirms it and a live runner backs it.**
   A Bash or Agent launch counts only when its `tool_result` confirms a task was created:
   without that, no notification will ever come (it was denied, or ran synchronously). Every pending task is then checked against reality: the
@@ -65,8 +70,8 @@ forever. Real data had a 3-day-old wait on a live pane.
   days, 3,517 of 11,237 turn ends (31%) ended with a wait pending. A finished turn's ⚡,
   push and banner are now held when all hold: the session has a live non-service wait its
   current Claude process launched (a fork's copied records and a previous process's tasks
-  can't wake it), the turn's final text asks nothing (no `?` near its end, no "Needs you"
-  line), and the turn was started by a task notification or an agent's hand-back, or ends
+  can't wake it), the turn's final text hands nothing back (no `?` near its end, no "Needs you"
+  line, no closing `Done:` line), and the turn was started by a task notification or an agent's hand-back, or ends
   on a `Running:` status line (a convention claude0 teaches every session itself, so the
   rule doesn't depend on one user's CLAUDE.md). The alert is released as if the turn had just ended once
   the session has sat `ready` 60s with no such wait (the grace covers the gap before the
@@ -105,6 +110,9 @@ forever. Real data had a 3-day-old wait on a live pane.
 - **A 30m or 12h release cap.** 30m releases 272 of the held turns while their wait still
   runs, mostly CI, Codex (its poll runs up to 90m) and backfill waits; 12h, the placement
   cap, would let a missed service or a wait on the user stay silent all day.
+- **Holding Running only for turns that end on a `Running:` line.** Of 638 turns that ended on
+  a live wait with no status line and no question, 536 carried on by themselves, so most would
+  sit in Needs You for nothing.
 - **Per-task `lsof`.** It gives the same answers, but its cost scales with the number of
   orphans (7 orphans took 807ms of a 985ms TUI launch, versus 118ms batched), and it spreads
   N snapshots across a second instead of taking one consistent one.

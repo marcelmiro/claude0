@@ -404,6 +404,24 @@ scenario("a sidebar comes back when its pane dies, keeps its width, and goes wit
   await until("the window to close", async () => (await windows(desk)) === 1, desk.screen);
 });
 
+scenario("a session with a command still running is listed by what its last message says", async (desk) => {
+  const alpha = await desk.session("ALPHA");
+  await alpha.message("Run exactly this Bash command in the background: sleep 100");
+  await alpha.sees(/do you want to proceed/i);
+  await alpha.keys("1");
+  await alpha.idle();
+  await desk.lists("RUNNING", ["ALPHA"]);
+  for (const [line, section] of [
+    ["Done: close me.", "NEEDS YOU"],
+    ["Running: the sleep, armed: its end", "RUNNING"],
+    ["Needs you: which colour?", "NEEDS YOU"],
+  ] as const) {
+    await alpha.message(`Reply with exactly this line: ${line}`);
+    await alpha.says(`assistant: ${line}`);
+    await desk.lists(section, ["ALPHA"]);
+  }
+});
+
 scenario("a restarted daemon takes over the sidebars on screen, keys included", async (desk) => {
   const alpha = await desk.session("ALPHA");
   await desk.session("BRAVO");

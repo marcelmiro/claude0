@@ -19,6 +19,7 @@ import { syncClaudeTitles } from "./claude-title";
 import { recordPeerAddresses } from "./peer-wake";
 import { loadNativeAddresses, parkedJobSessions } from "./session-state";
 import { linkForks } from "./fork-origin";
+import { handsBack, readTurnEnd } from "./turn-hold";
 import { traceCatch } from "./debug";
 
 type LiveRow = InboxSession & { real: NonNullable<InboxSession["real"]> };
@@ -35,7 +36,8 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   const livePanes = new Set((await listPanes()).map((p) => p.paneId));
   const parkedJobs = await parkedJobSessions();
   // A script Claude waits on (CI, a deploy, a review) hasn't handed you anything yet, so it
-  // holds the row in Running. A service (a dev server, a tunnel) did hand you the turn.
+  // holds the row in Running. A service (a dev server, a tunnel) did hand you the turn, and so did a
+  // turn whose last words say so (`handsBack`).
   const readyIds = sessions.filter((s) => s.tmuxPane && s.status === "ready").map((s) => s.id);
   const scriptWaits = readyIds.length ? await detectScriptWaits(readyIds) : new Map<string, ScriptWait>();
   const now = Date.now();
@@ -73,12 +75,13 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     const scriptWait = s.status === "ready" ? scriptWaits.get(s.id) : undefined;
     const waitSince = scriptWait === "wait" ? (p?.scriptSince ?? (p ? now : s.lastTurnAt ? +s.lastTurnAt : now)) : undefined;
     const unread = state.sessions[s.tmuxPane.paneId]?.needsAttention === true;
-    const eff = waitSince !== undefined && now - waitSince < SCRIPT_WAIT_CAP_MS && !unread ? "running" : s.status;
+    const held = waitSince !== undefined && now - waitSince < SCRIPT_WAIT_CAP_MS && !unread;
+    const eff = held && !(await turnHandsBack(parkedJobs.get(s.id) ?? s.id)) ? "running" : s.status;
     const statusChanged = p?.real?.status !== eff;
     // An observed transition stamps now: the transcript's lastTurnAt can lag or lie, so only
     // first sight falls back to it.
     let since = !p ? (s.lastTurnAt ? +s.lastTurnAt : now) : statusChanged ? now : p.since;
-    // Released by the cap: the turn ended when the wait began.
+    // Released by the cap or by what the turn said: the turn ended when the wait began.
     if (statusChanged && waitSince !== undefined && eff === "ready") since = waitSince;
     if (eff === "running" && statusChanged && p?.real?.status === "waiting" && p.runFrom !== undefined) {
       since = p.runFrom; // an approval or an answer resumes the run it paused
@@ -258,6 +261,18 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   await syncClaudeTitles(rows.flatMap((r) => (r.real && getSessionName(r.id, nameCache) ? [{ id: r.id, name: r.name }] : [])));
   // After the title sync, so a name claude0 just gave Claude is the one recorded.
   recordPeerAddresses(await loadNativeAddresses());
+}
+
+/** False when the turn can't be read: the next one is starting, or its last text isn't on file yet. */
+async function turnHandsBack(sessionId: string): Promise<boolean> {
+  try {
+    const path = await resolveTranscriptPath(sessionId);
+    const turn = path ? await readTurnEnd(path) : null;
+    return turn !== null && handsBack(turn.text);
+  } catch (err) {
+    traceCatch(err);
+    return false;
+  }
 }
 
 const PANE_CLOSED = { reason: "pane-closed" } as const;

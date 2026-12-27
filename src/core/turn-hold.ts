@@ -78,9 +78,23 @@ export function endsRunning(text: string): boolean {
   return /^[\s*>-]*Running:/.test(last);
 }
 
+/** An `Also possible:` line may follow it. A bare "Done." is an ordinary reply, often to one round of many. */
+function endsDone(text: string): boolean {
+  const last = text.split("\n").findLast((l) => l.trim() && !/^[\s*>-]*Also possible\b/i.test(l)) ?? "";
+  return /^[\s*>-]*Done[\s*]*[:—–-]/.test(last);
+}
+
+/**
+ * The turn's own words say the next move is yours, whatever still runs: the script may be a leftover
+ * page or watcher that nobody waits on.
+ */
+export function handsBack(text: string): boolean {
+  return asksUser(text) || endsDone(text);
+}
+
 /** An unreadable turn alerts. */
 export function holdsAlert(turn: TurnEnd | null, ownWait: boolean): boolean {
-  if (!ownWait || !turn || asksUser(turn.text)) return false;
+  if (!ownWait || !turn || handsBack(turn.text)) return false;
   return turn.harnessStarted || endsRunning(turn.text);
 }
 
