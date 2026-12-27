@@ -68,25 +68,27 @@ function prose(text: string): string {
     .replace(/https?:\/\/[^\s)]*[^\s).,;:!?]/g, "");
 }
 
+// The closing lines may be bold, italic, quoted or in a list; portkey reads the same ones (quick-answer.js).
 export function asksUser(text: string): boolean {
   const p = prose(text);
-  return p.slice(-300).includes("?") || /^[\s*>-]*Needs you\b/im.test(p);
+  return p.slice(-300).includes("?") || /^[\s*_>-]*Needs you\b/im.test(p);
 }
 
 export function endsRunning(text: string): boolean {
   const last = text.trim().split("\n").at(-1) ?? "";
-  return /^[\s*>-]*Running:/.test(last);
+  return /^[\s*_>-]*Running:/.test(last);
 }
 
 /** An `Also possible:` line may follow it. A bare "Done." is an ordinary reply, often to one round of many. */
 function endsDone(text: string): boolean {
-  const last = text.split("\n").findLast((l) => l.trim() && !/^[\s*>-]*Also possible\b/i.test(l)) ?? "";
-  return /^[\s*>-]*Done[\s*]*[:—–-]/.test(last);
+  const last = text.split("\n").findLast((l) => l.trim() && !/^[\s*_>-]*Also possible\b/i.test(l)) ?? "";
+  return /^[\s*_>-]*Done[\s*_]*[:—–-]/.test(last);
 }
 
 /**
  * The turn's own words say the next move is yours, whatever still runs: the script may be a leftover
- * page or watcher that nobody waits on.
+ * page or watcher that nobody waits on. A question counts beside a `Running:` line too: of 86 such turns,
+ * 56 asked it on that line and about half the rest were real, so a quoted one costs less than a hidden one.
  */
 export function handsBack(text: string): boolean {
   return asksUser(text) || endsDone(text);

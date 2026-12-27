@@ -16,6 +16,7 @@ test.each([
   ["both endings", "Also possible: a lint rule.\n\nNeeds you: merge? (I recommend yes)", REC],
   ["also possible before the last line", "Merged.\n\nAlso possible: a changelog entry.\n\nDone: close me.", ALSO],
   ["also possible after it", "Done: close me. \nAlso possible: a changelog entry.", ALSO],
+  ["in italics", "Done: close me.\n_Also possible: a changelog entry._", ALSO],
   ["a question with no recommendation", "Needs you: which colour?", ""],
   ["background work still running", "Also possible: a lint rule.\n\nRunning: CI, armed: a watcher", ""],
   ["plain done", "Merged.\n\nDone: close me.", ""],
