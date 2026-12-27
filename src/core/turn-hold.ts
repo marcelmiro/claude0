@@ -5,7 +5,7 @@
  */
 import { humanInput } from "./human-input";
 import { linesNewestFirst } from "./jsonl-reader";
-import { assistantText } from "./transcript";
+import { assistantText, recordToTurnBody } from "./transcript";
 import type { HeldAlert, SessionStatus } from "../types";
 import type { ScriptWaitEntry } from "./script-wait";
 import { parseRecord } from "./claude-formats";
@@ -58,6 +58,24 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
 }
 
 /**
+ * The last thing Claude said, "" for none. Unlike `readTurnEnd` it needs no start record: `/compact` and
+ * `/model` write records after the turn that no reply follows, and a turn that moved into a worktree has
+ * its start in another file (ADR 29).
+ */
+export async function lastReply(transcriptPath: string): Promise<string> {
+  try {
+    for (const line of linesNewestFirst(transcriptPath)) {
+      const rec = parseRecord(line);
+      const text = rec ? assistantText(rec) : "";
+      if (rec && text && recordToTurnBody(rec)) return text; // null for Claude Code's own filler
+    }
+  } catch (err) {
+    traceCatch(err);
+  }
+  return "";
+}
+
+/**
  * Drops code and URLs, whose `?` asks nothing. A URL stops before a closing `)` or trailing
  * punctuation, which belong to the sentence: `[PR](https://…)?` still asks.
  */
@@ -68,19 +86,35 @@ function prose(text: string): string {
     .replace(/https?:\/\/[^\s)]*[^\s).,;:!?]/g, "");
 }
 
+// The closing lines may be bold, italic, quoted or in a list; portkey reads the same ones (quick-answer.js).
 export function asksUser(text: string): boolean {
   const p = prose(text);
-  return p.slice(-300).includes("?") || /^[\s*>-]*Needs you\b/im.test(p);
+  return p.slice(-300).includes("?") || /^[\s*_>-]*Needs you\b/im.test(p);
 }
 
 export function endsRunning(text: string): boolean {
   const last = text.trim().split("\n").at(-1) ?? "";
-  return /^[\s*>-]*Running:/.test(last);
+  return /^[\s*_>-]*Running:/.test(last);
+}
+
+/** An `Also possible:` line may follow it. A bare "Done." is an ordinary reply, often to one round of many. */
+function endsDone(text: string): boolean {
+  const last = text.split("\n").findLast((l) => l.trim() && !/^[\s*_>-]*Also possible\b/i.test(l)) ?? "";
+  return /^[\s*_>-]*Done[\s*_]*[:—–-]/.test(last);
+}
+
+/**
+ * The turn's own words say the next move is yours, whatever still runs: the script may be a leftover
+ * page or watcher that nobody waits on. A question counts beside a `Running:` line too: of 86 such turns,
+ * 56 asked it on that line and about half the rest were real, so a quoted one costs less than a hidden one.
+ */
+export function handsBack(text: string): boolean {
+  return asksUser(text) || endsDone(text);
 }
 
 /** An unreadable turn alerts. */
 export function holdsAlert(turn: TurnEnd | null, ownWait: boolean): boolean {
-  if (!ownWait || !turn || asksUser(turn.text)) return false;
+  if (!ownWait || !turn || handsBack(turn.text)) return false;
   return turn.harnessStarted || endsRunning(turn.text);
 }
 

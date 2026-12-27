@@ -69,7 +69,7 @@ no single file shows:
   cron wake; only the second and third count as harness-started); a compaction's
   continuation record carries the stamp of the turn it continues, and a prompt typed
   mid-turn (a `queued_command` attachment) makes the turn yours (`readTurnEnd`).
-- The `Running:` and `Needs you` lines `holdsAlert` reads are claude0's own convention,
+- The `Running:`, `Needs you` and `Done:` lines `holdsAlert` reads are claude0's own convention,
   taught to every session in a pane by `src/session-context.md` (the SessionStart context),
   so the hold works the same for every user. `turn-hold.test.ts` feeds that file's
   templates to the parser, so the instruction and the parser change together.

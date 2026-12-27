@@ -4,8 +4,10 @@ import { tmpdir } from "os";
 import {
   asksUser,
   endsRunning,
+  handsBack,
   hasOwnWait,
   holdsAlert,
+  lastReply,
   readTurnEnd,
   stepHold,
   stillHolds,
@@ -19,6 +21,8 @@ test("the status lines every session is told to write (session-context.md) are t
   const needsYou = context.match(/`(Needs you: [^`]+)`/)?.[1];
   expect(running && endsRunning(`Report.\n\n${running}`)).toBe(true);
   expect(needsYou && asksUser(`Report.\n\n${needsYou}`)).toBe(true);
+  const done = context.match(/`(Done: [^`]+)`/)?.[1];
+  expect(done && handsBack(`Report.\n\n${done}`)).toBe(true);
 });
 
 let dir: string;
@@ -122,6 +126,44 @@ test.each<[string, object[], { text: string; harnessStarted: boolean } | null]>(
   expect(await readTurnEnd(transcript(records))).toEqual(turn);
 });
 
+const meta = (content: string) => ({ type: "user", message: { role: "user", content } });
+const done = say("Merged.\n\nDone: close me.");
+const summary = {
+  type: "user",
+  isCompactSummary: true,
+  message: { role: "user", content: "This session is being continued from a previous conversation…" },
+};
+
+test.each<[string, object[], string]>([
+  ["the turn's final text", [human("go"), say("Looking."), toolUse, toolResult, say("Pushed."), bookkeeping], "Pushed."],
+  [
+    "past a /compact",
+    [
+      human("go"),
+      done,
+      { type: "system", subtype: "compact_boundary" },
+      summary,
+      meta("<command-name>/compact</command-name>"),
+      meta("<local-command-stdout>Compacted</local-command-stdout>"),
+    ],
+    "Merged.\n\nDone: close me.",
+  ],
+  [
+    "past a /model",
+    [human("go"), done, meta("<command-name>/model</command-name>"), meta("<local-command-stdout>Set model</local-command-stdout>")],
+    "Merged.\n\nDone: close me.",
+  ],
+  ["of a turn whose start is in another directory's file", [toolResult, done], "Merged.\n\nDone: close me."],
+  ["past Claude Code's filler", [human("go"), done, say("No response requested.")], "Merged.\n\nDone: close me."],
+  ["none yet", [human("go"), toolUse, toolResult], ""],
+])("lastReply: %s", async (_name, records, text) => {
+  expect(await lastReply(transcript(records))).toBe(text);
+});
+
+test("lastReply: none in a missing file", async () => {
+  expect(await lastReply(`${dir}/missing.jsonl`)).toBe("");
+});
+
 test("readTurnEnd: a missing file is unreadable", async () => {
   expect(await readTurnEnd(`${dir}/missing.jsonl`)).toBeNull();
 });
@@ -150,6 +192,24 @@ test.each([
   expect(endsRunning(text)).toBe(ends);
 });
 
+test.each([
+  ["a Done line", "Merged.\n\nDone: close me.", true],
+  ["one with a dash", "Merged.\n\nDone — close me.", true],
+  ["a bold one", "**Done:** close me.", true],
+  ["an italic one", "_Done:_ close me.", true],
+  ["one above an italic optional idea", "Done: close me.\n_Also possible: a changelog entry._", true],
+  ["one above an optional idea", "Done: close me.\nAlso possible: a changelog entry.", true],
+  ["a question", "Merged. Should I also backfill?", true],
+  ["a Needs you line", "Needs you: merge #12 (I recommend yes)", true],
+  ["a Running line under a finished item", "Done: round 3 is pushed.\n\nRunning: CI, armed: ci-wait", false],
+  ["a question on a Running line", "Running: CI, armed: ci-wait. Also needs you: OK to open the ticket?", true],
+  ["a question above a Running line", "Should I also open the ticket?\n\nRunning: CI, armed: ci-wait", true],
+  ["a bare Done", "Done.", false],
+  ["done in prose", "Done with round 3; I'll report when CI finishes.", false],
+])("handsBack: %s", (_name, text, back) => {
+  expect(handsBack(text)).toBe(back);
+});
+
 test("holdsAlert: holds a harness-started or still-running turn that asks nothing, with an own wait", () => {
   const plain = "CI is still running; I'll report when it finishes.";
   const running = "Pushed.\n\nRunning: CI, ETA 8m, armed: ci-wait";
@@ -157,6 +217,7 @@ test("holdsAlert: holds a harness-started or still-running turn that asks nothin
   expect(holdsAlert({ text: running, harnessStarted: false }, true)).toBe(true);
   expect(holdsAlert({ text: plain, harnessStarted: false }, true)).toBe(false); // a turn you started
   expect(holdsAlert({ text: `${plain} Want me to merge?`, harnessStarted: true }, true)).toBe(false);
+  expect(holdsAlert({ text: "Merged.\n\nDone: close me.", harnessStarted: true }, true)).toBe(false);
   expect(holdsAlert({ text: plain, harnessStarted: true }, false)).toBe(false); // no wait of its own
   expect(holdsAlert(null, true)).toBe(false); // unreadable turn
 });

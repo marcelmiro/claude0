@@ -37,8 +37,11 @@ docblocks carry the implementation detail. Decisions:
   judged by label and command: `isServiceScript`), the session files under Needs You with
   `⏳`: an endless server must not hide a session that is asking you something. A wait
   holds Running for at most 12h (`SCRIPT_WAIT_CAP_MS`, `core/inbox-discovery.ts`), which
-  catches a service the check misses; the released row ages from when the wait began. An
-  unread (⚡) session files under Needs You whatever its wait.
+  catches a service the check misses; the released row ages from when the wait began. Two
+  things file it under Needs You whatever its wait: an unread ⚡, and a turn whose text hands
+  the turn back (`handsBack` over `lastReply`, `core/turn-hold.ts`): a question, a
+  `Needs you` line or a closing `Done:` line. The second still counts after you've read
+  it, so a leftover page can't hide a finished session, nor a CI wait an open question.
 - **`/clear`** hands a pane to a new session id; the daemon tick archives the old one into
   Recent (`replacedInPane`, `core/inbox-discovery.ts`). One that discovery reads as
   id-less is not a replacement — that's a lost pane→session mapping
