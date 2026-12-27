@@ -5,7 +5,7 @@
  */
 import { humanInput } from "./human-input";
 import { linesNewestFirst } from "./jsonl-reader";
-import { assistantText } from "./transcript";
+import { assistantText, recordToTurnBody } from "./transcript";
 import type { HeldAlert, SessionStatus } from "../types";
 import type { ScriptWaitEntry } from "./script-wait";
 import { parseRecord } from "./claude-formats";
@@ -67,7 +67,7 @@ export async function lastReply(transcriptPath: string): Promise<string> {
     for (const line of linesNewestFirst(transcriptPath)) {
       const rec = parseRecord(line);
       const text = rec ? assistantText(rec) : "";
-      if (text && text !== "No response requested.") return text; // Claude Code's own filler
+      if (rec && text && recordToTurnBody(rec)) return text; // null for Claude Code's own filler
     }
   } catch (err) {
     traceCatch(err);
