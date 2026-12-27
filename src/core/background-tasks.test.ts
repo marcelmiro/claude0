@@ -419,6 +419,8 @@ test.each([
   ["", "bun run convex:dev"],
   ["", "ngrok http 3000"],
   ["", "PORT=3000 bun app.ts"],
+  ["", "cd site && npx -y serve dist"],
+  ["", "tailscale serve 3000"],
 ])("isServiceScript: %s %s keeps running, so nothing waits on it", (label, command) => {
   expect(isServiceScript(label, command)).toBe(true);
 });
@@ -448,6 +450,12 @@ test.each([
   ["Push the Evos, Ngrok Core and Minitap lists", "awk -F'\\t' '$1 ~ /^(evos-7ed6|ngrok-61ef|minitap-e3b4)$/' all_apollo_lists.tsv"],
   ["Verify server-ledger fix on device", 'bash "$S/diagnose-insession.sh" 2>&1'],
   ["Run a marker command through the live route", "T=$(systemctl --user show -p EnvironmentFiles --value claude0-bridge | cut -d' ' -f1)"],
+  // Looking at a tailnet proxy, and a server inside a file the script writes.
+  ["Rerun three agent sessions with the new skill text", "python3 drive.py v2; tailscale serve status --json | jq -c '.Web|keys'"],
+  [
+    "Run three agent sessions",
+    "cat > provider.ts <<'EOF'\nBun.serve({ port: 9391 });\n// PORT=9391\nEOF\nbun provider.ts & python3 drive.py; kill %1",
+  ],
   // A screenshot job that builds, previews in its own background, shoots and exits.
   [
     "Screenshot every brief-screen scene on the base commit (twice) and on this branch",

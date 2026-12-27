@@ -289,10 +289,12 @@ const SERVICE_NOUN =
 // "Play the call through the real server": the server is the route, the run is a wait.
 const THROUGH_SERVER = /\bthrough (?:the|a|its)\b[^.]*\bserver\b/i;
 const SERVICE_COMMAND =
-  /(?<![A-Z0-9_])PORT=\d+|--port[ =]\d+|\bssm start-session\b|-L \d+:|\bvite(?![\w.-]|\s+build)|\b(next dev|serve)\b|\bngrok (http|tcp|tls|start)\b|(?<!-)\brun(?:\s+--?\w[\w-]*(?:=\S+|\s+(?!-|dev\b)\S+)?)*\s+dev(?![\w-])|\bconvex[: ]dev\b|(?:^|\s)bridge\s*(?:$|[;&|>])/;
+  /(?<![A-Z0-9_])PORT=\d+|--port[ =]\d+|\bssm start-session\b|-L \d+:|\bvite(?![\w.-]|\s+build)|\bnext dev\b|(?:^|[\n;&|(])\s*(?:[^\s;&|()]+\s+){0,3}serve\b(?!\s+(?:status|reset|--bg)\b|[.(=])|\bngrok (http|tcp|tls|start)\b|(?<!-)\brun(?:\s+--?\w[\w-]*(?:=\S+|\s+(?!-|dev\b)\S+)?)*\s+dev(?![\w-])|\bconvex[: ]dev\b|(?:^|\s)bridge\s*(?:$|[;&|>])/;
 // A command the script itself backgrounds (`server &`) runs beside a script that goes on to finish,
 // so it says nothing about the task. `2>&1` and `&>` are redirections, not `&`.
 const SELF_BACKGROUNDED = /(?:[^\n;&|()]|[<>]&|&>)+(?<![<>])&(?![&>])/g;
+// A file the script writes, not commands it runs. The rest of the `<<EOF` line stays.
+const HEREDOC = /<<-?\s*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?\s*\2(?=\n|$)/g;
 const WAIT_VERB = /^\s*(background[- ])?(wait|poll|watch|monitor)\b/i;
 // Every "Boot …" label on disk launched a server, most with no port in the command.
 const SERVICE_VERB = /^\s*boot\b/i;
@@ -303,7 +305,7 @@ export function isServiceScript(label: string, command: string): boolean {
   return (
     SERVICE_VERB.test(label) ||
     (SERVICE_NOUN.test(label) && !THROUGH_SERVER.test(label)) ||
-    SERVICE_COMMAND.test(command.replace(SELF_BACKGROUNDED, ""))
+    SERVICE_COMMAND.test(command.replace(HEREDOC, "$3").replace(SELF_BACKGROUNDED, ""))
   );
 }
 
