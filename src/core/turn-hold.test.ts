@@ -7,6 +7,7 @@ import {
   handsBack,
   hasOwnWait,
   holdsAlert,
+  lastReply,
   readTurnEnd,
   stepHold,
   stillHolds,
@@ -123,6 +124,44 @@ test.each<[string, object[], { text: string; harnessStarted: boolean } | null]>(
   ["one with no text yet: unreadable, not the turn before", [notification, say("Round done."), human("stop"), toolUse, toolResult], null],
 ])("readTurnEnd: %s", async (_name, records, turn) => {
   expect(await readTurnEnd(transcript(records))).toEqual(turn);
+});
+
+const meta = (content: string) => ({ type: "user", message: { role: "user", content } });
+const done = say("Merged.\n\nDone: close me.");
+const summary = {
+  type: "user",
+  isCompactSummary: true,
+  message: { role: "user", content: "This session is being continued from a previous conversation…" },
+};
+
+test.each<[string, object[], string]>([
+  ["the turn's final text", [human("go"), say("Looking."), toolUse, toolResult, say("Pushed."), bookkeeping], "Pushed."],
+  [
+    "past a /compact",
+    [
+      human("go"),
+      done,
+      { type: "system", subtype: "compact_boundary" },
+      summary,
+      meta("<command-name>/compact</command-name>"),
+      meta("<local-command-stdout>Compacted</local-command-stdout>"),
+    ],
+    "Merged.\n\nDone: close me.",
+  ],
+  [
+    "past a /model",
+    [human("go"), done, meta("<command-name>/model</command-name>"), meta("<local-command-stdout>Set model</local-command-stdout>")],
+    "Merged.\n\nDone: close me.",
+  ],
+  ["of a turn whose start is in another directory's file", [toolResult, done], "Merged.\n\nDone: close me."],
+  ["past Claude Code's filler", [human("go"), done, say("No response requested.")], "Merged.\n\nDone: close me."],
+  ["none yet", [human("go"), toolUse, toolResult], ""],
+])("lastReply: %s", async (_name, records, text) => {
+  expect(await lastReply(transcript(records))).toBe(text);
+});
+
+test("lastReply: none in a missing file", async () => {
+  expect(await lastReply(`${dir}/missing.jsonl`)).toBe("");
 });
 
 test("readTurnEnd: a missing file is unreadable", async () => {

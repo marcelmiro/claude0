@@ -19,7 +19,7 @@ import { syncClaudeTitles } from "./claude-title";
 import { recordPeerAddresses } from "./peer-wake";
 import { loadNativeAddresses, parkedJobSessions } from "./session-state";
 import { linkForks } from "./fork-origin";
-import { handsBack, readTurnEnd } from "./turn-hold";
+import { handsBack, lastReply } from "./turn-hold";
 import { traceCatch } from "./debug";
 
 type LiveRow = InboxSession & { real: NonNullable<InboxSession["real"]> };
@@ -263,12 +263,10 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   recordPeerAddresses(await loadNativeAddresses());
 }
 
-/** False when the turn can't be read: the next one is starting, or its last text isn't on file yet. */
 async function turnHandsBack(sessionId: string): Promise<boolean> {
   try {
     const path = await resolveTranscriptPath(sessionId);
-    const turn = path ? await readTurnEnd(path) : null;
-    return turn !== null && handsBack(turn.text);
+    return path !== null && handsBack(await lastReply(path));
   } catch (err) {
     traceCatch(err);
     return false;

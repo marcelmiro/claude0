@@ -58,6 +58,24 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
 }
 
 /**
+ * The last thing Claude said, "" for none. Unlike `readTurnEnd` it needs no start record: `/compact` and
+ * `/model` write records after the turn that no reply follows, and a turn that moved into a worktree has
+ * its start in another file (ADR 29).
+ */
+export async function lastReply(transcriptPath: string): Promise<string> {
+  try {
+    for (const line of linesNewestFirst(transcriptPath)) {
+      const rec = parseRecord(line);
+      const text = rec ? assistantText(rec) : "";
+      if (text && text !== "No response requested.") return text; // Claude Code's own filler
+    }
+  } catch (err) {
+    traceCatch(err);
+  }
+  return "";
+}
+
+/**
  * Drops code and URLs, whose `?` asks nothing. A URL stops before a closing `)` or trailing
  * punctuation, which belong to the sentence: `[PR](https://…)?` still asks.
  */
