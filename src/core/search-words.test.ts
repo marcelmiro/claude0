@@ -61,6 +61,7 @@ test("an id matches whole, with or without its hyphen, and is never guessed at",
   expect(lit("see ENG-2687 today", "eng-2687")).toEqual(["ENG-2687"]);
   expect(lit("see ENG-2687 today", "eng-26")).toEqual(["ENG-2687"]);
   expect(lit("see TF-1639 today", "tf1639")).toEqual(["TF-1639"]);
+  expect(lit("see TF-1639 today", "tf16")).toEqual(["TF-1639"]);
   expect(lit("see TF-1639 today", "tf-1638")).toBeNull();
   expect(lit("see TF-1639 today", "tf1638")).toBeNull();
   expect(lit("gpt-45 and then gpt-4 itself", "gpt-4")).toEqual(["gpt-4"]);

@@ -116,6 +116,7 @@ export function waysFor(phrase: string[], vocabulary: Vocabulary, found: (way: W
     if (inflections.length) tryWay(anyOf(inflections, STEM));
   }
   if (word.length > 1) literal = tryWay(starting(phrase)) || literal;
+  if (id?.[1] && id[2] && id[2].length > 1) literal = tryWay(starting([id[1], id[2]])) || literal;
   if (!literal && single && word.length > 3 && !/\p{N}/u.test(word)) {
     const near = nearby(word, vocabulary.terms);
     if (near.length) tryWay(anyOf(near, TYPO));
