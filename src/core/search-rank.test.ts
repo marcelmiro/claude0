@@ -129,3 +129,18 @@ test("a row says where it matched: name and passage together, the branch when no
   expect(firstMatch("notifcation")).toMatchObject({ name: ["Notification"], passage: ["Notifications"] });
   expect(search.find("").match(search.all[0]!)).toBeUndefined();
 });
+
+test("an index commit in the middle of a search credits no session with another's words", () => {
+  let commits = 0;
+  const moving = buildSearch(search.all, {
+    version: () => String(commits),
+    passages: () => [{ id: 1, session: commits ? "s1" : "s0", chars: 6 }],
+    find: () => {
+      commits ||= 1; // the passage id now belongs to another session
+      return [1];
+    },
+    text: () => "quokka",
+    terms: () => ["quokka"],
+  });
+  expect(moving.find("quokka").entries.map((e) => e.sessionId)).toEqual(["s1"]);
+});

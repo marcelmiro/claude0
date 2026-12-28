@@ -163,7 +163,16 @@ export function buildSearch(all: SearchEntry[], index: ProseIndex = searchIndex)
     return { ways, passages, amount, idf: Math.log(1 + (entries.length - sessions + 0.5) / (sessions + 0.5)) };
   }
 
+  /** Again when the index moved during it: an id read before a commit can be another session's after it. */
   function find(query: string): Found {
+    for (let tries = 1; ; tries++) {
+      const version = index.version();
+      const found = findOnce(query, version);
+      if (tries === 3 || index.version() === version) return found;
+    }
+  }
+
+  function findOnce(query: string, version: string | null): Found {
     const scopes: string[] = [];
     const phrases: string[][] = [];
     for (const token of query.toLowerCase().split(/\s+/)) {
@@ -199,7 +208,8 @@ export function buildSearch(all: SearchEntry[], index: ProseIndex = searchIndex)
     const { owner } = readProse();
     const best = new Map<number, { id: number; sum: number }>();
     for (const [id, sum] of together) {
-      const i = owner.get(id)!;
+      const i = owner.get(id);
+      if (i === undefined) continue;
       if (sum > (best.get(i)?.sum ?? 0)) best.set(i, { id, sum });
     }
 
@@ -225,7 +235,8 @@ export function buildSearch(all: SearchEntry[], index: ProseIndex = searchIndex)
       match(entry) {
         const i = position.get(entry.sessionId);
         const id = i === undefined ? undefined : best.get(i)?.id;
-        return matchIn(entry, (id === undefined ? undefined : index.text(id)) ?? "", looked);
+        const prose = id !== undefined && index.version() === version ? index.text(id) : undefined;
+        return matchIn(entry, prose ?? "", looked);
       },
     };
   }

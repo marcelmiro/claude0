@@ -138,7 +138,7 @@ after a reload adds about 80ms, mostly for the words typos are looked up in.
 - **`Found.match` comes after the page cut**: it reads a passage per row, and the bridge ranks every
   session.
 - **Passage ids are reused** once a file's rows are dropped, so the map from passage to session is read
-  again whenever the index changes (`ProseIndex.version`), even between two keystrokes.
+  again whenever the index changes (`ProseIndex.version`), and a search it changed under runs again.
 - **The words typos and inflections are looked up in are as old as the entries** (15s): a word first
   said since is found, but only as typed.
 - **Readers open read-only and lazily**, and re-open when the file's inode changes (a rebuild
