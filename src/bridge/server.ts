@@ -1766,7 +1766,9 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
       const list: unknown[] = entries.slice(0, NET_TRACE_CAP);
       for (const e of list) {
         const tag = isRecord(e) && e.kind === "wait" ? "wait-trace" : isRecord(e) && e.kind === "search" ? "search-open" : "net-trace";
-        console.error(`${tag}: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);
+        const device = deviceOf(req);
+        const line = tag === "search-open" && isRecord(e) ? { device, ...e } : { device, entry: e }; // flat, as the sidebar logs its own
+        console.error(`${tag}: ${JSON.stringify(line).slice(0, 500)}`);
       }
     }
     return json({ ok: true });
