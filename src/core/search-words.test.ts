@@ -22,7 +22,7 @@ test("words are split as the index splits them", () => {
   const db = new Database(":memory:");
   db.exec("CREATE VIRTUAL TABLE t USING fts5(x, tokenize='unicode61 remove_diacritics 2')");
   db.exec("CREATE VIRTUAL TABLE v USING fts5vocab(t, 'row')");
-  const odd = "Café PINGÜÍ l·l ENG-2687 it's naïve foo_bar a/b.ts #212 C++ 🚀rocket x²";
+  const odd = "Café PINGÜÍ l·l ENG-2687 it's naïve foo_bar a/b.ts #212 C++ 🚀rocket x² 검색 ΆΛΦΑ мой за\u0301мок がんばれ 搜索";
   db.run("INSERT INTO t VALUES (?)", [odd]);
   const indexed = db.query<{ term: string }, []>("SELECT term FROM v").all();
   db.close();

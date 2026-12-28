@@ -6,9 +6,12 @@ const STEM = 0.65;
 const PREFIX = 0.4;
 const TYPO = 0.5;
 
+/** unicode61 takes the accents off Latin letters only: "검", "ά" and "й" stay whole. */
 const fold = (text: string) =>
   text
     .normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC")
     .replace(/\p{M}+/gu, "")
     .toLowerCase();
 
