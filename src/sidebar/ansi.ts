@@ -69,7 +69,6 @@ export function truncate(s: string, w: number): string {
   return out + ellipsis;
 }
 
-// Portkey's labels, so one session reads one age on both surfaces.
 /** `text` cut to `width` in `color`, with the words a search matched in peach. */
 export function lit(text: string, hits: HitSpan[] | undefined, color: string, width: number): string {
   const shown = truncate(text, width);
@@ -85,6 +84,7 @@ export function lit(text: string, hits: HitSpan[] | undefined, color: string, wi
   return out + fg(color, shown.slice(at));
 }
 
+// Portkey's labels, so one session reads one age on both surfaces.
 export function fmtAge(at: number, now: number): string {
   return formatTimeAgo(at, { now });
 }

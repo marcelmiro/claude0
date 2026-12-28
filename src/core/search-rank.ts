@@ -29,7 +29,7 @@ const RECENCY_HALF_LIFE_DAYS = 30;
 /** Share of the best session's matched weight below which a session is no result. */
 const KEEP = 0.3;
 
-export interface Found {
+interface Found {
   /** Best first; newest first when the query has no words. */
   entries: SearchEntry[];
   /** Reads the session's passage, so call it only for rows about to be shown. */

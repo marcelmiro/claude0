@@ -298,8 +298,8 @@ key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
   and the whole conversation through the search index ([search](search.md)); while the
   index's first build runs, the query line shows `indexing N%` instead of the count. The list stops at 50 rows with a "+N more — keep typing" line
   (past ~20 rows typing narrows faster than scrolling). Rows show a state glyph (● needs you / running, ☾ snoozed with
-  its wake, ✗ blocked, ✓ recent), and the match snippet when the match was in the
-  conversation, else `repo/branch`. **Enter previews** the selected result
+  its wake, ✗ blocked, ✓ recent), and where the words matched
+  ([search](search.md#what-a-row-shows)), else `repo/branch`. **Enter previews** the selected result
   ([preview](preview.md)) with find seeded from the words it matched; the search stays as it was
   when the popup closes. **Enter in the preview opens whatever the state**
   ([ADR 35](adr/0035-enter-never-refiles-a-parked-or-recent-row.md)): a live session's
