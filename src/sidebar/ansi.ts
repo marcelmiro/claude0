@@ -3,6 +3,7 @@
  * background must survive its inner color changes.
  */
 
+import type { HitSpan } from "../types";
 import { TICKET_ID_SOURCE } from "../core/git";
 import { formatTimeAgo } from "../shared/time-ago";
 
@@ -69,6 +70,21 @@ export function truncate(s: string, w: number): string {
 }
 
 // Portkey's labels, so one session reads one age on both surfaces.
+/** `text` cut to `width` in `color`, with the words a search matched in peach. */
+export function lit(text: string, hits: HitSpan[] | undefined, color: string, width: number): string {
+  const shown = truncate(text, width);
+  const end = shown === text ? text.length : shown.length - 1; // the "…" stands for the rest
+  let out = "";
+  let at = 0;
+  for (const [from, to] of hits ?? []) {
+    if (from < at || from >= end) continue;
+    const stop = Math.min(to, end);
+    out += fg(color, shown.slice(at, from)) + fg(C.peach, shown.slice(from, stop));
+    at = stop;
+  }
+  return out + fg(color, shown.slice(at));
+}
+
 export function fmtAge(at: number, now: number): string {
   return formatTimeAgo(at, { now });
 }

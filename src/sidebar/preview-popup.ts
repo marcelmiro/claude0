@@ -7,6 +7,7 @@ import { popupGeometry, previewPath, type PreviewFile } from "../preview/viewer"
 import { errorText } from "../shared/error-text.js";
 import { C } from "./ansi";
 import type { SearchMode } from "./modes";
+import type { SearchHit } from "./search-protocol";
 import { openSession } from "./navigate";
 import { paint, showFlash } from "./paint";
 import type { Sidebar, WinState } from "./state";
@@ -47,17 +48,28 @@ async function openPreview(sb: Sidebar, win: WinState, file: PreviewFile): Promi
   }
 }
 
+/** The words as the conversation has them: a query's typo or half-typed word isn't in it to find. */
+function findFor(h: SearchHit): string {
+  const { text, hits } = h.match?.passage ?? { text: "", hits: [] };
+  return [...new Set(hits.map(([from, to]) => text.slice(from, to).toLowerCase()))].join(" ");
+}
+
 export function previewSearch(sb: Sidebar, win: WinState, search: SearchMode): Promise<void> {
   win.previewed = search.hits;
   const ids = search.hits.map((h) => h.sessionId);
-  return openPreview(sb, win, { ids, index: Math.min(search.cursor, ids.length - 1), query: search.query });
+  const index = Math.min(search.cursor, ids.length - 1);
+  // docs/search.md § What was opened
+  console.error(
+    `search-open: ${JSON.stringify({ surface: "sidebar", q: search.query, rank: index + 1, total: search.total, id: ids[index] })}`,
+  );
+  return openPreview(sb, win, { ids, index, finds: search.hits.map(findFor) });
 }
 
 // Reopening a parked or recent row is b / e, not Enter (ADR 35).
 export function previewInbox(sb: Sidebar, win: WinState, id: string): Promise<void> {
   const rows = win.visible.filter((v) => v.section === "parked" || v.section === "done");
   const ids = rows.map((v) => v.id);
-  return openPreview(sb, win, { ids, index: Math.max(0, ids.indexOf(id)), query: "" });
+  return openPreview(sb, win, { ids, index: Math.max(0, ids.indexOf(id)), finds: [] });
 }
 
 /** The popup shows another session: the selector follows it. */

@@ -7,7 +7,7 @@ import type { SlimTurn, Written } from "../types";
 import { parseInput } from "../sidebar/input";
 import { C, fg } from "../sidebar/ansi";
 import { paintLine, plain, renderTranscript, type Doc, type Highlight } from "./render";
-import { isRecord, num, str, strings } from "../core/parse";
+import { isRecord, num, strings } from "../core/parse";
 import { traceCatch } from "../core/debug";
 import { errorText } from "../shared/error-text.js";
 
@@ -15,14 +15,14 @@ export interface PreviewFile {
   /** session ids, in the order the sidebar lists them */
   ids: string[];
   index: number;
-  /** The search query, which seeds find, or "" from the inbox. */
-  query: string;
+  /** What seeds find in each: the words a search matched, or nothing from the inbox. */
+  finds: string[];
 }
 
 function parsePreviewFile(v: unknown): PreviewFile | null {
   const ids = isRecord(v) ? strings(v.ids) : undefined;
   if (!isRecord(v) || !ids?.length) return null;
-  return { ids, index: num(v.index) ?? 0, query: str(v.query) ?? "" } satisfies Written<PreviewFile>;
+  return { ids, index: num(v.index) ?? 0, finds: strings(v.finds) ?? [] } satisfies Written<PreviewFile>;
 }
 
 export const previewPath = (windowId: string) => `${PATHS.dir}/preview/${windowId}.json`;
@@ -166,7 +166,8 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
   }
   const { ids } = preview;
   let idx = Math.max(0, Math.min(preview.index, ids.length - 1));
-  let query = preview.query.trim();
+  const seed = (i: number) => preview.finds[i] ?? "";
+  let query = seed(idx);
   let editing: string | null = null; // the find line being typed
   let top = 0;
   let matches: Match[] = [];
@@ -353,6 +354,7 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
   async function flip(dir: 1 | -1): Promise<void> {
     const next = idx + dir;
     if (next < 0 || next >= ids.length) return;
+    if (query === seed(idx)) query = seed(next); // a find typed here goes along
     idx = next;
     void send(`preview-cursor ${windowId} ${ids[idx]!}`);
     await show(true);

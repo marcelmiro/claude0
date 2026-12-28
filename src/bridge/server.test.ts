@@ -12,6 +12,7 @@ import { EVENTS_DIR } from "../core/hook-events";
 import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
 import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
+import { buildSearch } from "../core/search-rank";
 import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
 import { lastPageOpens } from "../core/page-builds";
 import { isRecord, parseJson } from "../core/parse";
@@ -34,25 +35,32 @@ afterAll(() => {
 const get = (path: string) => fetch(`${base}${path}`);
 const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
 
-test("a saved send can find its exact session beyond the first page of History", async () => {
-  const entries = Array.from({ length: 55 }, (_, i) => ({
-    sessionId: `old-${i}`,
-    projectPath: "",
-    fullPath: "",
-    baseRepoPath: "",
-    repo: "example",
-    branch: "",
-    firstPrompt: "",
-    name: "",
-    modified: new Date(1000 - i),
-    searchText: "",
-    isActive: true,
-  }));
-  const ids = async (query: string) => (await historyPayload(new URLSearchParams(query), entries)).rows.map((row) => row.id);
-  expect(await ids("")).not.toContain("old-54");
-  expect(await ids("id=old-54")).toEqual(["old-54"]);
-  expect(await ids("id=old-5")).toEqual(["old-5"]);
-  expect(await ids("id=old-")).toEqual([]);
+test("History pages through every match, and an id finds any session, one a program started included", async () => {
+  const search = buildSearch(
+    Array.from({ length: 56 }, (_, i) => ({
+      sessionId: `old-${i}`,
+      projectPath: "",
+      baseRepoPath: "",
+      repo: "example",
+      branch: "",
+      firstPrompt: "tune the xylophone",
+      name: "",
+      modified: new Date(1000 - i),
+      isActive: true,
+      automated: i === 55,
+    })),
+  );
+  const page = async (query: string) => {
+    const { rows, total, next } = await historyPayload(new URLSearchParams(query), search);
+    return { first: rows[0]?.id, rows: rows.length, total, next };
+  };
+  for (const q of ["", "q=xylophone&"]) {
+    expect(await page(q)).toEqual({ first: "old-0", rows: 50, total: 55, next: 50 });
+    expect(await page(`${q}offset=50`)).toEqual({ first: "old-50", rows: 5, total: 55, next: null });
+  }
+  expect((await page("id=old-54")).first).toBe("old-54");
+  expect((await page("id=old-55")).first).toBe("old-55");
+  expect((await page("id=old-")).rows).toBe(0);
 });
 
 test("two History requests at once share one read of the transcripts", async () => {

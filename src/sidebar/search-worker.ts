@@ -3,7 +3,8 @@
  * session's entry plateaus near 210MB RSS (allocator retention, not live heap), so the worker exits
  * after IDLE_MS without a query. stdin closing (the daemon died) also ends it.
  */
-import { addContentSnippets, loadAllSessions, searchEntries, type SearchEntry } from "../core/search";
+import { loadAllSessions } from "../core/search";
+import { buildSearch, type SessionSearch } from "../core/search-rank";
 import { parseSearchRequest, type SearchHit, type SearchRequest, type SearchResponse } from "./search-protocol";
 import { indexProgress } from "../core/search-index";
 import { loadNameCache } from "../core/names";
@@ -13,12 +14,11 @@ import { traceCatch } from "../core/debug";
 const STALE_MS = 15_000;
 const IDLE_MS = 10 * 60_000;
 
-function runQuery(entries: SearchEntry[], q: string, limit: number): { total: number; hits: SearchHit[] } {
-  const { results, total } = searchEntries(entries, q, limit);
-  addContentSnippets(results);
+function runQuery(search: SessionSearch, q: string, limit: number): { total: number; hits: SearchHit[] } {
+  const found = search.find(q);
   return {
-    total,
-    hits: results.map((e) => ({
+    total: found.entries.length,
+    hits: found.entries.slice(0, limit).map((e) => ({
       sessionId: e.sessionId,
       name: e.name,
       firstPrompt: e.firstPrompt,
@@ -26,23 +26,23 @@ function runQuery(entries: SearchEntry[], q: string, limit: number): { total: nu
       branch: e.branch,
       projectPath: e.projectPath,
       modified: e.modified.getTime(),
-      ...(e.matchSnippet ? { matchSnippet: e.matchSnippet } : {}),
+      match: found.match(e),
     })),
   };
 }
 
 export async function searchWorker(): Promise<void> {
-  let entries: SearchEntry[] | null = null;
+  let search: SessionSearch | null = null;
   let loadedAt = 0;
   let reloading: Promise<void> | null = null;
 
-  async function load(): Promise<void> {
+  async function load(): Promise<SessionSearch> {
     const t0 = performance.now();
     // Live state is the renderer's to overlay: it holds the inbox.
     const next = await loadAllSessions(await loadNameCache(), []);
-    entries = next;
     loadedAt = Date.now();
     console.error(`[search-worker] loaded ${next.length} sessions in ${Math.round(performance.now() - t0)}ms`);
+    return buildSearch(next);
   }
 
   let idle: ReturnType<typeof setTimeout> | null = null;
@@ -58,9 +58,12 @@ export async function searchWorker(): Promise<void> {
   async function answer(req: SearchRequest): Promise<void> {
     armIdle();
     try {
-      if (!entries) await load();
-      else if (!reloading && Date.now() - loadedAt > STALE_MS) {
+      search ??= await load();
+      if (!reloading && Date.now() - loadedAt > STALE_MS) {
         reloading = load()
+          .then((next) => {
+            search = next;
+          })
           .catch((err: unknown) => {
             traceCatch(err);
           })
@@ -69,7 +72,7 @@ export async function searchWorker(): Promise<void> {
           });
       }
       const t0 = performance.now();
-      const { total, hits } = runQuery(entries ?? [], req.q, req.limit);
+      const { total, hits } = runQuery(search, req.q, req.limit);
       const indexing = indexProgress();
       const res: SearchResponse = { seq: req.seq, total, hits, ...(indexing !== null ? { indexing } : {}) };
       process.stdout.write(`${JSON.stringify(res)}\n`);

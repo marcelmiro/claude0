@@ -274,7 +274,7 @@ already at the top after tapping +, then **All** repos A–Z (`NewSession`).
   counting each repo's project folder in `~/.claude/projects` plus its managed worktrees'
   (`recentRepos`, `core/recent-repos.ts`). It is stat-only and runs inside the `/repos`
   cache, which sets `recent` (rank) on those base rows. History's repo chips use the same
-  rank (`repoRank`). There is no config pin: Recent replaced `repositories.priority`.
+  rank (`repoRank`) until a search orders them by matches. There is no config pin: Recent replaced `repositories.priority`.
 - **A repo's name launches its base checkout in one tap.** In All, a trailing count is a
   separate 64px target that opens the worktrees in place. They are newest HEAD commit first
   (`discoverRepos` → `commitTimes`), each launchable. A detached worktree is named by its
