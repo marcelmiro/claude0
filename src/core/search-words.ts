@@ -175,7 +175,7 @@ export function cutPassage(text: string, looked: Looked[]): { text: string; hits
   for (const m of marks) {
     const best = new Map<number, number>();
     for (const o of marks) {
-      if (o.from >= m.from && o.to <= m.from + IN_VIEW - BEFORE) best.set(o.word, Math.max(best.get(o.word) ?? 0, o.value));
+      if (o === m || (o.from >= m.from && o.to <= m.from + IN_VIEW - BEFORE)) best.set(o.word, Math.max(best.get(o.word) ?? 0, o.value));
     }
     const sum = [...best.values()].reduce((a, b) => a + b, 0);
     if (sum > most) [first, most] = [m, sum];

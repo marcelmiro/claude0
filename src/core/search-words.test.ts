@@ -76,6 +76,10 @@ test("a passage is cut where most of the query is, its match near the left edge"
   expect(cut.hits[0]![1]).toBeLessThanOrEqual(45); // what a phone row shows
 });
 
+test("a matched word longer than the view still gets its passage", () => {
+  expect(lit("Fixed HttpClientConnectionConfigurationException after it", "http")).toEqual(["HttpClientConnectionConfigurationException"]);
+});
+
 test("a passage starts at the word that says the most when both don't fit in view", () => {
   const text = `it did raise one runtime point that I will weigh once more after the wake prompt`;
   const looked = look(text, "did wake").map((l, i) => ({ ...l, idf: i ? 3 : 1 }));
