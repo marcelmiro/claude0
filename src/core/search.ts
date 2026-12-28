@@ -142,9 +142,14 @@ async function readHeader(path: string, sessionId: string): Promise<TranscriptEn
   let firstPrompt = "";
   let automated: boolean | null = null;
 
+  // Whole lines, since an opening prompt can hold a long paste. A fork's copy of its parent isn't
+  // counted: who started the fork is only in its own records, after that copy.
+  let sinceCwd = 0;
   /** False for a subagent's transcript. */
   const take = (line: string): boolean => {
     const record = parseRecord(line);
+    const own = !record?.sessionId || record.sessionId === sessionId;
+    if (projectPath && own) sinceCwd += line.length + 1;
     if (!record) return true;
     if (!projectPath && record.cwd) {
       if (record.isSidechain) return false;
@@ -152,14 +157,11 @@ async function readHeader(path: string, sessionId: string): Promise<TranscriptEn
       gitBranch = record.gitBranch || "";
     }
     firstPrompt ||= openingTitle(record);
-    if (!record.sessionId || record.sessionId === sessionId) automated ??= startedByProgram(record);
+    if (own) automated ??= startedByProgram(record);
     return true;
   };
 
-  // Whole lines, since an opening prompt can hold a long paste.
-  let sinceCwd = 0;
   for await (const { line } of completeLines(path)) {
-    if (projectPath) sinceCwd += line.length + 1;
     if (!take(line)) return null;
     if ((projectPath && firstPrompt && automated !== null) || sinceCwd > 32768) break;
   }

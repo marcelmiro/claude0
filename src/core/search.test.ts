@@ -106,6 +106,11 @@ test("a session a program started is marked: a print run, another T3 thread's ag
     "by hand in t3": [own("by hand in t3", "t3-code", "fix the login"), own("by hand in t3", "t3-code", agent)],
     terminal: [own("terminal", "cli", "fix the login")],
     "your fork of an agent's": [own("agent", "t3-code", agent), own("your fork of an agent's", "cli", "now explain it")],
+    "a program's fork": [
+      own("terminal", "cli", "fix the login"),
+      ...Array.from({ length: 9 }, () => ({ ...own("terminal", "cli", "x".repeat(9000)), type: "assistant" })),
+      own("a program's fork", "sdk-cli", "summarize this"),
+    ],
   };
   for (const [id, lines] of Object.entries(files))
     writeFileSync(`${project}/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
@@ -115,8 +120,8 @@ test("a session a program started is marked: a print run, another T3 thread's ag
       .filter((r) => r.automated)
       .map((r) => r.sessionId)
       .sort(),
-  ).toEqual(["agent", "print"]);
-  expect(rows).toHaveLength(5);
+  ).toEqual(["a program's fork", "agent", "print"]);
+  expect(rows).toHaveLength(6);
 });
 
 test("a second load reads only what changed since the first, and forgets deleted sessions", async () => {
