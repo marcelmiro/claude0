@@ -130,6 +130,21 @@ test("a row says where it matched: name and passage together, the branch when no
   expect(search.find("").match(search.all[0]!)).toBeUndefined();
 });
 
+test("a word a session doesn't have leaves its other words marked, whether nobody has it or another repo does", () => {
+  const fix = { ...search.all[0]!, name: "", branch: "", automated: false };
+  const all = Array.from({ length: 40 }, (_, i) => ({
+    ...fix,
+    sessionId: `f${i}`,
+    repo: i ? "claude0" : "ink",
+    firstPrompt: i ? "fix the sidebar" : "fix the kubelet",
+  }));
+  const common = buildSearch(all, { version: () => null, passages: () => [], find: () => [], text: () => undefined, terms: () => [] });
+  for (const query of ["fix qqzzx", "repo:claude0 fix kubelet"]) {
+    const found = common.find(query);
+    expect(found.match(found.entries[0]!)?.passage?.hits, query).toEqual([[0, 3]]);
+  }
+});
+
 test("an index commit in the middle of a search credits no session with another's words", () => {
   let commits = 0;
   const moving = buildSearch(search.all, {

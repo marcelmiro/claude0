@@ -234,9 +234,12 @@ export function buildSearch(all: SearchEntry[], index: ProseIndex = searchIndex)
       entries: listed(order),
       match(entry) {
         const i = position.get(entry.sessionId);
-        const id = i === undefined ? undefined : best.get(i)?.id;
+        if (i === undefined) return undefined;
+        const id = best.get(i)?.id;
         const prose = id !== undefined && index.version() === version ? index.text(id) : undefined;
-        return matchIn(entry, prose ?? "", looked);
+        // Which words say too little to mark depends on the ones this session has.
+        const has = looked.filter((l) => l.amount[i]);
+        return matchIn(entry, prose ?? "", has);
       },
     };
   }

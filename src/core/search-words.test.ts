@@ -81,12 +81,6 @@ test("a matched word longer than the view still gets its passage", () => {
   expect(lit("Fixed HttpClientConnectionConfigurationException after it", "http")).toEqual(["HttpClientConnectionConfigurationException"]);
 });
 
-test("a word that matches nothing doesn't take the other words' marks away", () => {
-  const looked = look("fix the sidebar", "fix qqzzx").map((l, i) => ({ ...l, idf: i ? 7 : 1 }));
-  expect(looked[1]!.ways).toEqual([]);
-  expect(cutPassage("fix the sidebar", looked)?.hits).toEqual([[0, 3]]);
-});
-
 test("a passage starts at the word that says the most when both don't fit in view", () => {
   const text = `it did raise one runtime point that I will weigh once more after the wake prompt`;
   const looked = look(text, "did wake").map((l, i) => ({ ...l, idf: i ? 3 : 1 }));
