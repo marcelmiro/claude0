@@ -881,7 +881,8 @@ const FIXTURE_HISTORY: HistoryPayload = {
       restorable: "yes",
     },
   ],
-  before: null,
+  total: 6,
+  next: null,
   // cortex lives outside the configured repository roots here, so it gets no chip.
   repos: [
     { repo: "claude0", count: 4 },
@@ -889,22 +890,27 @@ const FIXTURE_HISTORY: HistoryPayload = {
   ],
 };
 
-// Each snippet carries the query word, so its highlight renders.
+// What a search for "resurrect" finds: in the name and the conversation, in the conversation alone,
+// and in a branch.
 const FIXTURE_HISTORY_SEARCH: HistoryPayload = {
   rows: [
     {
       ...FIXTURE_HISTORY.rows[1]!,
-      matchField: "firstPrompt",
-      matchSnippet: "…the resurrect map kept $HOME after a crash-restore…",
+      match: { name: [[0, 9]], passage: { text: "…and the resurrect map kept $HOME after a crash-restore…", hits: [[9, 18]] } },
     },
     {
       ...FIXTURE_HISTORY.rows[5]!,
-      matchField: "content",
-      matchSnippet: "…tested resurrect end-to-end after the threshold change…",
+      match: { passage: { text: "…I tested resurrect end-to-end after the threshold change…", hits: [[10, 19]] } },
+    },
+    {
+      ...FIXTURE_HISTORY.rows[2]!,
+      branch: "resurrect-diff-view",
+      match: { branch: [[0, 9]] },
     },
   ],
-  before: null,
-  repos: [{ repo: "claude0", count: 2 }],
+  total: 3,
+  next: null,
+  repos: [{ repo: "claude0", count: 3 }],
 };
 
 const FIXTURE_FAILED_RUN: ShellRun = {

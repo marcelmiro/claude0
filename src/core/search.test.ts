@@ -1,8 +1,7 @@
-import { test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { test, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { loadAllSessions, readSearchArtifacts, filterAndRankEntries, searchEntries, addContentSnippets, type SearchEntry } from "./search";
-import type { ContentIndex } from "./search-index";
+import { loadAllSessions, readSearchArtifacts } from "./search";
 
 let dir: string;
 let n = 0;
@@ -41,116 +40,6 @@ test("the last reply and turn time come from the transcript's newest turns, not 
     lastAssistant: "z".repeat(200) + "...",
     lastTurnAt: Date.parse("2026-07-01T12:01:00.000Z"),
   });
-});
-
-function mkEntry(over: Partial<SearchEntry>): SearchEntry {
-  const base: SearchEntry = {
-    sessionId: `s${n++}`,
-    projectPath: "/tmp/x",
-    fullPath: "/tmp/x.jsonl",
-    baseRepoPath: "/tmp/x",
-    repo: "",
-    branch: "",
-    firstPrompt: "",
-    name: "",
-    modified: new Date(),
-    searchText: "",
-    isActive: false,
-    ...over,
-  };
-  base.searchText = [base.firstPrompt, base.name, base.branch, base.repo].filter(Boolean).join(" ").toLowerCase();
-  return base;
-}
-
-test("repo-name match is capped: content match in another session outranks it", () => {
-  const repoOnly = mkEntry({ repo: "claude0" });
-  const contentHit = mkEntry({ repo: "throxy", firstPrompt: "refactor claude0 bridge auth" });
-  const ranked = filterAndRankEntries([repoOnly, contentHit], "claude0");
-  expect(ranked[0]!.sessionId).toBe(contentHit.sessionId);
-  expect(ranked).toHaveLength(2);
-});
-
-test("a first-prompt match shows the text around it; one in the name, branch or repo doesn't, since the row shows those", () => {
-  const hit = (over: Partial<SearchEntry>) => {
-    const [e] = filterAndRankEntries([mkEntry(over)], "poison");
-    return [e?.matchField, e?.matchSnippet];
-  };
-  const [before, after] = ["b".repeat(50), "a".repeat(50)];
-  expect(hit({ firstPrompt: `${before} home poisoning ${after}` })).toEqual([
-    "firstPrompt",
-    `…${before.slice(16)} home poisoning ${after.slice(0, 36)}…`,
-  ]);
-  expect(hit({ name: "Poison Fix" })).toEqual(["name", undefined]);
-  expect(hit({ branch: "poison" })).toEqual(["branch", undefined]);
-  expect(hit({ repo: "poison" })).toEqual(["repo", undefined]);
-});
-
-function fakeIndex(prose: Record<string, string>): ContentIndex & { snippetCalls: number } {
-  const idx = {
-    snippetCalls: 0,
-    hits: (word: string) => new Set(Object.keys(prose).filter((id) => prose[id]!.toLowerCase().includes(word))),
-    snippet: (id: string, word: string) => {
-      idx.snippetCalls++;
-      return prose[id]?.toLowerCase().includes(word) ? `…${prose[id]}…` : undefined;
-    },
-  };
-  return idx;
-}
-
-test("a word only in the conversation matches through the index, at the content tier", () => {
-  const e = mkEntry({ firstPrompt: "auth refactor" });
-  const other = mkEntry({ firstPrompt: "xylophone tuning" });
-  const index = fakeIndex({ [e.sessionId]: "and then we fixed the Xylophone bug" });
-  const { results } = searchEntries([e, other], "xylophone", 50, index);
-  expect(results.map((r) => r.sessionId)).toEqual([other.sessionId, e.sessionId]);
-  expect(results[1]!.matchField).toBe("content");
-});
-
-test("every word must match, each in metadata or the conversation", () => {
-  const e = mkEntry({ firstPrompt: "auth refactor" });
-  const index = fakeIndex({ [e.sessionId]: "the xylophone bug" });
-  expect(searchEntries([e], "auth xylophone", 50, index).total).toBe(1);
-  expect(searchEntries([e], "auth zeppelin", 50, index).total).toBe(0);
-});
-
-test("content snippets are fetched only for the rows passed in, not while ranking", () => {
-  const entries = Array.from({ length: 5 }, () => mkEntry({}));
-  const index = fakeIndex(Object.fromEntries(entries.map((e) => [e.sessionId, "the Xylophone bug"])));
-  const { results } = searchEntries(entries, "xylophone", 2, index);
-  expect(index.snippetCalls).toBe(0);
-  addContentSnippets(results, index);
-  expect(index.snippetCalls).toBe(2);
-  expect(results[0]!.matchSnippet).toContain("Xylophone");
-});
-
-test("repo: keeps the repos that start with it, in the given order without other words; a bare repo name excludes nothing", () => {
-  const newer = mkEntry({ repo: "claude0", firstPrompt: "fix resurrect", modified: new Date("2026-07-01") });
-  const elsewhere = mkEntry({ repo: "throxy", firstPrompt: "resurrect the claude0 bridge" });
-  const older = mkEntry({ repo: "claude0", modified: new Date("2026-01-01") });
-  const all = [newer, elsewhere, older];
-  const found = (query: string) => searchEntries(all, query).results.map((e) => e.sessionId);
-  expect(found("repo:claude0 resurrect")).toEqual([newer.sessionId]);
-  expect(found("claude0 resurrect")).toHaveLength(2);
-  expect(found("repo:cl")).toEqual([newer.sessionId, older.sessionId]);
-  expect(found("repo:")).toEqual(all.map((e) => e.sessionId)); // mid-typing
-});
-
-test("equal matches rank newest first, and total counts those past the page", () => {
-  const many = Array.from({ length: 7 }, (_, i) => mkEntry({ firstPrompt: "resurrect fix", modified: new Date(2026, 0, i + 1) }));
-  const { results, total } = searchEntries(many, "resurrect", 3);
-  expect(results.map((e) => e.modified.getDate())).toEqual([7, 6, 5]);
-  expect(total).toBe(7);
-});
-
-test("an empty or repo-only query drops the previous query's match provenance", () => {
-  const e = mkEntry({ repo: "r", firstPrompt: "fix the xylophone" });
-  searchEntries([e], "xylophone");
-  expect(e.matchSnippet).toBeDefined();
-  for (const q of ["", "repo:r"]) {
-    const [hit] = searchEntries([e], q).results;
-    expect(hit!.matchField).toBeUndefined();
-    expect(hit!.matchSnippet).toBeUndefined();
-  }
 });
 
 test("every session is listed with its name and first prompt, however late or long that is", async () => {
@@ -198,4 +87,63 @@ test("loading every session leaves the event loop free between batches: the brid
     clearInterval(other);
   }
   expect(turns).toBeGreaterThanOrEqual(4);
+});
+
+test("a session a program started is marked: a print run, another T3 thread's agent, but not one you started in T3", async () => {
+  const project = `${dir}/-home-x-dev-repo`;
+  mkdirSync(project);
+  const agent = '[T3 Code: the agent in T3 thread "a1" sent this message, not the user.] Review the diff';
+  const own = (id: string, entrypoint: string, content: string) => ({
+    type: "user",
+    cwd: "/home/x/dev/repo",
+    sessionId: id,
+    entrypoint,
+    message: { role: "user", content },
+  });
+  const files: Record<string, object[]> = {
+    print: [own("print", "sdk-cli", "summarize this")],
+    agent: [own("agent", "t3-code", agent)],
+    "by hand in t3": [own("by hand in t3", "t3-code", "fix the login"), own("by hand in t3", "t3-code", agent)],
+    terminal: [own("terminal", "cli", "fix the login")],
+    "your fork of an agent's": [own("agent", "t3-code", agent), own("your fork of an agent's", "cli", "now explain it")],
+    "a program's fork": [
+      own("terminal", "cli", "fix the login"),
+      ...Array.from({ length: 9 }, () => ({ ...own("terminal", "cli", "x".repeat(9000)), type: "assistant" })),
+      own("a program's fork", "sdk-cli", "summarize this"),
+    ],
+  };
+  for (const [id, lines] of Object.entries(files))
+    writeFileSync(`${project}/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const rows = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
+  expect(
+    rows
+      .filter((r) => r.automated)
+      .map((r) => r.sessionId)
+      .sort(),
+  ).toEqual(["a program's fork", "agent", "print"]);
+  expect(rows).toHaveLength(6);
+});
+
+test("a second load reads only what changed since the first, and forgets deleted sessions", async () => {
+  const project = `${dir}/-home-x-dev-repo`;
+  mkdirSync(project);
+  const line = (text: string, timestamp: string) =>
+    JSON.stringify({ type: "user", cwd: "/home/x/dev/repo", timestamp, message: { role: "user", content: text } }) + "\n";
+  for (const id of ["idle", "live", "deleted"]) writeFileSync(`${project}/${id}.jsonl`, line(`start ${id}`, "2026-07-01T10:00:00.000Z"));
+  const load = async () =>
+    (await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir)).map((r) => [r.sessionId, r.modified.getUTCHours()]);
+  expect(await load()).toHaveLength(3);
+  appendFileSync(`${project}/live.jsonl`, line("one more", "2026-07-01T12:00:00.000Z"));
+  rmSync(`${project}/deleted.jsonl`);
+  const read = spyOn(Bun, "file");
+  try {
+    expect(await load()).toEqual([
+      ["live", 12],
+      ["idle", 10],
+    ]);
+    const paths = new Set(read.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith(project)));
+    expect([...paths]).toEqual([`${project}/live.jsonl`]);
+  } finally {
+    read.mockRestore();
+  }
 });

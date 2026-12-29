@@ -8,28 +8,32 @@ import { PATHS } from "./config";
 import { completeLines } from "./jsonl-reader";
 import { recordProse } from "./transcript";
 import { parseRecord } from "./claude-formats";
+import { oneLine, startedByProgram } from "./human-input";
+import type { TranscriptRecord } from "../types";
 import { traceCatch } from "./debug";
 
 export const SEARCH_DB = `${PATHS.dir}/search.db`;
 /** Bump on any schema or extraction change: the writer deletes the file and rebuilds. */
-const SCHEMA_VERSION = "3";
-/** Characters per FTS row. A snippet is cut from the whole row's text, so rows stay bounded. */
-const ROW_CHARS = 64 * 1024;
+const SCHEMA_VERSION = "4";
+/** One passage: small enough that query words sharing one belong together (docs/search.md § Ranking). */
+const PASSAGE_CHARS = 2000;
 const FILES_PER_TXN = 100;
 
 // `prose_rows` maps rows back to their file and session: deleting FTS rows by an
-// UNINDEXED column is a full scan, and snippets look rows up by session.
+// UNINDEXED column is a full scan.
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS files(
   path       TEXT PRIMARY KEY,
   ino        INTEGER NOT NULL,
   offset     INTEGER NOT NULL,
-  size       INTEGER NOT NULL
+  size       INTEGER NOT NULL,
+  automated  INTEGER             -- startedByProgram: 0, 1 or null
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS prose USING fts5(
   text, tokenize='unicode61 remove_diacritics 2', prefix='2 3'
 );
+CREATE VIRTUAL TABLE IF NOT EXISTS vocab USING fts5vocab(prose, 'row');
 CREATE TABLE IF NOT EXISTS prose_rows(
   fts_rowid  INTEGER PRIMARY KEY,
   path       TEXT NOT NULL,
@@ -37,7 +41,6 @@ CREATE TABLE IF NOT EXISTS prose_rows(
   chars      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS prose_rows_path ON prose_rows(path);
-CREATE INDEX IF NOT EXISTS prose_rows_session ON prose_rows(session_id);
 `;
 
 function schemaVersion(db: Database): string | null {
@@ -89,36 +92,46 @@ function openWriter(dbPath: string): Database {
  * transcript's bytes. A record with another session's id is a fork's copy of its parent (ADR 25),
  * and the parent's own file already holds that prose.
  */
-function lineProse(line: string, sessionId: string): string {
+function ownRecord(line: string, sessionId: string): TranscriptRecord | null {
   if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"') && !line.includes('"queued_command"')) {
-    return "";
+    return null;
   }
   const record = parseRecord(line);
-  if (!record) return "";
-  if (typeof record.sessionId === "string" && record.sessionId !== sessionId) return "";
-  if (record.isSidechain) return "";
-  return recordProse(record).replace(/\s+/g, " ").trim();
+  return record && (typeof record.sessionId !== "string" || record.sessionId === sessionId) ? record : null;
 }
 
-/** `end` is where the next pass starts. */
-async function readProse(path: string, from: number, to: number, sessionId: string): Promise<{ prose: string[]; end: number }> {
+interface Read {
+  prose: string[];
+  /** Where the next pass starts. */
+  end: number;
+  automated: boolean | null;
+}
+
+/** Stops at the first record that says a program started the session. */
+async function readProse(p: Pending): Promise<Read> {
   const prose: string[] = [];
-  let next = from;
-  for await (const { line, end } of completeLines(path, { from, to })) {
+  let next = p.from;
+  let automated = p.automated;
+  for await (const { line, end } of completeLines(p.path, { from: p.from, to: p.size })) {
     next = end;
-    const text = lineProse(line, sessionId);
+    const record = ownRecord(line, p.sessionId);
+    if (!record) continue;
+    automated ??= startedByProgram(record);
+    if (automated) return { prose: [], end: p.size, automated };
+    if (record.isSidechain) continue;
+    const text = oneLine(recordProse(record));
     if (text) prose.push(text);
   }
-  return { prose, end: next };
+  return { prose, end: next, automated };
 }
 
 /** Cuts at spaces, so no word straddles two rows. */
 function pieces(text: string): string[] {
   const out: string[] = [];
   let rest = text;
-  while (rest.length > ROW_CHARS) {
-    let cut = rest.lastIndexOf(" ", ROW_CHARS);
-    if (cut <= 0) cut = ROW_CHARS;
+  while (rest.length > PASSAGE_CHARS) {
+    let cut = rest.lastIndexOf(" ", PASSAGE_CHARS);
+    if (cut <= 0) cut = PASSAGE_CHARS;
     out.push(rest.slice(0, cut));
     rest = rest.slice(cut).trimStart();
   }
@@ -132,7 +145,18 @@ interface Pending {
   ino: number;
   size: number;
   from: number;
+  /** Drop what the index holds of the file first. */
   reset: boolean;
+  /** What earlier passes found. */
+  automated: boolean | null;
+}
+
+interface FileRow {
+  path: string;
+  ino: number;
+  offset: number;
+  size: number;
+  automated: 0 | 1 | null;
 }
 
 interface IndexStats {
@@ -148,8 +172,8 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
   const projectsDir = opts.projectsDir ?? PATHS.transcripts;
   const db = openWriter(opts.dbPath ?? SEARCH_DB);
   try {
-    const known = new Map<string, { ino: number; offset: number; size: number }>();
-    for (const r of db.query<{ path: string; ino: number; offset: number; size: number }, []>("SELECT * FROM files").all()) {
+    const known = new Map<string, FileRow>();
+    for (const r of db.query<FileRow, []>("SELECT * FROM files").all()) {
       known.set(r.path, r);
     }
 
@@ -178,9 +202,10 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
       }
       const sessionId = path.slice(path.lastIndexOf("/") + 1, -".jsonl".length);
       const k = known.get(path);
-      if (!k) todo.push({ path, sessionId, ino: st.ino, size: st.size, from: 0, reset: false });
-      else if (k.ino !== st.ino || st.size < k.offset) todo.push({ path, sessionId, ino: st.ino, size: st.size, from: 0, reset: true });
-      else if (st.size !== k.size) todo.push({ path, sessionId, ino: st.ino, size: st.size, from: k.offset, reset: false });
+      const file = { path, sessionId, ino: st.ino, size: st.size };
+      if (!k || k.ino !== st.ino || st.size < k.offset) todo.push({ ...file, from: 0, reset: !!k, automated: null });
+      else if (st.size !== k.size && k.automated !== 1)
+        todo.push({ ...file, from: k.offset, reset: false, automated: k.automated === null ? null : false });
     }
 
     let dropped = 0;
@@ -201,16 +226,16 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
     const insertText = db.prepare("INSERT INTO prose(text) VALUES (?)");
     const insertRow = db.prepare("INSERT INTO prose_rows(fts_rowid, path, session_id, chars) VALUES (?, ?, ?, ?)");
     const upsertFile = db.prepare(
-      "INSERT INTO files(path, ino, offset, size) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET ino = excluded.ino, offset = excluded.offset, size = excluded.size",
+      "INSERT INTO files(path, ino, offset, size, automated) VALUES (?, ?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET ino = excluded.ino, offset = excluded.offset, size = excluded.size, automated = excluded.automated",
     );
     const setMeta = db.prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
 
-    const write = (p: Pending, prose: string[], end: number) => {
-      if (p.reset) clear(p.path);
+    const write = (p: Pending, { prose, end, automated }: Read) => {
+      if (p.reset || automated) clear(p.path);
       const text = prose.join(" ");
       if (text) {
         const last = p.reset ? null : lastRow.get(p.path);
-        if (last && last.chars + 1 + text.length <= ROW_CHARS) {
+        if (last && last.chars + 1 + text.length <= PASSAGE_CHARS) {
           appendText.run(text, last.fts_rowid);
           growRow.run(last.chars + 1 + text.length, last.fts_rowid);
         } else {
@@ -220,7 +245,7 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
           }
         }
       }
-      upsertFile.run(p.path, p.ino, end, p.size);
+      upsertFile.run(p.path, p.ino, end, p.size, automated === null ? null : Number(automated));
     };
 
     // Only the first build reports progress, for search's "indexing N%" header.
@@ -228,11 +253,10 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
     const totalBytes = todo.reduce((n, p) => n + p.size - p.from, 0);
     let bytes = 0;
     for (let i = 0; i < todo.length; i += FILES_PER_TXN) {
-      const batch: { p: Pending; prose: string[]; end: number }[] = [];
+      const batch: { p: Pending; read: Read }[] = [];
       for (const p of todo.slice(i, i + FILES_PER_TXN)) {
         try {
-          const { prose, end } = await readProse(p.path, p.from, p.size, p.sessionId);
-          batch.push({ p, prose, end });
+          batch.push({ p, read: await readProse(p) });
           bytes += p.size - p.from;
         } catch (err) {
           traceCatch(err);
@@ -240,7 +264,7 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
         }
       }
       db.transaction(() => {
-        for (const b of batch) write(b.p, b.prose, b.end);
+        for (const b of batch) write(b.p, b.read);
         if (building) setMeta.run("progress", String(Math.floor((100 * bytes) / Math.max(1, totalBytes))));
       })();
     }
@@ -257,31 +281,16 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
   }
 }
 
-/** `exact`: the last run is too short to prefix-match. */
-function wordTokens(word: string): { tokens: string[]; exact: boolean } | null {
-  const tokens = word.match(/[\p{L}\p{N}]+/gu);
-  if (!tokens) return null;
-  const exact = tokens[tokens.length - 1]!.length < 2;
-  // a lone 1-character run ("c++" → "c") would match nearly every session
-  if (exact && tokens.length === 1) return null;
-  return { tokens, exact };
-}
-
-/**
- * Null when the index can't answer. unicode61 splits on punctuation, so a word becomes a phrase of
- * its letter and digit runs with a prefix on the last ("eng-2687" → `"eng 2687"*`). A 1-character
- * last run would prefix-match too much, so that phrase is exact ("gpt-4" → `"gpt 4"`).
- */
-function ftsQuery(word: string): string | null {
-  const w = wordTokens(word);
-  if (!w) return null;
-  return `"${w.tokens.join(" ")}"${w.exact ? "" : "*"}`;
-}
-
-export interface ContentIndex {
-  /** Undefined when the index can't answer. */
-  hits(word: string): Set<string> | undefined;
-  snippet(sessionId: string, word: string): string | undefined;
+/** Every answer is empty while there is no index to read. */
+export interface ProseIndex {
+  /** Changes whenever the index does. */
+  version(): string | null;
+  passages(): { id: number; session: string; chars: number }[];
+  /** The passages matching an FTS5 query. */
+  find(fts: string): number[];
+  text(id: number): string | undefined;
+  /** Every word of every conversation. */
+  terms(): string[];
 }
 
 let reader: { db: Database; ino: number } | null = null;
@@ -310,53 +319,46 @@ function readerDb(): Database | null {
   }
 }
 
-export const searchIndex: ContentIndex = {
-  hits(word) {
-    const q = ftsQuery(word);
-    const db = q ? readerDb() : null;
-    if (!q || !db) return undefined;
-    try {
-      const rows = db
-        .query<{ session_id: string }, [string]>(
-          "SELECT DISTINCT r.session_id FROM prose JOIN prose_rows r ON r.fts_rowid = prose.rowid WHERE prose MATCH ?",
-        )
-        .all(q);
-      return new Set(rows.map((r) => r.session_id));
-    } catch (err) {
-      traceCatch(err);
-      return undefined; // schema not created yet, or a writer mid-rebuild
-    }
-  },
-  snippet(sessionId, word) {
-    const q = ftsQuery(word);
-    const db = q ? readerDb() : null;
-    if (!q || !db) return undefined;
-    try {
-      // Cut here, not by FTS5's snippet(): that re-scans the row, ~1.7ms per 64KB row for a 2-letter prefix.
-      const row = db
-        .query<{ text: string }, [string, string]>(
-          "SELECT text FROM prose WHERE prose MATCH ? AND rowid IN (SELECT fts_rowid FROM prose_rows WHERE session_id = ?) LIMIT 1",
-        )
-        .get(q, sessionId);
-      return row ? cutSnippet(row.text, word) : undefined;
-    } catch (err) {
-      traceCatch(err);
-      return undefined;
-    }
-  },
-};
-
-/** Undefined when the pattern misses a row FTS matched: unicode61 folds diacritics, this doesn't. */
-export function cutSnippet(text: string, word: string): string | undefined {
-  const w = wordTokens(word);
-  if (!w) return undefined;
-  const stop = w.exact ? "(?![\\p{L}\\p{N}])" : "";
-  const m = new RegExp(`(?<![\\p{L}\\p{N}])${w.tokens.join("[^\\p{L}\\p{N}]+")}${stop}`, "iu").exec(text);
-  if (!m) return undefined;
-  const start = Math.max(0, m.index - 40);
-  const end = Math.min(text.length, m.index + m[0].length + 40);
-  return (start > 0 ? "…" : "") + text.slice(start, end).trim() + (end < text.length ? "…" : "");
+/** `empty` too while the schema isn't there yet, or a writer is rebuilding. */
+function read<T>(empty: T, query: (db: Database) => T): T {
+  const db = readerDb();
+  if (!db) return empty;
+  try {
+    return query(db);
+  } catch (err) {
+    traceCatch(err);
+    return empty;
+  }
 }
+
+export const searchIndex: ProseIndex = {
+  version: () =>
+    read<string | null>(null, (db) => {
+      const row = db.query<{ data_version: number }, []>("PRAGMA data_version").get();
+      return `${reader?.ino}:${row?.data_version}`;
+    }),
+  passages: () =>
+    read([], (db) =>
+      db
+        .query<{ id: number; session: string; chars: number }, []>("SELECT fts_rowid AS id, session_id AS session, chars FROM prose_rows")
+        .all(),
+    ),
+  find: (fts) =>
+    read([], (db) =>
+      db
+        .query<{ id: number }, [string]>("SELECT rowid AS id FROM prose WHERE prose MATCH ?")
+        .all(fts)
+        .map((r) => r.id),
+    ),
+  text: (id) => read(undefined, (db) => db.query<{ text: string }, [number]>("SELECT text FROM prose WHERE rowid = ?").get(id)?.text),
+  terms: () =>
+    read([], (db) =>
+      db
+        .query<{ term: string }, []>("SELECT term FROM vocab")
+        .all()
+        .map((r) => r.term),
+    ),
+};
 
 /** Percent done of the first build: 0 before the indexer's first pass, null once built or unreadable. */
 export function indexProgress(): number | null {

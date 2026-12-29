@@ -30,7 +30,7 @@ A session with no live Claude process; its transcript remains on disk and it can
 _Avoid_: closed, dead, old session
 
 **History**:
-The archive surface: every archived session Claude still retains, browsable by recency and searchable down to any word of the conversation. Not time-windowed. The sidebar's search mode (`/`) searches the same set plus the live sessions.
+The archive surface: every archived session Claude still retains, browsable by recency and searchable down to any word of the conversation. Not time-windowed. The sidebar's search mode (`/`) searches the same set plus the live sessions. Sessions a program started (a `claude -p` run, another agent's) are in neither.
 _Avoid_: archived list, archive view
 
 **Preview**:

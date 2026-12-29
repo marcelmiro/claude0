@@ -49,6 +49,18 @@ export function isAgentInput(input: HumanInput): boolean {
   return input.kind === "prompt" && input.text.startsWith("[T3 Code: the agent in ");
 }
 
+/**
+ * Whether a program started this session (a `claude -p` run, another T3 Code thread's agent), which
+ * search leaves out. The first record to answer decides; null while only the opening's bookkeeping has
+ * been read. T3 Code's own entrypoint isn't enough: a session a person starts there carries it too.
+ * Pass only the session's own records: a fork opens with its parent's.
+ */
+export function startedByProgram(record: TranscriptRecord): boolean | null {
+  if (record.entrypoint === "sdk-cli") return true;
+  const input = humanInput(record);
+  return input && isAgentInput(input);
+}
+
 /** For prompt text from a hook event or Claude's input queue. Blank text is a person's: an image sent alone. */
 export function isInjectedText(text: string): boolean {
   return text.trim() !== "" && humanInput({ type: "user", message: { content: text } }) === null;

@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname } from "path";
-import { SEARCH_DB, cutSnippet, indexOnce, indexProgress, searchIndex } from "./search-index";
+import { SEARCH_DB, indexOnce, indexProgress, searchIndex } from "./search-index";
 
 let projects: string;
 const ID = "11111111-1111-1111-1111-111111111111";
@@ -41,7 +41,11 @@ const toolResult = (text: string) =>
     message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: text }] },
   });
 const index = () => indexOnce({ projectsDir: projects });
-const hits = (word: string) => [...(searchIndex.hits(word) ?? [])];
+/** The sessions holding a word, or anything starting with it. */
+function hits(word: string): string[] {
+  const owner = new Map(searchIndex.passages().map((p) => [p.id, p.session]));
+  return [...new Set(searchIndex.find(`"${word}"*`).map((id) => owner.get(id) ?? "nobody"))];
+}
 
 test("prose is indexed; tool traffic and thinking are not", async () => {
   writeFileSync(
@@ -54,7 +58,8 @@ test("prose is indexed; tool traffic and thinking are not", async () => {
   expect(hits("tooloutputword")).toEqual([]);
   expect(hits("toolinputword")).toEqual([]);
   expect(hits("secretthought")).toEqual([]);
-  expect(searchIndex.snippet(ID, "mooring")).toContain("zeppelin mooring");
+  expect(searchIndex.text(searchIndex.find('"mooring"')[0]!)).toBe("please fix the zeppelin fixed the zeppelin mooring");
+  expect(searchIndex.terms()).toContain("mooring");
 });
 
 test("appends are read from the byte offset; an unterminated line waits for its newline", async () => {
@@ -121,26 +126,32 @@ test.each<[string, () => void]>([
   expect(hits("survivor")).toEqual([ID]);
 });
 
-test("a word matches by prefix, across punctuation as a phrase, and exactly when its last part is one character", async () => {
-  writeFileSync(file(), `${user("we tried gpt-4 here, don't ask")}\n`);
-  writeFileSync(file(FORK), `${user("only gpt-45 here, for eng-2687", FORK)}\n`);
+test("a long conversation is kept in passages that split no word, and the version follows every change", async () => {
+  const text = Array.from({ length: 900 }, (_, i) => `word${i}`).join(" ");
+  writeFileSync(file(), `${user(text)}\n`);
   await index();
-  expect(hits("tri")).toEqual([ID]);
-  expect(hits("eng-26")).toEqual([FORK]);
-  expect(hits("2687-eng")).toEqual([]);
-  expect(hits("gpt-4")).toEqual([ID]);
-  expect(hits("don't")).toEqual([ID]);
-  for (const word of ["c++", "a", "--"]) expect(searchIndex.hits(word)).toBeUndefined(); // too little to go on
+  const passages = searchIndex.passages();
+  expect(passages.length).toBeGreaterThan(2);
+  for (const p of passages) expect(searchIndex.text(p.id)!.length).toBeLessThanOrEqual(2000);
+  expect(passages.map((p) => searchIndex.text(p.id)).join(" ")).toBe(text);
+  const before = searchIndex.version();
+  expect(searchIndex.version()).toBe(before);
+  appendFileSync(file(), `${user("more")}\n`);
+  await index();
+  expect(searchIndex.version()).not.toBe(before);
 });
 
-test("cutSnippet: ±40 characters around the first token-prefix hit", () => {
-  const text = `${"a ".repeat(40)}the ENG-2687 ticket ${"b ".repeat(40)}`;
-  const s = cutSnippet(text, "eng-2687")!;
-  expect(s.startsWith("…")).toBe(true);
-  expect(s.endsWith("…")).toBe(true);
-  expect(s).toContain("ENG-2687 ticket");
-  expect(cutSnippet("rethink", "th")).toBeUndefined(); // not at a token start
-  expect(cutSnippet("tried gpt-45, then gpt-4 itself", "gpt-4")).toContain("then gpt-4"); // exact: not gpt-45
+test("a session a program started is left out, even when that shows only in a later pass", async () => {
+  const agent = user("[T3 Code: the agent in T3 thread x sent this message, not the user.] zeppelin review");
+  writeFileSync(file(), `${reply("zeppelin preamble")}\n`);
+  await index();
+  expect(hits("zeppelin")).toEqual([ID]);
+  appendFileSync(file(), `${agent}\n`);
+  await index();
+  expect(hits("zeppelin")).toEqual([]);
+  appendFileSync(file(), `${reply("zeppelin findings")}\n`);
+  expect((await index()).files).toBe(0);
+  expect(hits("zeppelin")).toEqual([]);
 });
 
 test("progress reads 0 before the first pass and null once built, even with no projects dir yet", async () => {

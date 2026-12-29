@@ -1,35 +1,37 @@
 import { signal } from "@preact/signals";
-import { useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { fmtDay } from "/time-ago.js";
 import { html } from "./markup.js";
 import { historySession, showHistory, tick } from "./state.js";
-import { slowTimeout } from "./net.js";
+import { slowTimeout, traceNet } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
-import { archivedSession, formatAge, listTitle, repoRank } from "./session-format.js";
+import { archivedSession, formatAge, listTitle, plural, repoRank, subLine } from "./session-format.js";
 import { open } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
-import { snippetHit } from "./search-jump.js";
+import { plainText } from "./exchanges.js";
 import { SessionFailures } from "./send-failures.js";
 import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").HistoryPayload} HistoryPayload
  * @typedef {import("../../types").HistoryRow} HistoryRow
+ * @typedef {import("../../types").HitSpan} HitSpan
  */
 
 /** @type {import("@preact/signals").Signal<(HistoryPayload & { q: string, repo: string }) | null>} */
-const history = signal(null); // null = loading
+const history = signal(null); // null = loading. Its q and repo, not the box's, are what its rows answer.
 const historyQuery = signal("");
 const historyRepo = signal(""); // "" = all
 const historyMore = signal(false); // fetching the next page
+const historySlow = signal(false); // the answer is taking long enough to say so
 const historyError = signal(false);
 /** @type {{ top: number, left: number | undefined } | null | undefined} */
 let position; // kept here because History unmounts while Detail is open
 
 // Fetched on open, with no SSE: an archive rarely changes while you look at it.
 let historySeq = 0;
-/** @param {{ before?: number | null }} [opts] */
-async function refreshHistory(opts = {}) {
+/** @param {{ offset?: number }} [opts] */
+async function refreshHistory({ offset } = {}) {
   const seq = ++historySeq;
   historyError.value = false;
   const params = new URLSearchParams();
@@ -37,18 +39,26 @@ async function refreshHistory(opts = {}) {
   if (q) params.set("q", q);
   const repo = historyRepo.value;
   if (repo) params.set("repo", repo);
-  if (opts.before) params.set("before", String(opts.before));
+  if (offset) params.set("offset", String(offset));
+  const slow = setTimeout(() => seq === historySeq && !offset && (historySlow.value = true), 400);
   try {
     const r = await fetch(`/history?${params}`, { signal: slowTimeout() });
     if (!r.ok) throw new Error(String(r.status));
     /** @type {HistoryPayload} */
     const data = await bridgeJson(r);
     if (seq !== historySeq) return;
-    if (opts.before && history.value) data.rows = [...history.value.rows, ...data.rows];
+    if (offset && history.value) {
+      // A session that gained a turn since the last page shifts the ones after it.
+      const have = new Set(history.value.rows.map((row) => row.id));
+      data.rows = [...history.value.rows, ...data.rows.filter((row) => !have.has(row.id))];
+    }
     history.value = { ...data, q, repo };
   } catch (err) {
     traceCatch(err);
-    if (seq === historySeq && !opts.before) historyError.value = true;
+    if (seq === historySeq && !offset) historyError.value = true;
+  } finally {
+    clearTimeout(slow);
+    if (seq === historySeq) historySlow.value = false;
   }
 }
 
@@ -60,7 +70,7 @@ function setHistoryQuery(q) {
   historyError.value = false;
   historyQuery.value = q;
   clearTimeout(historyDebounce);
-  historyDebounce = setTimeout(() => refreshHistory(), 250);
+  historyDebounce = setTimeout(() => refreshHistory(), 100);
 }
 
 /** @param {string} repo */
@@ -80,23 +90,45 @@ export function openHistory() {
   void refreshHistory();
 }
 
-/** @param {HistoryRow} row @param {string} query @param {HTMLElement} root */
-function openHistoryRow(row, query, root) {
+/** @param {HistoryRow} row @param {NonNullable<typeof history.value>} list @param {HTMLElement} root */
+function openHistoryRow(row, list, root) {
   position = { top: root.querySelector(".scroll")?.scrollTop ?? 0, left: root.querySelector(".chips")?.scrollLeft };
   historySession.value = archivedSession(row);
-  open(row.id, { jump: query ? { id: row.id, query, field: row.matchField, snippet: row.matchSnippet } : null });
+  const { q, repo, total, rows } = list;
+  // docs/search.md § What was opened
+  if (q)
+    traceNet({ kind: "search", surface: "phone", at: new Date().toISOString(), q, repo, rank: rows.indexOf(row) + 1, total, id: row.id });
+  open(row.id, { jump: q ? { id: row.id, query: q, passage: row.match?.passage } : null });
 }
 
-/** @param {string} snippet @param {string} query @param {import("../../types").MatchField | undefined} field */
-function highlightSnippet(snippet, query, field) {
-  const hit = snippetHit(snippet, query, field);
-  if (!hit) return snippet;
-  return html`${snippet.slice(0, hit.start)}<span class="hl">${hit.word}</span>${snippet.slice(hit.start + hit.word.length)}`;
+/** Without the markdown marks a one-line preview can't draw. @param {string} text */
+const unmarked = (text) =>
+  text
+    .replace(/[*`]|#{2,}\s?/g, "")
+    .replace(/\|(?:[\s:-]*\|)*/g, " ")
+    .replace(/ {2,}/g, " ");
+
+/** @param {string} text @param {HitSpan[] | undefined} hits */
+function lit(text, hits = []) {
+  let at = 0;
+  const parts = hits.map(([from, to]) => {
+    const before = text.slice(at, from);
+    at = to;
+    return html`${unmarked(before)}<span class="hl">${unmarked(text.slice(from, to))}</span>`;
+  });
+  return html`${parts}${unmarked(text.slice(at))}`;
+}
+
+/** @param {HistoryRow} row @param {string} q */
+function rowSub(row, q) {
+  const { branch, passage } = row.match ?? {};
+  if (branch) return lit(row.branch, branch);
+  if (passage) return lit(passage.text, passage.hits);
+  return q ? subLine(row) : plainText(row.lastAssistant || "") || subLine(row);
 }
 
 export function History() {
   const h = history.value;
-  const q = historyQuery.value.trim();
   const { rootRef } = useSwipeBack(() => (showHistory.value = false));
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -106,19 +138,39 @@ export function History() {
     const chips = root.querySelector(".chips");
     if (chips) chips.scrollLeft = position.left ?? 0;
   }, []);
-  // Never open a previous query's snippet with the text now in the search box.
-  const stale = h && (h.q !== q || h.repo !== historyRepo.value);
-  const rows = h && !stale ? h.rows : [];
+  // A new list starts at its top; the one Back returns to keeps its place (above).
+  const list = h && `${h.repo} ${h.q}`;
+  const shown = useRef({ list, q: h?.q });
+  useLayoutEffect(() => {
+    const was = shown.current;
+    if (was.list === list) return;
+    shown.current = { list, q: h?.q };
+    const scroll = rootRef.current?.querySelector(".scroll");
+    if (scroll) scroll.scrollTop = 0;
+    // A search reorders the chips; picking one doesn't.
+    const strip = rootRef.current?.querySelector(".chips");
+    if (strip && was.q !== h?.q) strip.scrollLeft = 0;
+  }, [list]);
+  const q = h?.q ?? "";
+  const rows = h?.rows ?? [];
+  // Another query's rows stay up until its own arrive, but don't grow.
+  const stale = h && (q !== historyQuery.value.trim() || h.repo !== historyRepo.value);
 
   // The server counts only your own repos (`historyPayload`), so temp and scratch clones get no chip.
-  const chips = h
-    ? [...h.repos].sort((a, b) => repoRank(a.repo) - repoRank(b.repo) || b.count - a.count || a.repo.localeCompare(b.repo))
-    : [];
+  // A search puts the repos it found most in first.
+  // The picked one leads a search, or its new place could be off screen.
+  const picked = historyRepo.value;
+  const chips = [...(h?.repos ?? [])];
+  if (picked && !chips.some((c) => c.repo === picked)) chips.push({ repo: picked, count: 0 });
+  const lead = (/** @type {{ repo: string }} */ c) => Number(q !== "" && c.repo === picked);
+  chips.sort(
+    (a, b) => lead(b) - lead(a) || (q ? 0 : repoRank(a.repo) - repoRank(b.repo)) || b.count - a.count || a.repo.localeCompare(b.repo),
+  );
 
   const loadMore = async () => {
-    if (!h || stale || !h.before || historyMore.value) return;
+    if (!h || stale || !h.next || historyMore.value) return;
     historyMore.value = true;
-    await refreshHistory({ before: h.before });
+    await refreshHistory({ offset: h.next });
     historyMore.value = false;
   };
   const onScroll = (/** @type {import("./markup.js").ElementEvent} */ e) => {
@@ -129,10 +181,9 @@ export function History() {
   /** @param {HistoryRow} row */
   const renderRow = (row) => {
     const title = listTitle(row);
-    const rawSub = q && row.matchSnippet ? row.matchSnippet : row.lastAssistant || "";
-    const sub = rawSub && rawSub !== title ? rawSub : "";
+    const sub = rowSub(row, q);
     return html`
-      <button type="button" class="row" key=${row.id} onClick=${() => rootRef.current && openHistoryRow(row, q, rootRef.current)}>
+      <button type="button" class="row" key=${row.id} onClick=${() => h && rootRef.current && openHistoryRow(row, h, rootRef.current)}>
         <span
           class="dot"
           style=${`background:${row.isActive ? "var(--mint)" : "transparent"};box-shadow:inset 0 0 0 1.5px ${
@@ -140,8 +191,8 @@ export function History() {
           }`}
         ></span>
         <span class="grow">
-          <span class="name">${title}<span class="repotag">${row.repo === "~" ? "home" : row.repo}</span></span>
-          ${sub && html`<span class="sub">${q && row.matchSnippet ? highlightSnippet(sub, q, row.matchField) : sub}</span>`}
+          <span class="name">${row.name ? lit(title, row.match?.name) : title}<span class="repotag">${row.repo === "~" ? "home" : row.repo}</span></span>
+          ${sub && html`<span class="sub">${sub}</span>`}
         </span>
         <span class="age">${formatAge(row.modified)}</span>
       </button>`;
@@ -160,6 +211,10 @@ export function History() {
     }
   }
 
+  let count = "";
+  if (historySlow.value || (!h && !historyError.value)) count = historyQuery.value.trim() ? "searching…" : "loading history…";
+  else if (h && !historyError.value) count = h.total ? plural(h.total, "session") : q ? "no matching sessions" : "no sessions";
+
   return html`
     <div class="screen" ref=${rootRef}>
       <div class="listhead">
@@ -175,7 +230,7 @@ export function History() {
         />
       </div>
       ${
-        chips.length > 1 &&
+        (chips.length > 1 || picked) &&
         html`<div class="chips">
         <button class=${historyRepo.value === "" ? "chip on" : "chip"} onClick=${() => setHistoryRepo("")}>all</button>
         ${chips.map(
@@ -189,13 +244,9 @@ export function History() {
         )}
       </div>`
       }
+      <div class="histcount">${count}</div>
       <div class="scroll" onScroll=${onScroll}>
-        ${
-          historyError.value
-            ? html`<button class="row" onClick=${() => refreshHistory()}>Couldn’t load results. Tap to retry.</button>`
-            : (h === null || stale) && html`<div class="sub" style="padding:8px">${q ? "searching…" : "loading history…"}</div>`
-        }
-        ${!historyError.value && !stale && h !== null && rows.length === 0 && html`<div class="sub" style="padding:8px">${q ? "no matching sessions" : "no sessions"}</div>`}
+        ${historyError.value && html`<button class="row" onClick=${() => refreshHistory()}>Couldn’t load results. Tap to retry.</button>`}
         ${
           q
             ? rows.map(renderRow)

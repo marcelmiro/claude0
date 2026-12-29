@@ -5,8 +5,8 @@
  */
 import { abbreviateRepo } from "../core/notifications";
 import { sectionOf, type InboxSession } from "../core/inbox-model";
-import type { Section } from "../types";
-import { C, bg, bold, displayName, fg, fmtAge, fmtWake, plainLen, truncate } from "./ansi";
+import type { HitSpan, Section } from "../types";
+import { C, bg, bold, displayName, fg, fmtAge, fmtWake, lit, plainLen, truncate } from "./ansi";
 import type { Open, RenderedView, ViewState } from "./rows";
 import type { SearchHit } from "./search-protocol";
 
@@ -101,14 +101,21 @@ function hitLines(h: SearchHit, sessions: InboxSession[], selected: boolean, wid
   const d = section === "parked" ? s?.disposition : undefined;
   const right = d?.kind === "snoozed" ? fmtWake(d.until, now) : d?.kind === "blocked" ? "blocked" : fmtAge(h.modified, now);
   const rightWidth = plainLen(right);
-  const name = truncate(displayName(h.name) || h.firstPrompt || h.sessionId.slice(0, 8), width - 3 - rightWidth);
+  const title = displayName(h.name) || h.firstPrompt || h.sessionId.slice(0, 8);
+  const nameWidth = width - 3 - rightWidth;
   const nameColor = section === "needs-you" || section === "running" ? C.fg : C.muted;
+  const cut = h.name.length - title.length; // the start `displayName` leaves out
+  const hits = h.name.endsWith(title) ? h.match?.name?.flatMap(([a, b]): HitSpan[] => (a < cut ? [] : [[a - cut, b - cut]])) : undefined;
+  const name = lit(title, hits, nameColor, nameWidth);
   const pad = " ".repeat(Math.max(1, width - 2 - plainLen(name) - rightWidth));
-  const line1 = `${glyph} ${selected ? bold(fg(nameColor, name)) : fg(nameColor, name)}${pad}${fg(C.dim, right)}`;
-  // Why it matched, when the match was in the conversation; else where it lives.
-  const sub = h.matchSnippet
-    ? fg(C.muted, truncate(h.matchSnippet, width - 2))
-    : fg(C.dim, truncate(abbreviateRepo(h.repo) + (h.branch ? `/${h.branch}` : ""), width - 2));
+  const line1 = `${glyph} ${selected ? bold(name) : name}${pad}${fg(C.dim, right)}`;
+  // Why it matched, when the name doesn't say; else where it lives.
+  const { branch, passage } = h.match ?? {};
+  const sub = branch
+    ? lit(h.branch, branch, C.muted, width - 2)
+    : passage
+      ? lit(passage.text, passage.hits, C.muted, width - 2)
+      : fg(C.dim, truncate(abbreviateRepo(h.repo) + (h.branch ? `/${h.branch}` : ""), width - 2));
   const line2 = `  ${sub}`;
   const wrap = (l: string) => (selected ? bg(C.sel, `${l} `) : l);
   return [wrap(line1), wrap(line2)];

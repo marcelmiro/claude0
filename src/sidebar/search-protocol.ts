@@ -1,5 +1,5 @@
 /** Its own module, so the renderer reads answers without loading the worker's search code. */
-import type { Written } from "../types";
+import type { HitSpan, SearchMatch, Written } from "../types";
 import { has, isRecord, num, parseJson, str } from "../core/parse";
 
 export interface SearchRequest {
@@ -17,7 +17,7 @@ export interface SearchHit {
   projectPath: string;
   /** epoch ms of the last conversational turn */
   modified: number;
-  matchSnippet?: string;
+  match?: SearchMatch;
 }
 
 export interface SearchResponse {
@@ -26,6 +26,26 @@ export interface SearchResponse {
   hits: SearchHit[];
   /** Percent done while the conversation index's first build runs. */
   indexing?: number;
+}
+
+function parseSpans(v: unknown): HitSpan[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.flatMap((s: unknown): HitSpan[] => {
+    if (!Array.isArray(s)) return [];
+    const [from, to] = [num(s[0]), num(s[1])];
+    return from === undefined || to === undefined ? [] : [[from, to]];
+  });
+}
+
+function parseMatch(v: unknown): SearchMatch | undefined {
+  if (!isRecord(v)) return undefined;
+  const text = isRecord(v.passage) ? str(v.passage.text) : undefined;
+  const hits = isRecord(v.passage) ? parseSpans(v.passage.hits) : undefined;
+  return {
+    passage: text !== undefined && hits ? { text, hits } : undefined,
+    name: parseSpans(v.name),
+    branch: parseSpans(v.branch),
+  } satisfies Written<SearchMatch>;
 }
 
 function parseHit(v: unknown): SearchHit | null {
@@ -48,7 +68,7 @@ function parseHit(v: unknown): SearchHit | null {
     branch: v.branch,
     projectPath: v.projectPath,
     modified: v.modified,
-    matchSnippet: str(v.matchSnippet),
+    match: parseMatch(v.match),
   };
   return hit;
 }

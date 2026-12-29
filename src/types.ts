@@ -768,7 +768,17 @@ export interface SessionRow {
 
 export type TierKey = "uncommitted" | "unpushed" | "pushed";
 
-export type MatchField = "firstPrompt" | "name" | "branch" | "repo" | "content";
+/** Where a matched word is in the text beside it, `to` excluded. */
+export type HitSpan = [from: number, to: number];
+
+/** Where a search result matched: what its row lights, and where its thread opens. */
+export interface SearchMatch {
+  /** Cut from the conversation, else from the first prompt. The first hit is the one to open on. */
+  passage?: { text: string; hits: HitSpan[] };
+  name?: HitSpan[];
+  /** Only when a query word is in the branch and lights nowhere else on the row. */
+  branch?: HitSpan[];
+}
 
 /** One row of `GET /history`, live sessions included. */
 export interface HistoryRow {
@@ -783,8 +793,7 @@ export interface HistoryRow {
   /** Has a live pane to switch to. */
   isActive: boolean;
   /** Searches only. */
-  matchField?: MatchField;
-  matchSnippet?: string;
+  match?: SearchMatch;
   /** Archived rows only. */
   restorable?: RestoreState;
 }
@@ -1036,8 +1045,10 @@ export interface RepoEntry {
 /** `GET /history`: one page. */
 export interface HistoryPayload {
   rows: HistoryRow[];
-  /** The next page's cursor (ms): only while browsing, and only when this page filled. */
-  before: number | null;
+  /** Every session the query and repo match, beyond this page. */
+  total: number;
+  /** The next page's `offset`, or null on the last one. */
+  next: number | null;
   /** Your repos the query still matches. */
   repos: { repo: string; count: number }[];
 }

@@ -101,7 +101,7 @@ describe("search mode", () => {
 
   test("a hit says why it matched, else where it lives, and a parked one its wake instead of its age", () => {
     const hits = [
-      hit("a", { matchSnippet: "…the reaper killed…" }),
+      hit("a", { match: { passage: { text: "…the reaper killed…", hits: [[5, 11]] } } }),
       hit("live"),
       hit("snz", { name: "a very long session name that overflows" }),
     ];

@@ -241,9 +241,10 @@ scenario("/ searches every session and Enter previews, then opens; Escape goes b
 
   await desk.keys("/");
   await desk.sees(/↵ preview/);
-  await desk.type("BRAVx");
+  await desk.type("zzzz");
   await desk.sees(/no matches/);
-  await desk.keys("BSpace");
+  await desk.keys("C-u");
+  await desk.type("BRAV");
   await desk.sees(/● BRAVO:/);
   await desk.keys("Enter");
   await desk.shows(/↵ open/);

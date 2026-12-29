@@ -1,7 +1,11 @@
 # 36. Search matches conversation prose through an FTS5 index
 
 Date: 2026-11-05
-Status: accepted
+Status: accepted; amended 2026-12-28: ranking weighs every match together instead of keeping name, branch
+and repo above the conversation, words may be missing, and sessions a program started are left out
+([search](../search.md)). Semantic search was considered then and rejected: word search put the right
+session in the first ten for 96% of the test queries, and embeddings need a local model or conversations
+sent off the host.
 
 ## Context
 
@@ -25,8 +29,8 @@ about 3.3% of those bytes, roughly 90MB; the rest is tool output. Grepping the r
 - **Indexing granularity:** per file. A session spanning several project dirs (ADR 29) contributes
   each file. A fork's byte-copied parent records (ADR 25) are skipped, so parent prose isn't
   counted twice.
-- **Ranking:** the name, branch and repo tiers are unchanged. The index adds conversation matches,
-  with snippets, below them.
+- **Ranking:** one score over name, first prompt, branch, repo and conversation. Strict tiers put a
+  passing mention in a name above a session that is about the word.
 
 ## Rejected
 

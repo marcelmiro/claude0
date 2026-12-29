@@ -307,7 +307,7 @@ scenario("whatever covers a search match brings up the button back to it", async
   const p = await phone();
   // As a tap on a search result does: the sandbox has no daemon, so no search index.
   await p.run(
-    `import("/data.js").then(({ open }) => open("${s.id}", { jump: { id: "${s.id}", query: "zebrafish", field: "content", snippet: "zebrafish" } }))`,
+    `import("/data.js").then(({ open }) => open("${s.id}", { jump: { id: "${s.id}", query: "zebrafish", passage: { text: "zebrafish", hits: [[0, 9]] } } }))`,
   );
   await p.sees(".search-mark", "zebrafish");
   await Bun.sleep(1000); // past the redraws of an opening thread, which would update the button by themselves

@@ -110,7 +110,8 @@ import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import { withDeadline } from "../core/deadline";
 import { isRecord } from "../core/parse";
 import * as stream from "./stream";
-import { loadAllSessions, filterAndRankEntries, addContentSnippets, type SearchEntry } from "../core/search";
+import { loadAllSessions } from "../core/search";
+import { buildSearch, type SessionSearch } from "../core/search-rank";
 import { fixtureData, fixtureSessions, fixtureTranscript } from "./fixtures";
 import { runShell, SHELL_HISTORY } from "../core/shell-run";
 import { probe } from "../core/doctor";
@@ -952,12 +953,11 @@ async function sessionsPayload(): Promise<SessionsPayload> {
   return sessionsCache.value;
 }
 
-// History: every transcript Claude still retains, with no 24h window. A query returns one page with
-// no cursor, since rank order isn't chronological. The scan reads the tail of every transcript, so
-// entries are cached for a debounced search's next keystroke; archive and restore drop the cache.
+// History: every session Claude still retains, with no 24h window, kept between a search's keystrokes;
+// archive and restore drop it.
 const HISTORY_PAGE = 50;
 const HISTORY_TTL_MS = 15_000;
-let historyCache: { ts: number; entries: Promise<SearchEntry[]> } | null = null;
+let historyCache: { ts: number; search: Promise<SessionSearch> } | null = null;
 
 /**
  * Discovery's row, else (for a session older than discovery's 24h archived sweep) its History row;
@@ -965,42 +965,41 @@ let historyCache: { ts: number; entries: Promise<SearchEntry[]> } | null = null;
  */
 async function sessionPaths(id: string, s: Session | undefined): Promise<{ repoPath: string; basePath: string } | null> {
   if (s) return { repoPath: s.repoPath, basePath: s.baseRepoPath };
-  const entry = (await historyEntries()).find((e) => e.sessionId === id);
+  const entry = (await historySearch()).all.find((e) => e.sessionId === id);
   return entry ? { repoPath: entry.projectPath, basePath: entry.baseRepoPath } : null;
 }
 
 /** A request arriving mid-load waits for the same load, unless something dropped the cache meanwhile. */
-function historyEntries(): Promise<SearchEntry[]> {
-  if (historyCache && Date.now() - historyCache.ts < HISTORY_TTL_MS) return historyCache.entries;
-  const load = { ts: Date.now(), entries: loadHistory() };
+function historySearch(): Promise<SessionSearch> {
+  if (historyCache && Date.now() - historyCache.ts < HISTORY_TTL_MS) return historyCache.search;
+  const load = { ts: Date.now(), search: loadHistory() };
   historyCache = load;
-  load.entries.catch((err: unknown) => {
+  load.search.catch((err: unknown) => {
     traceCatch(err); // the request itself still fails; the next one loads again
     if (historyCache === load) historyCache = null;
   });
-  return load.entries;
+  return load.search;
 }
 
-async function loadHistory(): Promise<SearchEntry[]> {
+async function loadHistory(): Promise<SessionSearch> {
   const nameCache = await loadNameCache();
   // isActive means a live pane to switch to; discovery's archived entries carry ids too and must
   // not count.
   const live = (lastDiscovered ?? []).filter((s) => s.tmuxPane);
-  return loadAllSessions(nameCache, live);
+  return buildSearch(await loadAllSessions(nameCache, live));
 }
 
-export async function historyPayload(params: URLSearchParams, entries: SearchEntry[]): Promise<HistoryPayload> {
+export async function historyPayload(params: URLSearchParams, search: SessionSearch): Promise<HistoryPayload> {
   const id = params.get("id");
   const q = (params.get("q") || "").trim();
   const repo = (params.get("repo") || "").trim();
-  const before = Number(params.get("before") || NaN);
-  // Ranking writes match fields on the cached entries: no await between ranking and copying them
-  // into the response, or another search replaces them.
+  const offset = Math.max(0, Math.floor(Number(params.get("offset"))) || 0);
   const home = homedir();
   const roots = (await loadConfig()).repositories.roots.map((p) => p.replace(/^~/, home).replace(/\/+$/, ""));
 
   // Before the repo filter, so the chips show every repo the query still matches.
-  const matched = q ? filterAndRankEntries(entries, q, Number.MAX_SAFE_INTEGER) : entries;
+  const found = search.find(q);
+  const matched = found.entries;
   const repoCounts = new Map<string, number>();
   for (const e of matched) repoCounts.set(e.repo, (repoCounts.get(e.repo) ?? 0) + 1);
 
@@ -1015,14 +1014,13 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
     }
   }
 
-  let rows = repo ? matched.filter((e) => e.repo === repo) : matched;
-  if (id) rows = rows.filter((e) => e.sessionId === id);
-  if (!q && Number.isFinite(before)) rows = rows.filter((e) => e.modified.getTime() < before);
-  rows = rows.slice(0, HISTORY_PAGE);
-  if (q) addContentSnippets(rows);
+  const inRepo = repo ? matched.filter((e) => e.repo === repo) : matched;
+  const listed = id ? search.all.filter((e) => e.sessionId === id) : inRepo;
+  // Before the first await: the index can move a match's passage.
+  const rows = listed.slice(offset, offset + HISTORY_PAGE).map((e) => ({ e, match: id ? undefined : found.match(e) }));
 
   const payload: HistoryRow[] = await Promise.all(
-    rows.map(async (e): Promise<HistoryRow> => ({
+    rows.map(async ({ e, match }): Promise<HistoryRow> => ({
       id: e.sessionId,
       repo: e.repo,
       branch: e.branch,
@@ -1031,9 +1029,7 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
       lastAssistant: e.lastAssistant,
       modified: e.modified.toISOString(),
       isActive: e.isActive,
-      // Plain keys, not conditional spreads: a spread skips the excess-property check.
-      matchField: e.matchField && q ? e.matchField : undefined,
-      matchSnippet: e.matchSnippet && q ? e.matchSnippet : undefined,
+      match,
       // Disk checks, so only for the returned page.
       restorable: e.isActive ? undefined : await restoreState(e.sessionId, e.projectPath, e.baseRepoPath),
     })),
@@ -1041,7 +1037,8 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
 
   return {
     rows: payload,
-    before: !q && rows.length === HISTORY_PAGE ? rows[rows.length - 1]!.modified.getTime() : null,
+    total: listed.length,
+    next: offset + rows.length < listed.length ? offset + rows.length : null,
     repos: [...repoCounts.entries()]
       .filter(([r]) => primary.has(r))
       .map(([r, count]): HistoryPayload["repos"][number] => ({ repo: r, count })),
@@ -1682,7 +1679,7 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     return json({ ok: true });
   },
   "GET /repos": async () => json(await cachedRepos("")),
-  "GET /history": async ({ url }) => json(await historyPayload(url.searchParams, await historyEntries())),
+  "GET /history": async ({ url }) => json(await historyPayload(url.searchParams, await historySearch())),
   // The log line never holds the command text: a pasted line can carry a credential.
   "GET /shell": () => json({ runs: shellRuns } satisfies ShellScrollback, 200, { "cache-control": "no-store" }),
   "POST /shell": async ({ req }) => {
@@ -1757,8 +1754,8 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     const cfg = await loadConfig(); // a broken config is a logged 500, never the default pins
     return json({ skills: cfg.ui.composerSkills ?? DEFAULT_CONFIG.ui.composerSkills } satisfies ComposerConfig);
   },
-  // docs/portkey.md § Network trace. A timed wait gets its own tag, so `grep net-trace` stays
-  // failures only.
+  // docs/portkey.md § Network trace. A timed wait and an opened search result (docs/search.md § What was
+  // opened) get their own tags, so `grep net-trace` stays failures only.
   "POST /net/trace": async ({ req }) => {
     // NetTraceRequest, logged as it is.
     const entries: unknown = await req.json().catch((err: unknown) => {
@@ -1768,8 +1765,10 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     if (Array.isArray(entries)) {
       const list: unknown[] = entries.slice(0, NET_TRACE_CAP);
       for (const e of list) {
-        const tag = isRecord(e) && e.kind === "wait" ? "wait-trace" : "net-trace";
-        console.error(`${tag}: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);
+        const tag = isRecord(e) && e.kind === "wait" ? "wait-trace" : isRecord(e) && e.kind === "search" ? "search-open" : "net-trace";
+        const device = deviceOf(req);
+        const line = tag === "search-open" && isRecord(e) ? { device, ...e } : { device, entry: e }; // flat, as the sidebar logs its own
+        console.error(`${tag}: ${JSON.stringify(line).slice(0, 500)}`);
       }
     }
     return json({ ok: true });

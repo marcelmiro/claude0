@@ -10,8 +10,8 @@ part of the sidebar), [ADR 35](adr/0035-enter-never-refiles-a-parked-or-recent-r
 ## Flow
 
 1. The renderer writes `~/.config/claude0/preview/<windowId>.json` — the rows `J`/`K` flip
-   through (search hits, or the visible Parked + Recent rows), the starting index, and the
-   search query (empty from the inbox) — then spawns
+   through (search hits, or the visible Parked + Recent rows), the starting index, and what
+   seeds find in each: the words the search matched there (nothing from the inbox) — then spawns
    `tmux display-popup -E "claude0 preview <windowId>"` on the most recently active client
    showing that window.
 2. `claude0 preview` (`viewer.ts`) loads the transcript with `getTranscript` — stitched across
@@ -57,5 +57,5 @@ Claude Code's grammar in the Vesper palette:
 | thinking, raw tool output                     | hidden                                                                                                                                                          |
 
 Text wraps at 120 columns or less. Find highlights every occurrence of each query word; the current
-match is strongest. Opening with a query lands on the earliest line holding the most distinct
+match is strongest. Opening from a search lands on the earliest line holding the most distinct
 query words, a third of the way down; no match opens at the end.

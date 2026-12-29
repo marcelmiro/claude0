@@ -19,7 +19,7 @@ export const error = signal("");
 export const showHistory = signal(false);
 // Opened from search, until Back or a session switch.
 export const searchJump = signal(
-  /** @type {{ id: string, query: string, field?: import("../../types").MatchField, snippet?: string } | null} */ (null),
+  /** @type {{ id: string, query: string, passage?: import("../../types").SearchMatch["passage"] } | null} */ (null),
 );
 
 export const historySession = signal(/** @type {SessionRow | null} */ (null)); // stand-in for a History row absent from `sessions` (>24h)
