@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { cutPassage, oneEdit, stem, vocabularyOf, waysFor, wordsOf, type Looked } from "./search-words";
+import { cutPassage, marksIn, oneEdit, stem, vocabularyOf, waysFor, wordsOf, type Looked } from "./search-words";
 
 /** `query` looked up in `text` alone, every word saying as much as any other. */
 function look(text: string, query: string): Looked[] {
@@ -14,7 +14,7 @@ function look(text: string, query: string): Looked[] {
   }));
 }
 const lit = (text: string, query: string) => {
-  const cut = cutPassage(text, look(text, query));
+  const cut = cutPassage(text, marksIn(text, look(text, query)));
   return cut && cut.hits.map(([from, to]) => cut.text.slice(from, to));
 };
 
@@ -70,7 +70,7 @@ test("an id matches whole, with or without its hyphen, and is never guessed at",
 test("a passage is cut where most of the query is, its match near the left edge", () => {
   const filler = "nothing to see here ".repeat(20);
   const text = `the resurrect alone. ${filler}then the crash broke resurrect again. ${filler}`;
-  const cut = cutPassage(text, look(text, "resurrect crash"))!;
+  const cut = cutPassage(text, marksIn(text, look(text, "resurrect crash")))!;
   expect(cut.text).toStartWith("…then the crash broke resurrect again.");
   expect(cut.text).toEndWith("…");
   expect(cut.hits.map(([from, to]) => cut.text.slice(from, to))).toEqual(["crash", "resurrect"]);
@@ -84,7 +84,7 @@ test("a matched word longer than the view still gets its passage", () => {
 test("a passage starts at the word that says the most when both don't fit in view", () => {
   const text = `it did raise one runtime point that I will weigh once more after the wake prompt`;
   const looked = look(text, "did wake").map((l, i) => ({ ...l, idf: i ? 3 : 1 }));
-  const cut = cutPassage(text, looked)!;
+  const cut = cutPassage(text, marksIn(text, looked))!;
   expect(cut.text).toStartWith("…after the wake prompt");
   expect(cut.hits).toEqual([[11, 15]]);
 });

@@ -138,17 +138,15 @@ interface Mark {
   value: number;
 }
 
-/** Every place the query matches in `text`, without the words that say little ("the" in a longer query). */
+/** Every place the query matches in `text`. */
 export function marksIn(text: string, looked: Looked[]): Mark[] {
   const at = [...text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)].map((m) => ({ from: m.index, to: m.index + m[0].length, word: fold(m[0]) }));
   const words = at.map((x) => x.word);
-  const telling = Math.max(...looked.map((l) => l.idf)) / 4;
   const marks: Mark[] = [];
   at.forEach((x, i) => {
     looked.forEach((l, word) => {
       const way = l.ways.find((w) => matchesAt(w, words, i));
-      const value = way ? l.idf * way.worth : 0;
-      if (way && value >= telling) marks.push({ from: at[i - way.head.length]?.from ?? x.from, to: x.to, word, value });
+      if (way) marks.push({ from: at[i - way.head.length]?.from ?? x.from, to: x.to, word, value: l.idf * way.worth });
     });
   });
   return marks;
@@ -169,8 +167,7 @@ const BEFORE = 12;
 const LENGTH = 120;
 
 /** From just before a match, the one with the most of the query in view after it. */
-export function cutPassage(text: string, looked: Looked[]): { text: string; hits: HitSpan[]; words: Set<number> } | null {
-  const marks = marksIn(text, looked);
+export function cutPassage(text: string, marks: Mark[]): { text: string; hits: HitSpan[]; words: Set<number> } | null {
   let first: Mark | undefined;
   let most = 0;
   for (const m of marks) {

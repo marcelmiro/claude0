@@ -234,12 +234,9 @@ export function buildSearch(all: SearchEntry[], index: ProseIndex = searchIndex)
       entries: listed(order),
       match(entry) {
         const i = position.get(entry.sessionId);
-        if (i === undefined) return undefined;
-        const id = best.get(i)?.id;
+        const id = i === undefined ? undefined : best.get(i)?.id;
         const prose = id !== undefined && index.version() === version ? index.text(id) : undefined;
-        // Which words say too little to mark depends on the ones this session has.
-        const has = looked.filter((l) => l.amount[i]);
-        return matchIn(entry, prose ?? "", has);
+        return matchIn(entry, prose ?? "", looked);
       },
     };
   }
@@ -249,10 +246,13 @@ export function buildSearch(all: SearchEntry[], index: ProseIndex = searchIndex)
 
 function matchIn(entry: SearchEntry, prose: string, looked: Looked[]): SearchMatch | undefined {
   // `clip` ends a cut prompt with "...", which its thread doesn't have.
-  const passage = cutPassage(prose, looked) ?? cutPassage(entry.firstPrompt.replace(/\.\.\.$/, ""), looked);
-  const name = marksIn(entry.name, looked);
+  const prompt = entry.firstPrompt.replace(/\.\.\.$/, "");
+  const all = [prose, prompt, entry.name, entry.branch].map((text) => marksIn(text, looked));
+  // A word that says little ("the") stays unmarked beside one that says more, if that one is on this row.
+  const telling = Math.max(...all.flat().map((m) => looked[m.word]!.idf)) / 4;
+  const [inProse = [], inPrompt = [], name = [], branch = []] = all.map((marks) => marks.filter((m) => m.value >= telling));
+  const passage = cutPassage(prose, inProse) ?? cutPassage(prompt, inPrompt);
   const shown = new Set([...(passage?.words ?? []), ...name.map((m) => m.word)]);
-  const branch = marksIn(entry.branch, looked);
   const match: SearchMatch = {};
   if (passage) match.passage = { text: passage.text, hits: passage.hits };
   if (name.length) match.name = spansOf(name);
