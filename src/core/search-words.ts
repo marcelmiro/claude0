@@ -142,7 +142,7 @@ interface Mark {
 export function marksIn(text: string, looked: Looked[]): Mark[] {
   const at = [...text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)].map((m) => ({ from: m.index, to: m.index + m[0].length, word: fold(m[0]) }));
   const words = at.map((x) => x.word);
-  const telling = Math.max(...looked.map((l) => l.idf)) / 4;
+  const telling = Math.max(...looked.map((l) => (l.ways.length ? l.idf : 0))) / 4;
   const marks: Mark[] = [];
   at.forEach((x, i) => {
     looked.forEach((l, word) => {
