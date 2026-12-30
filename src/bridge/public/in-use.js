@@ -22,10 +22,9 @@ export function tellUse() {
   });
 }
 function used() {
-  const back = Date.now() - usedAt > 1000;
   usedAt = Date.now();
   if (usedAt - toldAt > TELL_MS) tellUse();
-  if (back) onUse();
+  onUse();
 }
 /** @param {() => void} run */
 export const whenUsed = (run) => (onUse = run);
