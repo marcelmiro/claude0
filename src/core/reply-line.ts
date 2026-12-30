@@ -58,7 +58,7 @@ export const oneLine = (text: string) => brief(plain(words(text)));
 export function replyLine(reply: string): { asks: boolean; text: string } {
   const said = words(reply);
   const asks = asksUser(reply);
-  const first = said.split("\n").find((line) => plain(line) && !/^\s*(#|\|)/.test(line));
+  const first = said.split("\n").find((line) => plain(line) && !/^\s*(#+\s|\|)/.test(line));
   return { asks, text: brief((asks && askOf(said)) || plain(first ?? "")) };
 }
 

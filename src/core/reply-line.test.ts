@@ -21,6 +21,7 @@ test.each([
     "All 214 duplicates are merged.",
   ],
   ["the first words under a heading", "## Result\n\nThe [build](https://x.example) is `green`.", false, "The build is green."],
+  ["a first line that opens with a PR number", "#144 is merged.\n\nDone: close me.", false, "#144 is merged."],
   ["prose, not a code block or a chart hint", "```sh\nrm -rf x\n```\n<!-- chart: bar -->\nCleaned up.", false, "Cleaned up."],
   ["a question the reply goes on after", "Should I take A?\n\nBoth pass the tests.", true, "Should I take A?"],
   [
