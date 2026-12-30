@@ -745,9 +745,7 @@ const fxPr = (repo: string, number: number, state: SessionPr["state"], title: st
   url: `https://github.com/${repo}/pull/${number}`,
   changesRequested: false,
 });
-// Includes a merged PR, which the old thread card hides while any is open.
 const FIXTURE_PRS: SessionPrs = {
-  repo: "throxy/claude0",
   branch: {
     state: "open",
     branch: "eng-2687-cookie-auth",
@@ -765,7 +763,7 @@ const FIXTURE_PRS: SessionPrs = {
   complete: true,
 };
 
-// PROTOTYPE (wide screens): the rest of a well-filled inbox.
+// The rest of a well-filled inbox.
 const older = (id: string, name: string, repo: string, days: number, over: Partial<SessionRow> = {}): SessionRow => ({
   id,
   repo,
@@ -823,15 +821,13 @@ const OLDER_ROWS: SessionRow[] = [
   }),
 ];
 
-// PROTOTYPE (wide screens): PRs per session, the PRs as read in the pane, and each session's ask.
-// The first is the checkout's own.
+// PRs per session, each PR's size, and each session's ask. The first PR is the checkout's own.
 const only = (...prs: SessionPr[]): SessionPrs => ({
-  repo: "throxy/claude0",
   branch: prs[0] ? { ...prs[0], branch: "feature", add: 0, del: 0 } : { state: "none" },
   prs,
   complete: true,
 });
-const WIDE_PRS: Record<string, SessionPrs> = {
+const PRS_OF: Record<string, SessionPrs> = {
   "o-accuracy": only(
     fxPr("throxy/falcon", 402, "open", "feat(tags): photo tags are checked against a second read"),
     ...Array.from({ length: 14 }, (_, i) =>
@@ -857,13 +853,13 @@ const WIDE_PRS: Record<string, SessionPrs> = {
   },
 };
 const FIXTURE_PR_READS: PrRead[] = [
-  { repo: "throxy/falcon", number: 1951, add: 265, del: 48, changedFiles: 6, conflicts: false, createdAt: ago(9 * 3_600_000) },
-  { repo: "throxy/falcon", number: 1960, add: 88, del: 12, changedFiles: 3, conflicts: false, createdAt: ago(2 * 3_600_000) },
-  { repo: "throxy/claude0", number: 418, add: 171, del: 14, changedFiles: 4, conflicts: false, createdAt: ago(3 * 3_600_000) },
-  { repo: "throxy/claude0", number: 409, add: 212, del: 40, changedFiles: 7, conflicts: false, createdAt: ago(52 * 3_600_000) },
-  { repo: "throxy/falcon", number: 431, add: 290, del: 38, changedFiles: 8, conflicts: false, createdAt: ago(60 * 3_600_000) },
-  { repo: "throxy/claude0", number: 412, add: 134, del: 11, changedFiles: 3, conflicts: false, createdAt: ago(30 * 3_600_000) },
-  { repo: "throxy/dotfiles", number: 88, add: 4, del: 3, changedFiles: 1, conflicts: false, createdAt: ago(200 * 3_600_000) },
+  { repo: "throxy/falcon", number: 1951, add: 265, del: 48, conflicts: false, createdAt: ago(9 * 3_600_000) },
+  { repo: "throxy/falcon", number: 1960, add: 88, del: 12, conflicts: false, createdAt: ago(2 * 3_600_000) },
+  { repo: "throxy/claude0", number: 418, add: 171, del: 14, conflicts: false, createdAt: ago(3 * 3_600_000) },
+  { repo: "throxy/claude0", number: 409, add: 212, del: 40, conflicts: false, createdAt: ago(52 * 3_600_000) },
+  { repo: "throxy/falcon", number: 431, add: 290, del: 38, conflicts: false, createdAt: ago(60 * 3_600_000) },
+  { repo: "throxy/claude0", number: 412, add: 134, del: 11, conflicts: false, createdAt: ago(30 * 3_600_000) },
+  { repo: "throxy/dotfiles", number: 88, add: 4, del: 3, conflicts: false, createdAt: ago(200 * 3_600_000) },
 ];
 const FIXTURE_ASKS: Record<string, SessionAsk> = {
   "o-links": { kind: "ask", text: "Should the link expire after one use, or after a day?" },
@@ -1251,7 +1247,7 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   if (method === "GET" && /^\/sessions\/[^/]+\/changes$/.test(path)) return FIXTURE_CHANGES;
   if (method === "GET" && path === "/pr-read")
     return FIXTURE_PR_READS.find((p) => p.repo === params?.get("repo") && String(p.number) === params.get("number"));
-  if (method === "GET" && /^\/sessions\/[^/]+\/pr$/.test(path)) return WIDE_PRS[path.split("/")[2] ?? ""] ?? only();
+  if (method === "GET" && /^\/sessions\/[^/]+\/pr$/.test(path)) return PRS_OF[path.split("/")[2] ?? ""] ?? only();
   if (method === "GET" && /^\/sessions\/[^/]+\/diff$/.test(path)) return FIXTURE_DIFF;
   if (method === "POST" && path === "/sessions/new") return { ok: true, sessionId: FIXTURE_SESSIONS[0]!.id } satisfies ActionReply;
   if (method === "GET" && path === "/dictation") return { available: true } satisfies DictationAvailability;

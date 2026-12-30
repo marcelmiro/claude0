@@ -285,11 +285,12 @@ describe("nobody is watching from the phone", () => {
     await until("the window to close", async () => !(await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n").includes(s.pane));
     expect(await s.message("anyone there?")).toEqual({ ok: false, reason: "no-pane" });
     // Two devices at once: one Claude, or both would write to one transcript.
-    const both = await Promise.all([s.send("restore"), s.send("message", { text: say("AGAIN"), restore: true })]);
-    expect(both).toMatchObject([{ ok: true, sessionId: s.id }, { ok: true }]);
+    const both = await Promise.all(["AGAIN", "TOO"].map((word) => s.send("message", { text: say(word), restore: true })));
+    expect(both).toMatchObject([{ ok: true }, { ok: true }]);
     const windows = await box.tmux("list-panes", "-a", "-F", "#{pane_start_command}");
     expect(windows.split("\n").filter((w) => w.includes(`--resume=${s.id}`))).toHaveLength(1);
     await s.says("assistant: AGAIN");
+    await s.says("assistant: TOO");
     expect(await s.message(say("BACK"))).toEqual({ ok: true });
     await s.says("assistant: BACK");
     expect((await s.thread()).slice(0, 2)).toEqual([`user: ${say("REMEMBERED")}`, "assistant: REMEMBERED"]);
@@ -322,9 +323,8 @@ describe("nobody is watching from the phone", () => {
     writeFileSync(`${file}.new`, lines.slice(seam).join("\n") + "\n");
     renameSync(`${file}.new`, file);
     utimesSync(older, Date.now() / 1000 - 60, Date.now() / 1000 - 60);
-    expect(await s.send("restore")).toMatchObject({ ok: true });
+    expect(await s.send("message", { text: say("WHOLE"), restore: true })).toMatchObject({ ok: true });
     expect(existsSync(older)).toBe(false);
-    expect(await s.message(say("WHOLE"))).toEqual({ ok: true });
     await s.says("assistant: WHOLE");
     expect((await s.thread()).filter((l) => l.startsWith("assistant"))).toEqual([
       "assistant: OLDER",

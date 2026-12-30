@@ -165,7 +165,6 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
     },
   };
   const r = await sessionPullRequests(scan, "/root", lookup);
-  expect(r.repo).toBe("acme/web");
   expect(r.prs.map((p) => `${p.repo}#${p.number}:${p.state}`)).toEqual([
     "acme/web#1818:open",
     "acme/api#1438:open",
@@ -238,6 +237,6 @@ test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan 
   };
   const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
   // The ref is real but gh couldn't resolve it, so the card can't say "all merged".
-  expect(await sessionPullRequests(scan, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: false });
-  expect(await sessionPullRequests(null, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: true });
+  expect(await sessionPullRequests(scan, null, lookup)).toEqual({ branch: { state: "none" }, prs: [], complete: false });
+  expect(await sessionPullRequests(null, null, lookup)).toEqual({ branch: { state: "none" }, prs: [], complete: true });
 });

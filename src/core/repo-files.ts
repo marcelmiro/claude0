@@ -317,7 +317,7 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
     if (map.has(path)) continue;
     // A nested git repo is listed as one directory, `sub/`, with no name to show and no diff to open.
     if (path.endsWith("/")) continue;
-    map.set(path, { path, status: "A", untracked: true, ...(await untrackedNumstat(`${root}/${path}`)) });
+    map.set(path, { path, status: "A", ...(await untrackedNumstat(`${root}/${path}`)) });
   }
   return [...map.values()];
 }
@@ -353,10 +353,7 @@ function sortByMtime(root: string, files: ChangedFile[]): ChangedFile[] {
  *
  * Null on a detached or unborn HEAD, where there is no branch to push.
  */
-export async function syncTiers(
-  root: string,
-  base: string,
-): Promise<{ tiers: ChangeTier[]; pushed: boolean; unpushedCount: number } | null> {
+export async function syncTiers(root: string, base: string): Promise<ChangeTier[] | null> {
   const branch = await currentBranch(root);
   if (!branch) return null;
   if ((await Bun.$`git -C ${root} rev-parse --verify --quiet HEAD`.nothrow().quiet()).exitCode !== 0) return null;
@@ -380,30 +377,24 @@ export async function syncTiers(
     add: files.reduce((s, f) => s + f.add, 0),
     del: files.reduce((s, f) => s + f.del, 0),
   });
-  const tiers = [
+  return [
     tier("uncommitted", "HEAD", "", uncommitted),
     tier("unpushed", landed, "HEAD", unpushed),
     tier("pushed", base, remote, pushedFiles),
   ].filter((t) => t.files.length > 0);
-
-  // A file both committed and dirty is one file not yet pushed, so count distinct paths.
-  const notLanded = new Set([...uncommitted, ...unpushed].map((f) => f.path));
-  return { tiers, pushed, unpushedCount: notLanded.size };
 }
 
-/** Null when the session has no live repo. The flat `files` stays the authority for the card's totals and
+/** Null when the session has no live repo. The flat `files` stays the authority for the branch's size and
  *  `/diff`'s rename lookup; `tiers` splits the same work by how far it has travelled. */
 export async function branchChanges(sessionId: string): Promise<BranchChanges | null> {
   const root = await repoRootForSession(sessionId);
   if (!root) return null;
   const { ref, label } = await baseRef(root);
-  const [files, sync] = await Promise.all([changedFiles(root, ref), syncTiers(root, ref)]);
+  const [files, tiers] = await Promise.all([changedFiles(root, ref), syncTiers(root, ref)]);
   return {
     branch: await currentBranch(root),
     base: label,
     files: sortByMtime(root, files),
-    tiers: sync ? sync.tiers : undefined,
-    pushed: sync ? sync.pushed : undefined,
-    unpushedCount: sync ? sync.unpushedCount : undefined,
+    tiers: tiers ?? undefined,
   };
 }

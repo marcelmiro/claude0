@@ -110,7 +110,7 @@ test("parallel dev bridges serve independent data, share no phone presence and s
       expect((await fetch(base + "/sessions", { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
     }
     expect(await (await fetch(b + "/sessions")).text()).toContain("fix-auth");
-    expect(await (await fetch(b + "/sessions/test-session/restore", { method: "POST" })).json()).toEqual({
+    expect(await (await fetch(b + "/sessions/test-session/fork", { method: "POST" })).json()).toEqual({
       ok: false,
       reason: "no-fixture",
     });

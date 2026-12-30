@@ -1007,7 +1007,7 @@ export type HandoffRefusalText =
 export interface ActionReply<R extends RefusalCode | HandoffRefusalText = RefusalCode | HandoffRefusalText> {
   ok: boolean;
   reason?: R;
-  /** The session to open: `/sessions/new`, `/fork`, `/restore`, an approved `/handoff`. */
+  /** The session to open: `/sessions/new`, `/fork`, an approved `/handoff`. */
   sessionId?: string;
   /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`). */
   queued?: boolean;
@@ -1128,7 +1128,6 @@ export interface ChangedFile {
   add: number;
   del: number;
   binary: boolean;
-  untracked?: true; // not in git at all: on the default branch the phone card counts these apart
 }
 
 export interface ChangeTier {
@@ -1147,8 +1146,6 @@ export interface BranchChanges {
   base: string;
   files: ChangedFile[];
   tiers?: ChangeTier[];
-  pushed?: boolean;
-  unpushedCount?: number;
 }
 
 export type PullRequestInfo =
@@ -1202,15 +1199,12 @@ export interface PrRead {
   number: number;
   add: number;
   del: number;
-  changedFiles: number;
   conflicts: boolean;
   /** ISO time */
   createdAt: string;
 }
 
 export interface SessionPrs {
-  /** The session's own repo (`owner/repo`), "" when unknown. */
-  repo: string;
   /** The measured checkout's branch state. */
   branch: PullRequestInfo;
   /** The measured checkout's PR first, then open/draft, then merged/closed, each newest first. */
@@ -1407,7 +1401,6 @@ export interface SessionVerbBodies {
   archive: NoArgs;
   unpark: NoArgs;
   unarchive: NoArgs;
-  restore: NoArgs;
   fork: NoArgs;
   interrupt: NoArgs;
   read: NoArgs;

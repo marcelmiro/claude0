@@ -1,7 +1,6 @@
 /**
- * PROTOTYPE (branch prototype/wide-screens): what the large-screen layout reads that the phone
- * doesn't. `sessionAsk`: what a session's last reply wants from the owner, from its transcript's
- * tail. `readPr`: a pull request's size.
+ * What the list and the header say beside a session. `sessionAsk`: what its last reply wants from the
+ * owner, from its transcript's tail. `readPr`: a pull request's size.
  */
 import { parseRecord } from "../core/claude-formats";
 import { traceCatch } from "../core/debug";
@@ -72,7 +71,7 @@ const num = (v: unknown) => (typeof v === "number" ? v : 0);
 /** Null when GitHub can't be asked. */
 export async function readPr(repo: string, number: number): Promise<PrRead | null> {
   try {
-    const r = await Bun.$`gh pr view ${number} -R ${repo} --json additions,deletions,changedFiles,mergeable,createdAt`.nothrow().quiet();
+    const r = await Bun.$`gh pr view ${number} -R ${repo} --json additions,deletions,mergeable,createdAt`.nothrow().quiet();
     const pr = r.exitCode === 0 ? parseJson(r.stdout.toString()) : null;
     if (!isRecord(pr)) return null;
     return {
@@ -80,7 +79,6 @@ export async function readPr(repo: string, number: number): Promise<PrRead | nul
       number,
       add: num(pr.additions),
       del: num(pr.deletions),
-      changedFiles: num(pr.changedFiles),
       conflicts: pr.mergeable === "CONFLICTING",
       createdAt: str(pr.createdAt) ?? "",
     };

@@ -2256,8 +2256,6 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     kickSessionsPush(id);
     return json({ ok: true } satisfies ActionReply);
   },
-  // Answers once the session's prompt is live, so a send right after opening lands.
-  "POST restore": async (id) => sendResult(await bringBack(id)),
   // Answers once the fork's prompt is live, so the phone can open straight into it.
   "POST fork": async (id) => {
     const { sessions } = await discover();
