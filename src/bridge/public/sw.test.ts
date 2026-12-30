@@ -172,9 +172,10 @@ test("a push closes the notifications of sessions already dealt with elsewhere",
   const h = await loadWorker();
   await h.dispatch("push", push("handled"));
   await h.dispatch("push", push("waiting"));
-  await h.dispatch("push", push("new", "✅ new", ["waiting", "new"], 2_000));
-  // Sent before that one and handled after it: it says nothing of a session that stopped since.
-  await h.dispatch("push", push("waiting", "✅ late", ["waiting"], 1_000));
+  await h.dispatch("push", push("new", "✅ new", ["waiting", "new"], 60_000));
+  // Sent before that one and handled after it, or right after it: neither knew of its session yet.
+  await h.dispatch("push", push("waiting", "✅ late", ["waiting"], 50_000));
+  await h.dispatch("push", push("waiting", "✅ next", ["waiting"], 61_000));
   expect(h.shown.map((n) => n.tag.split("|")[0]).sort()).toEqual(["new", "waiting"]);
 });
 
