@@ -431,8 +431,8 @@ iOS facts this is built on, each measured on an iPhone (Safari 27) and an iPad:
 
 ## Menus
 
-A session's menu, its pull requests and a message's menu are one thing on every device. `session-menu.js` says what is
-in them; `press-menu.js` draws them, for a finger, a mouse and a keyboard. What differs is who asked (`Host.by`):
+A session's menu, its pull requests, a message's menu and the repos to search are one thing on every device. `session-menu.js`
+says what is in them, `history.js` for the repos; `press-menu.js` draws them, for a finger, a mouse and a keyboard. What differs is who asked (`Host.by`):
 
 - **A finger** dims the page around what it pressed. **A mouse** opens it at the pointer (right-click) or under the
   button, on the press, and can go on to a row and let go. **A key** opens it at the row or button it acts on.
@@ -448,7 +448,10 @@ in them; `press-menu.js` draws them, for a finger, a mouse and a keyboard. What 
   The menu shows all of it. Changed files shows the open ones, and merged ones as one line ("20 merged") that opens that
   menu, so the files stay near the top; a single merged one has its own line.
 
-What holds for all three:
+- **A field that was being typed in keeps the cursor**, and with it iOS's keyboard: a press in the menu never takes it
+  (`typing`), and Block, which has a field of its own, gives it back.
+
+What holds for all of them:
 
 - **It opens where it was asked for, not at the bottom.** Under a finger, what was pressed shows through a hole in the
   dimming, and the first action, Archive, is beside it. Over a low row the menu opens upward and its order turns round, so Archive

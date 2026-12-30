@@ -360,6 +360,32 @@ scenario("an archived session is found in search, and a message there restores i
   expect((await s.thread()).slice(-2)).toEqual([`user: ${say("BACK")}`, "assistant: BACK"]);
 });
 
+scenario("picking the repo to search leaves the cursor, and so the keyboard, in the search field", async () => {
+  const s = await box.open();
+  await s.message(say("REPOS"));
+  await s.says("assistant: REPOS");
+  const p = await phone();
+  await p.tap(".home .fsearch");
+  await p.sees(".repofilter", "All repos");
+  await p.run(`window.left = 0; document.querySelector(".fsearch input").addEventListener("focusout", () => window.left++)`);
+  await p.keyboard(true);
+  const inField = () => p.run(`document.activeElement === document.querySelector(".fsearch input") && window.left === 0`);
+  const stands = () => p.run(`document.querySelector(".pm-card").getBoundingClientRect().bottom <= visualViewport.height`);
+  await p.tap(".repofilter");
+  await p.sees(".pm-row", "All repos");
+  expect(await stands()).toBe(true);
+  await p.tap(".pm-row", "All repos");
+  await p.gone(".pm-stage");
+  expect(await inField()).toBe(true);
+  await p.slide(".repofilter", ".pm-row");
+  await p.gone(".pm-stage");
+  expect(await inField()).toBe(true);
+  await p.tap(".repofilter");
+  await p.tap(".pm-shade");
+  await p.gone(".pm-stage");
+  expect(await inField()).toBe(true);
+});
+
 scenario("Block asks for a name, and the blocked session says it in its header", async () => {
   const s = await box.open();
   await s.message(say("HELDUP"));

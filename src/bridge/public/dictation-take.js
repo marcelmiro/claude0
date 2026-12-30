@@ -220,7 +220,7 @@ export function useDictation(box) {
       const { phase } = dict.current;
       if (phase === "recording") finished = false;
       if (e.key !== "Enter" || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-      if (e.target instanceof Element && e.target.closest(".rail, .smenu, .pm-stage")) return; // it picks a row there
+      if (e.target instanceof Element && e.target.closest(".rail, .pm-stage")) return; // it picks a row there
       if (phase !== "recording" && !(finished && (e.repeat || phase === "busy"))) return;
       e.preventDefault();
       e.stopImmediatePropagation();

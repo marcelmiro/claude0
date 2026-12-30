@@ -1,6 +1,5 @@
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { useFade } from "./pages.js";
 import { fmtDay } from "/time-ago.js";
 import { CHEVRON, html } from "./markup.js";
 import { historySession, redesign, selectedId, sessions, showHistory, tick, wide } from "./state.js";
@@ -12,6 +11,8 @@ import { plainText } from "./exchanges.js";
 import { SessionFailures } from "./send-failures.js";
 import { traceCatch } from "./trace.js";
 import { age, PlainRow, repoLabel, Row } from "./rows.js";
+import { landProps } from "./press.js";
+import { openPicker } from "./session-menu.js";
 import { enablePush, pushEligible } from "./push.js";
 
 /**
@@ -154,74 +155,38 @@ function found(row) {
 const byUse = (repos, q) =>
   [...repos].sort((a, b) => (q ? 0 : repoRank(a.repo) - repoRank(b.repo)) || b.count - a.count || a.repo.localeCompare(b.repo));
 
-const repoMenu = signal(/** @type {{ top: number, right: number } | null} */ (null)); // where it hangs, while it is open
+/** Closes the list of repos, while it is open. */
+export const closeRepos = signal(/** @type {(() => void) | null} */ (null));
+/** The cursor, and with it iOS's keyboard, stays in the search field. @param {Event} e */
+const keepCursor = (e) => e.preventDefault();
 
 /** In the search bar: which repo to search. */
 export function RepoFilter() {
   const repo = historyRepo.value;
   const button = useRef(/** @type {HTMLButtonElement | null} */ (null));
-  useEffect(() => () => void (repoMenu.value = null), []);
-  const toggle = () => {
-    const r = button.current?.getBoundingClientRect();
-    repoMenu.value = repoMenu.value || !r ? null : { top: r.bottom + 2, right: innerWidth - r.right };
+  useEffect(() => () => closeRepos.peek()?.(), []);
+  const pick = () => {
+    if (closeRepos.peek()) return;
+    const counted = byUse((history.value ?? everything)?.repos ?? [], history.value?.q ?? "");
+    const missing = repo && !counted.some((r) => r.repo === repo); // nothing in it matches: it must still say so
+    const listed = [...(missing ? [{ repo, count: 0 }] : []), ...counted];
+    const options = [{ repo: "", count: "" }, ...listed].map((r) => ({
+      label: r.repo ? repoLabel(r.repo) : "All repos",
+      value: String(r.count),
+      on: r.repo === repo,
+      run: () => setHistoryRepo(r.repo),
+    }));
+    closeRepos.value = openPicker(button.current, { label: "Repo", options }, () => (closeRepos.value = null));
   };
   return html`<button
-      ref=${button}
-      class=${`repofilter${repo ? " on" : ""}`}
-      aria-label=${`Repo: ${repo ? repoLabel(repo) : "all"}`}
-      aria-haspopup="menu"
-      aria-expanded=${!!repoMenu.value}
-      onMouseDown=${keepCursor}
-      onClick=${toggle}
-    ><span>${repo ? repoLabel(repo) : "All repos"}</span>${CHEVRON}</button>
-    ${repoMenu.value && html`<div class="smenu-back clear" onClick=${closeRepos}></div><${RepoMenu} at=${repoMenu.value} />`}`;
-}
-/** The cursor, and with it iOS's keyboard, stays in the search field. @param {Event} e */
-const keepCursor = (e) => e.preventDefault();
-function closeRepos() {
-  repoMenu.value = null;
-  const field = document.querySelector(".fsearch input");
-  if (document.documentElement.classList.contains("keys") && field instanceof HTMLElement) field.focus();
-}
-
-/** @param {{ at: { top: number, right: number } }} props */
-function RepoMenu({ at }) {
-  const repo = historyRepo.value;
-  const counted = byUse((history.value ?? everything)?.repos ?? [], history.value?.q ?? "");
-  const missing = repo && !counted.some((r) => r.repo === repo); // nothing in it matches: it must still say so
-  const sheet = useFade();
-  useEffect(() => {
-    if (document.documentElement.classList.contains("keys")) {
-      const current = sheet.current?.querySelector(".current");
-      if (current instanceof HTMLElement) current.focus();
-    }
-  }, []);
-  /** @param {string} name @param {string} label @param {number} [count] */
-  const row = (name, label, count) => html`<button
-    role="menuitemradio"
-    aria-checked=${repo === name}
-    class=${`smenu-row${repo === name ? " current" : ""}`}
-    key=${name}
+    ref=${button}
+    class=${`repofilter${repo ? " on" : ""}`}
+    aria-label=${`Repo: ${repo ? repoLabel(repo) : "all"}`}
+    aria-haspopup="menu"
+    aria-expanded=${!!closeRepos.value}
     onMouseDown=${keepCursor}
-    onClick=${() => (setHistoryRepo(name), closeRepos())}
-  ><span class="smenu-label">${label}</span>${count != null && html`<i>${count}</i>`}</button>`;
-  return html`<div class="smenu repos" role="menu" aria-label="Repo" ref=${sheet} style=${`top:${at.top}px;right:${at.right}px;--top:${at.top}px`}>
-    ${row("", "All repos")}
-    ${missing && row(repo, repoLabel(repo), 0)}
-    ${counted.map((r) => row(r.repo, repoLabel(r.repo), r.count))}
-  </div>`;
-}
-
-/** @param {KeyboardEvent} e @returns {boolean} handled */
-export function repoMenuKey(e) {
-  if (!repoMenu.value) return false;
-  const rows = [...document.querySelectorAll(".smenu.repos .smenu-row")];
-  const dir = /^(j|ArrowDown)$/.test(e.key) ? 1 : /^(k|ArrowUp)$/.test(e.key) ? -1 : 0;
-  const next = rows[Math.max(0, Math.min(rows.length - 1, rows.findIndex((r) => r === document.activeElement) + dir))];
-  if (dir && next instanceof HTMLElement) next.focus();
-  else if (e.key === "Escape" || e.key === "h") closeRepos();
-  else if (e.key === "Enter" || e.key === " ") return false; // the row's own
-  return true;
+    ...${landProps(pick)}
+  ><span>${repo ? repoLabel(repo) : "All repos"}</span>${CHEVRON}</button>`;
 }
 
 export function History() {

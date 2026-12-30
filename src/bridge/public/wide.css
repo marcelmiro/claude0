@@ -53,7 +53,6 @@ html.wide #app {
   border-right: 1px solid var(--border);
 }
 .rail,
-.smenu-back,
 html.noselect body,
 html.noselect body :not(input, textarea) {
   -webkit-touch-callout: none;
@@ -467,23 +466,6 @@ html .wide-root .repofilter:focus-visible {
   outline: 1.5px solid #fff;
   outline-offset: -1.5px;
 }
-/* hangs from its button on every device */
-html.redesign .smenu.repos {
-  left: auto;
-  bottom: auto;
-  width: 240px;
-  max-height: calc(var(--visible, 100dvh) - var(--top) - 12px);
-  transform-origin: top right;
-}
-.smenu.repos .smenu-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-html.redesign .smenu.repos .smenu-row:focus {
-  outline: none;
-  background: var(--menu-lit);
-}
 .flist {
   flex: 1;
   min-height: 0;
@@ -741,6 +723,7 @@ html.redesign .detail :is(.changes-card, .pr-card) {
   text-decoration: none;
 }
 .morebtn,
+.repofilter,
 .navitem.pr {
   touch-action: none; /* the finger on it goes on into its menu */
 }
@@ -997,64 +980,6 @@ html.redesign:not(.wide) .detail > .navbar {
 html.wide:not(.norail) .toast {
   left: calc(50% + 152px); /* the middle of the page beside the list */
 }
-/* --- the list of repos (history.js) --- */
-.smenu-back {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-}
-.smenu {
-  position: fixed;
-  z-index: 61;
-  overflow-y: auto;
-  width: 296px;
-  max-height: calc(100% - 16px);
-  padding: var(--menu-inset);
-  background: var(--sheet-bg);
-  border: 1px solid var(--sheet-line);
-  border-radius: var(--menu-edge);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
-  font-size: var(--menu-type);
-  line-height: 20px;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-.smenu-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: var(--menu-row);
-  padding: 0 var(--menu-pad);
-  background: none;
-  border: 0;
-  border-radius: var(--menu-round);
-  color: var(--fg);
-  font-size: inherit;
-  text-align: left;
-}
-.smenu-label {
-  flex: 1;
-  min-width: 0;
-}
-.smenu i {
-  font-style: normal;
-  font-size: 13px;
-  color: var(--muted);
-}
-.smenu-label i {
-  margin-left: 6px;
-}
-.smenu-row.current .smenu-label {
-  color: var(--peach);
-}
-html.desk button.smenu-row:hover {
-  background: var(--menu-lit);
-}
-
 /* --- the "/" menu: a mouse reads a command and what it does in one line --- */
 html.desk .slash-item {
   flex-direction: row;

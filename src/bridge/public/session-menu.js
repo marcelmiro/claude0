@@ -201,6 +201,8 @@ const menuFor = (asked, open) =>
 menuFor(sessionMenu, openSessionMenu);
 menuFor(menuText, openMessage);
 
+/** One of a list, at the button that was pressed for it. @param {Element | null} button @param {NonNullable<import("./press-menu.js").Scene["pick"]>} pick @param {() => void} closed */
+export const openPicker = (button, pick, closed) => openPressMenu({ title: null, actions: [], pick }, hostOf("words", button, closed));
 /** By keyboard. @param {SessionRow | null | undefined} s @param {Element | null | undefined} from what it opens at @param {{ page?: string, row?: string }} [at] */
 export function openMenuFrom(s, from, at) {
   pressOn(from);

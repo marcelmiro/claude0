@@ -43,19 +43,6 @@ export function leave(root, play) {
   });
 }
 
-/** Set the returned ref on a menu, in a component that is there only while it is open: it fades in and out. */
-export function useFade() {
-  const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (still()) el.animate([{ opacity: 0 }, {}], { duration: 120 });
-    else el.animate([{ opacity: 0, transform: "scale(0.97)" }, {}], { duration: 130, easing: EASE });
-    return () => leave(el, () => el.animate([{}, { opacity: 0 }], { duration: 100, fill: "both" }));
-  }, []);
-  return ref;
-}
-
 /**
  * What of a long thread is out of view keeps its size and nothing else: put back in the document to slide
  * away, the page is laid out again whole, which costs the first frames of its motion.

@@ -387,11 +387,11 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     await p.tap(".rail .fsearch");
     await p.sees(".repofilter", "All repos");
     await p.tap(".repofilter");
-    const under = `(() => { const [b, m] = [".repofilter", ".smenu.repos"].map((q) => document.querySelector(q).getBoundingClientRect()); return m.top >= b.bottom && m.left >= 0 && Math.round(m.right) === Math.round(b.right); })()`;
-    await p.sees(".smenu.repos .smenu-row", "project");
+    const under = `(() => { const [b, m] = [".repofilter", ".pm-card"].map((q) => document.querySelector(q).getBoundingClientRect()); return m.top >= b.bottom && m.top < b.bottom + 12 && m.left >= 0 && m.left < b.right && m.right > b.left; })()`;
+    await p.sees(".pm-current", "All repos");
     await until("the menu to stand under its button", async () => !!(await p.run(under)));
-    await p.tap(".smenu.repos .smenu-row", "project");
-    await p.gone(".smenu.repos");
+    await p.tap(".pm-row", "project");
+    await p.gone(".pm-stage");
     await p.sees(".repofilter.on > span", "project");
     await p.find(word("SCOPED"));
     await p.sees(".listpage .frow", word("SCOPED"));
@@ -1161,17 +1161,29 @@ describe("the keyboard, on a Mac", () => {
   scenario("in search ⌃L opens the repos and ⌃H closes them, and neither edits the words", async () => {
     const SEARCHING = `!!document.querySelector('.rail [aria-label="Back to sessions"]')`;
     const SEARCH = `document.querySelector(".rail .fsearch input")`;
-    const p = await screen(await box.open());
+    const s = await box.open();
+    await s.message(say("REPOKEYS"));
+    await s.says("assistant: REPOKEYS");
+    const p = await screen(s);
     await p.press("Meta+k");
     await p.is("the search", SEARCHING);
     await p.press('"two words', "Control+h");
     await Bun.sleep(100);
     expect(await p.run(`${SEARCH}.value`)).toBe("two words");
     await p.press("Control+l");
-    await p.is("the repos, on the one picked", `document.activeElement?.matches(".smenu.repos .current")`);
+    await p.sees(".pm-current", "All repos");
+    await p.is(
+      "it lit, the cursor still in the words",
+      `!!document.querySelector(".pm-glow.pm-shown") && document.activeElement === ${SEARCH}`,
+    );
+    await p.press("x");
     await p.press("Control+h");
-    await p.is("the words again", `!document.querySelector(".smenu.repos") && document.activeElement === ${SEARCH}`);
+    await p.is("the words again", `!document.querySelector(".pm-stage") && document.activeElement === ${SEARCH}`);
     expect(await p.run(`${SEARCH}.value`)).toBe("two words");
+    await p.press("Escape", "Meta+k");
+    await p.sees(".rail .listpage .frow", "project");
+    await p.press("Control+l", "j", "Enter");
+    await p.is("the next repo picked", `!!document.querySelector(".repofilter.on") && document.activeElement === ${SEARCH}`);
   });
 
   scenario("the highlight goes through a reply's parts, from the box too, and copies what it is on", async () => {

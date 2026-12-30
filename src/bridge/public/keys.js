@@ -33,7 +33,7 @@ import { copyImage, copyText } from "./clipboard.js";
 import { liveComposer } from "./dictation.js";
 import { flashNotice, notify } from "./feedback.js";
 import { mustHold, remindHold, startHold } from "./hold.js";
-import { openHistory, repoMenuKey } from "./history.js";
+import { closeRepos, openHistory } from "./history.js";
 import { lightboxKey } from "./lightbox.js";
 import { openNewSession } from "./new-session.js";
 import { underBox } from "./reading-position.js";
@@ -143,7 +143,7 @@ function listKey(e) {
   if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "k")) return (!inField && moveInList(-1), true);
   // In a field ⌃H is macOS's backspace, so neither key goes on to it.
   if (e.ctrlKey && (e.key === "l" || e.key === "h")) {
-    if (showHistory.value && e.key === "l") one(".repofilter")?.click(); // ⌃H closes it: repoMenuKey
+    if (showHistory.value && e.key === "l") one(".repofilter")?.click(); // ⌃H closes it: onKey
     if (!row || showHistory.value) return true;
     // A repo opens on its worktrees and closes again.
     const group = row.closest(".nswts")?.previousElementSibling ?? row.closest(".nsrow");
@@ -720,7 +720,7 @@ function onKey(e) {
   if (taken && e.repeat && e.code === taken && !REPEATS.test(e.key)) return true;
   if (lightbox.value && e.key !== "Escape") return lightboxKey(e) || !e.metaKey;
   if (strayTyping(e)) return true;
-  if (one(".smenu.repos")) return repoMenuKey(e);
+  if (closeRepos.value) return e.key === "h" ? (closeRepos.value(), true) : menuKey(e);
   if (menuText.value && (!e.metaKey || menuTakes(e))) return menuKey(e);
   if (sessionMenu.value) {
     if (!e.metaKey || menuTakes(e)) return menuKey(e);
@@ -789,7 +789,7 @@ if (typeof document !== "undefined") {
   document.addEventListener(
     "pointerdown",
     (e) => {
-      if (!wide.value || !(e.target instanceof Element) || e.target.closest(".smenu, .smenu-back")) return;
+      if (!wide.value || !(e.target instanceof Element)) return;
       const at = e.target.closest(".rail") ? "list" : e.target.closest(".main") ? "messages" : null;
       if (!at) return;
       place = at;

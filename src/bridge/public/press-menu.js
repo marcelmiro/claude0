@@ -19,10 +19,12 @@
  * @property {Settings} [settings] opens the model and effort
  * @property {() => void} [run]
  * @typedef {ReturnType<typeof import("./pr.js").prList>[number] & { run: () => void }} PullRequest
+ * @typedef {{ label: string, value: string, on: boolean, run: () => void }} Option
  * @typedef {object} Scene
  * @property {{ name: string, repo: string } | null} title whose menu it is, where the page doesn't say
  * @property {Action[]} actions the likeliest first
  * @property {PullRequest[]} [prs] shown instead
+ * @property {{ label: string, options: Option[] }} [pick] shown instead: one of these is on
  * @property {string} [page] the action it opens at, with its choices or its page showing
  * @property {string} [holdWhy]
  * @property {string} [note]
@@ -481,8 +483,26 @@ export function openPressMenu(scene, host) {
   }
   function firstCard() {
     if (scene.prs) return prCard(scene.prs);
+    if (scene.pick) return pickCard(scene.pick);
     const a = scene.actions.find((x) => x.id === scene.page);
     return a?.asks ? askCard(a, a.asks) : a?.settings ? settingsCard(a, a.settings) : rootCard();
+  }
+  /** @param {string} label @param {string} value */
+  const optionRow = (label, value) =>
+    button("pm-row", icon("check", "pm-check"), h("span", "pm-label", label), value && h("span", "pm-value", value));
+  /** @param {NonNullable<Scene["pick"]>} pick */
+  function pickCard({ label, options }) {
+    const cells = options.map((o) => {
+      const el = optionRow(o.label, o.value);
+      el.classList.toggle("pm-current", o.on);
+      return { el, now: () => o.on, run: done(o.run) };
+    });
+    return put(
+      "",
+      cells,
+      cells.map((c) => c.el),
+      { label },
+    );
   }
   /** @param {PullRequest[]} prs */
   function prCard(prs) {
@@ -565,7 +585,8 @@ export function openPressMenu(scene, host) {
     /** @type {(Cell & { now: () => boolean })[]} */
     const models = m.models.map((o, i) => {
       const key = String(i + 1);
-      const el = button("pm-row", icon("check", "pm-check"), h("span", "pm-label", o.label), letter(key));
+      const el = optionRow(o.label, "");
+      el.append(h("kbd", "", key));
       return { el, key, now: () => o.on, run: pick(m.models, o) };
     });
     /** @type {(Cell & { now: () => boolean })[]} */
@@ -955,9 +976,10 @@ export function openPressMenu(scene, host) {
     else tell(cell);
   });
   addEventListener("blur", letKey, { signal: ears.signal });
-  // A button pressed with the mouse would take the cursor out of the message box.
+  // A button pressed would take the cursor out of the field, and on an iPhone its keyboard with it.
   hear("mousedown", (e) => {
-    if (!byFinger && e.target instanceof Element && stage.contains(e.target) && !e.target.closest(".pm-input")) e.preventDefault();
+    if ((!byFinger || typing) && e.target instanceof Element && stage.contains(e.target) && !e.target.closest(".pm-input"))
+      e.preventDefault();
   });
   stage.addEventListener("contextmenu", (e) => e.preventDefault());
   document.addEventListener(
@@ -984,7 +1006,7 @@ export function openPressMenu(scene, host) {
   grow(card.el, spot?.small ? 0.8 : 0.85, still);
   card.input?.focus({ preventScroll: true });
   if (host.stand) standAt(host.stand);
-  else if (host.by === "key" && (direct || scene.prs)) standIn();
+  else if (host.by === "key" && (direct || scene.prs || scene.pick)) standIn();
   if (host.down)
     press = {
       id: null,

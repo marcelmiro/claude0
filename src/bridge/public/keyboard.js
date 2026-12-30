@@ -19,7 +19,7 @@ if (visible) document.adoptedStyleSheets.push(visible);
 function fit(h) {
   const thread = document.querySelector(".page:not([inert]) > .detail > .thread");
   const under = thread ? thread.scrollHeight - thread.scrollTop - thread.clientHeight : 0;
-  visible?.replaceSync(h === null ? "" : `html, body, #app, .smenu, .toast { --visible: ${h}px }`);
+  visible?.replaceSync(h === null ? "" : `html, body, #app, .toast { --visible: ${h}px }`);
   document.documentElement.classList.toggle("kbfit", h !== null);
   if (thread) thread.scrollTop = thread.scrollHeight - thread.clientHeight - under;
 }

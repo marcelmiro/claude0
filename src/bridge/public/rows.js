@@ -125,8 +125,7 @@ export function ListBar({ field, open, onSearch, onLeave, onNew, onClose, childr
   useEffect(() => {
     /** @param {PointerEvent} e */
     const pressed = (e) =>
-      (inList.current =
-        e.target instanceof Element && !e.target.closest(".fsearch") && !!e.target.closest(".rail, .home, .smenu, .smenu-back, .pm-stage"));
+      (inList.current = e.target instanceof Element && !e.target.closest(".fsearch") && !!e.target.closest(".rail, .home, .pm-stage"));
     document.addEventListener("pointerdown", pressed, true);
     return () => document.removeEventListener("pointerdown", pressed, true);
   }, []);
@@ -154,7 +153,7 @@ export function ListBar({ field, open, onSearch, onLeave, onNew, onClose, childr
           setTimeout(() => {
             // Still the active element: only the window lost the focus.
             const at = document.activeElement;
-            if (open && !inList.current && at !== box.current && !at?.closest(".rail, .home, .smenu, .pm-stage")) onLeave?.();
+            if (open && !inList.current && at !== box.current && !at?.closest(".rail, .home, .pm-stage")) onLeave?.();
           }, 0)}
         onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => field.set(e.currentTarget.value)}
         onKeyDown=${(/** @type {import("./markup.js").ElementEvent<KeyboardEvent, HTMLInputElement>} */ e) => {
