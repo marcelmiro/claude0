@@ -95,50 +95,55 @@ function useChanges() {
   const sid = selectedId.value;
   const rev = transcript.value && transcript.value.rev;
   const online = connected.value;
-  // Detail keys the card by session, so a switch remounts it with the new session's list instead of
-  // painting the previous one's for a frame.
-  const [data, setData] = useState(() => (sid && changesDataCache.get(sid)) || null);
+  /** @type {{ data: BranchChanges | null, failed: "" | "error" | "offline" }} */
+  const blank = { data: (sid && changesDataCache.get(sid)) || null, failed: "" };
+  // With its session, so that one's list never shows in another, not even for a frame.
+  const [got, setGot] = useState({ sid, ...blank });
   const newest = useRef(0);
   useEffect(() => {
     if (!sid) return;
     const asked = Date.now();
+    /** @param {Partial<typeof blank>} what */
+    const show = (what) =>
+      selectedId.value === sid &&
+      asked >= newest.current &&
+      setGot((was) => ({ ...(was.sid === sid ? was : { sid, ...blank }), failed: "", ...what }));
     void (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
-        if (!r.ok) return;
+        if (!r.ok) return void show({ failed: "error" });
         /** @type {BranchChanges} */
-        const d = await bridgeJson(r);
+        const data = await bridgeJson(r);
         // One from before the thread's last change is still the best there is, until that one's lands.
         if (asked < newest.current) return;
         newest.current = asked;
-        boundedSet(changesDataCache, sid, d);
-        if (selectedId.value === sid) setData(d);
+        boundedSet(changesDataCache, sid, data);
+        show({ data });
       } catch (err) {
         traceCatch(err);
-        // Keep the last known list: an empty one HIDES the card, which reads as "the agent changed
-        // nothing".
+        show({ failed: "offline" });
       }
     })();
   }, [sid, rev, online]);
-  return data;
+  return got.sid === sid ? got : blank;
 }
 /**
- * The size of that: undefined until it is known, null when it changes nothing. Nor on the default branch: a checkout several
+ * What they add up to: undefined until it is known, null when it changes nothing. Nor on the default branch: a checkout several
  * sessions share, whose uncommitted lines may be anyone's.
  */
-export function useBranchSize() {
-  const data = useChanges();
+const sizeOf = (/** @type {BranchChanges | null} */ data) => {
   if (!data) return undefined;
   if (!data.base || data.base === data.branch) return null;
   const add = data.files.reduce((n, f) => n + (f.add || 0), 0);
   const del = data.files.reduce((n, f) => n + (f.del || 0), 0);
   return add + del > 0 ? { add, del } : null;
-}
+};
+export const useBranchSize = () => sizeOf(useChanges().data);
 
 // Totals only, no file preview: the list is ordered latest-modified, so its first three files are an
 // arbitrary sample that reads as a summary. ONE action, opening the list.
 export function ChangesCard() {
-  const data = useChanges();
+  const { data } = useChanges();
   const branchLine = stripBaseline(data);
   // On the default branch untracked files are scratch (throxy main: 7,398 of 7,536 under .plans/), so
   // they are counted apart. On a feature branch they're new work not yet committed (ADR 2).
@@ -400,44 +405,14 @@ function ListPrs({ sid }) {
 
 /** @param {{ prs?: import("./markup.js").Markup }} props `prs`: the session's pull requests, as the header draws them */
 export function FilesView({ prs }) {
-  const open = filesView.value;
-  const rev = transcript.value && transcript.value.rev;
-  const [data, setData] = useState(
-    /** @returns {BranchChanges | RequestFailed | Unreachable | null} */ () =>
-      (selectedId.value && changesDataCache.get(selectedId.value)) || null,
-  );
-  const online = connected.value;
   const sid = selectedId.value;
-  // Declared before the fetch effect so it runs first when `sid` changes: one session's list must
-  // never show in another.
-  useEffect(() => setData((sid && changesDataCache.get(sid)) || null), [sid]);
-  useEffect(() => {
-    if (!open || !sid) return;
-    let stale = false;
-    void (async () => {
-      try {
-        const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
-        if (!r.ok) {
-          if (!stale) setData({ error: true });
-          return;
-        }
-        /** @type {BranchChanges} */
-        const d = await bridgeJson(r);
-        boundedSet(changesDataCache, sid, d);
-        if (!stale) setData(d);
-      } catch (err) {
-        traceCatch(err);
-        if (!stale) setData((prev) => (prev && "files" in prev ? prev : { offline: true }));
-      }
-    })();
-    return () => (stale = true);
-  }, [open, sid, rev, online]);
-  if (!open) return null;
-  const changes = data && !("error" in data) && !("offline" in data) ? data : null;
+  const { data, failed } = useChanges();
+  if (!filesView.value) return null;
+  const changes = failed === "error" ? null : data;
   const files = (changes && changes.files) || [];
   const tiers = (changes && changes.tiers) || [];
   const grouped = tiers.length > 0;
-  const lines = useBranchSize();
+  const lines = sizeOf(changes);
   /** @param {ChangedFile} f @param {ChangeTier | null} tier */
   const row = (f, tier) => html`<div
     class="changerow"
@@ -460,9 +435,9 @@ export function FilesView({ prs }) {
       />
       <div class="scroll">
         ${prs ?? html`<${ListPrs} sid=${sid} />`}
-        ${!data && html`<div class="sub waits" style="padding:8px">loading…</div>`}
-        ${data && "offline" in data && html`<div class="guard">Couldn't reach the bridge — list not loaded.</div>`}
-        ${data && "error" in data && html`<div class="guard">No live repo for this session.</div>`}
+        ${!data && !failed && html`<div class="sub waits" style="padding:8px">loading…</div>`}
+        ${!data && failed === "offline" && html`<div class="guard">Couldn't reach the bridge — list not loaded.</div>`}
+        ${failed === "error" && html`<div class="guard">No live repo for this session.</div>`}
         ${changes && files.length === 0 && !grouped && html`<div class="guard">No file changes yet.</div>`}
         ${
           grouped
