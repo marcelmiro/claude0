@@ -109,13 +109,18 @@ function recentPushes(text: string | null, now: number): Record<string, number> 
   return Object.fromEntries(Object.entries(all).filter(([, at]) => now - at <= PUSHED_TTL_MS));
 }
 
+/** As long as a device keeps an alert that `open` doesn't name (sw.js, OPEN_LAG_MS): it can still be tapped. */
+const OPEN_LAG_MS = 10_000;
+
 /** `open`: the sessions whose alerts stay. The device closes the others, which must not read as taps. */
 export function recordSentPush(deviceId: string, sessionId: string, now = Date.now(), open?: string[]): void {
   if (!isValidDeviceId(deviceId) || !sessionId) return;
   try {
     updateFile(pushedPath(deviceId), (text) => ({
       save: JSON.stringify({
-        ...Object.fromEntries(Object.entries(recentPushes(text, now)).filter(([id]) => !open || open.includes(id))),
+        ...Object.fromEntries(
+          Object.entries(recentPushes(text, now)).filter(([id, at]) => !open || open.includes(id) || at >= now - OPEN_LAG_MS),
+        ),
         [sessionId]: now,
       }),
       result: undefined,
