@@ -870,8 +870,7 @@ the next return to the app retries.
 The fix is the `.status-bar-background` strip (`index.html`; its comment explains the
 sampling rule) with `apple-mobile-web-app-status-bar-style=default`.
 `--app-top-clearance` is just the safe-area inset. On the iPhone PWA (`.iphone-pwa`, set
-before first paint) the first scroll region carries the clearance and fades its top 16px
-once scrolled.
+before first paint) each page clears it itself.
 
 On the iPad the page starts below the status bar instead: iPadOS keeps the top 32px (`viewport-trace`:
 992 of 1024) and the safe-area inset is 0. No installed web app gets that strip back: Safari ignores the

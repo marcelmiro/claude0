@@ -23,12 +23,6 @@
       );
       updateIPhoneDisplay();
       installedDisplay.addEventListener("change", updateIPhoneDisplay);
-      // Marks a scroller that has left its top, for the iPhone top-edge fade.
-      document.addEventListener(
-        "scroll",
-        (e) => e.target.classList?.toggle("scrolled", e.target.scrollTop > 0),
-        true,
-      );
       // Back from the app switcher, installed iOS can report the bottom safe-area inset as 0
       // while the home indicator is still there, so hold the largest inset seen per orientation
       // (docs/portkey.md § iOS bottom safe area).
@@ -300,16 +294,7 @@
         overflow: clip;
         background: var(--bg); /* guard against a white pre-paint flash on the root */
       }
-      /* On iPhone the scroll region reaches the viewport edge, so its status-bar clearance scrolls
-         away with the content. */
-      .iphone-pwa #app { padding-top: 0; }
-      .iphone-pwa #app > .pages > .page > .screen > .scroll:first-child { padding-top: calc(6px + var(--app-top-clearance)); }
-      /* The web view's top edge slices rows scrolling up toward the status bar: fade them out.
-         Only once scrolled, so content at rest is never faded. */
-      .iphone-pwa #app > .pages > .page > .screen > .scroll.scrolled:first-child {
-        -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px);
-        mask-image: linear-gradient(to bottom, transparent, #000 16px);
-      }
+      .iphone-pwa #app { padding-top: 0; } /* each page clears the status bar itself */
       .spinner {
         width: 32px;
         height: 32px;
@@ -367,28 +352,22 @@
       .name { display: block; font-weight: 500; font-size: 14px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .sub { display: block; color: var(--muted); font-size: 12px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .grow .sub { margin-top: 2px; }
-      .nsrow { display: flex; align-items: stretch; border-bottom: 0.5px solid var(--border); }
-      .nsrow.open { position: sticky; top: -6px; z-index: 1; background: var(--bg); }
       .nsmain, .nsdisc, .nswt {
         background: none; border: none; border-radius: 0; color: var(--fg); font: inherit; text-align: left; padding: 0;
         appearance: none; -webkit-appearance: none; -webkit-tap-highlight-color: transparent;
         -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
       }
-      .nsmain { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; padding: 8px 4px; }
-      .nsname { font-size: 15px; font-weight: 500; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .nsmain { flex: 1; min-width: 0; display: flex; }
+      .nsname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .nsname b { font-weight: 700; }
-      .nssub { font-size: 13px; line-height: 17px; margin-top: 1px; }
-      .nswarn { color: var(--peach); }
       .nserr { color: var(--red); }
       .nsdim { color: var(--muted); }
-      .nsdisc { flex: none; width: 64px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding-right: 4px; color: var(--muted); font-size: 14px; }
-      .nsdisc[aria-expanded="true"] { color: var(--fg); }
+      .nsdisc { flex: none; display: flex; align-items: center; justify-content: flex-end; }
       .nsdisc[aria-expanded="true"] svg { transform: rotate(90deg); }
-      .nswts { margin: 0 0 0 6px; padding-left: 10px; border-left: 1px solid var(--dim); }
-      .nswt { width: 100%; display: flex; align-items: flex-start; gap: 12px; padding: 8px 4px; min-height: 40px; }
+      .nswt { width: 100%; display: flex; gap: 12px; }
       .nswt .nstext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-      .nswt .nsname { font-size: 14px; font-weight: 400; line-height: 19px; white-space: normal; overflow-wrap: anywhere; }
-      .nsage { flex: none; color: var(--muted); font-size: 13px; line-height: 19px; font-variant-numeric: tabular-nums; }
+      .nswt .nsname { white-space: normal; overflow-wrap: anywhere; }
+      .nsage { flex: none; font-variant-numeric: tabular-nums; }
       .nsmain:active, .nsdisc:active, .nswt:active { background: var(--hover); }
       .nsmain:disabled, .nswt:disabled { opacity: 0.35; }
       .nsspin { flex: none; width: 18px; height: 18px; margin: auto 4px auto 0; border-radius: 50%; border: 2px solid var(--dim); border-top-color: var(--fg); }
@@ -466,14 +445,14 @@
       @keyframes livepulse { 50% { opacity: 0.25; } }
       .timegap { align-self: center; color: var(--dim-text); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
       .qa-q {
-        color: var(--muted); font-size: 13px; max-width: 90%;
-        border-left: 2px solid var(--border); padding: 1px 4px 1px 9px; margin: 2px 0;
+        color: var(--muted); max-width: 90%;
+        border-left: 2px solid var(--border); padding: 1px 0 1px 10px; margin: 2px 0;
         overflow-wrap: anywhere;
       }
       .qa-a {
-        margin: 3px 0 10px auto; width: fit-content; max-width: 85%; font-size: 13px;
+        margin: 3px 0 10px auto; width: fit-content; max-width: 85%;
         background: var(--user-bubble); border: 1px solid var(--user-bubble-border);
-        border-radius: 14px; border-bottom-right-radius: 5px; padding: 5px 11px;
+        border-radius: 14px; border-bottom-right-radius: 5px; padding: 5px 13px;
         overflow-wrap: anywhere;
       }
       .cmdname { font-family: var(--mono); font-size: 13px; color: var(--peach); }
@@ -488,9 +467,9 @@
       .compact-icon { flex: none; width: 14px; text-align: center; font-size: 14px; color: var(--muted); }
       .compact-card.live .ldot { margin: 0 3.5px; }
       .compact-title { color: var(--fg); font-size: 14px; font-weight: 600; }
-      .compact-nums { margin-left: auto; color: var(--muted); font: 12px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .compact-nums { margin-left: auto; color: var(--muted); font: 13px var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
       .compact-nums b { color: var(--mint); font-weight: 400; }
-      .compact-card .compact-head .chev { flex: none; margin: 0 4px 0 auto; color: var(--dim-text); }
+      .compact-card .compact-head .chev { flex: none; margin: 0 1px 0 auto; color: var(--dim-text); }
       .compact-head .compact-nums + .chev { margin-left: 6px; }
       .compact-foot { padding: 0 12px 12px 34px; } /* 34px: under the title, past the icon */
       .compact-bar { position: relative; height: 6px; border-radius: 3px; background: var(--surface); }
@@ -512,10 +491,10 @@
       /* Not inside an open fold (a compaction mid-turn): the top edge there is the fold header's. */
       .reports .compact-wrap.open:not(:is(.wfold-body, .earlier-body) *) .compact-top { position: sticky; top: calc(-1 * var(--thread-top)); z-index: 3; background: var(--bg); }
       .earlier-turns { height: 1px; }
-      .tail-loading { color: var(--dim-text); font-size: 12px; padding: 2px 4px 10px; font-family: var(--mono); text-align: center; }
-      .sysline { color: var(--dim-text); font-size: 12px; padding: 2px 4px; font-family: var(--mono); text-align: center; }
+      .tail-loading { color: var(--dim-text); font-size: 13px; padding: 2px 4px 10px; text-align: center; }
+      .sysline { color: var(--dim-text); font-size: 13px; padding: 2px 4px; text-align: center; }
       .tm-bubble {
-        margin: 2px 0 8px; padding: 6px 12px;
+        margin: 2px 0 8px; padding: 6px 0 6px 10px;
         border-left: 2px solid var(--border);
       }
       .tm-bubble .tm-head { display: flex; align-items: center; gap: 12px; cursor: pointer; }
@@ -531,7 +510,7 @@
       .tm-bubble .tm-body.md > *:last-child { margin-bottom: 0; }
       .bang-cmd {
         max-width: 90%; width: fit-content; margin-left: auto; margin-bottom: 6px;
-        padding: 8px 12px; border-radius: 16px; border-bottom-right-radius: 5px;
+        padding: 8px 13px; border-radius: 16px; border-bottom-right-radius: 5px;
         background: var(--surface); border: 1px solid rgba(255, 199, 153, 0.45);
         color: var(--peach); font-family: var(--mono); font-size: 13px;
         white-space: pre-wrap; overflow-wrap: anywhere;
@@ -695,7 +674,7 @@
       .reports .woke-what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .reports .woke-sep { color: var(--dim); }
       .reports .woke-at { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-      .reports .woke { display: flex; align-items: baseline; gap: 12px; border-top: 1px solid var(--hair); margin: -8px 4px 10px; padding-top: 12px; color: var(--muted); font: var(--meta); font-size: 12px; }
+      .reports .woke { display: flex; align-items: baseline; gap: 12px; border-top: 1px solid var(--hair); margin: -8px 0 10px; padding-top: 12px; color: var(--muted); font: var(--meta); font-size: 12px; }
       .reports .woke:empty { padding-top: 0; margin-bottom: 14px; }
       .reports .woke.newest { border-top-color: var(--dim); }
       .reports .earlier + .woke { margin-top: 0; }
@@ -763,8 +742,6 @@
       .live-head { display: flex; align-items: center; gap: 8px; font: var(--meta); min-height: 28px; }
       .ldot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); flex: none; margin: 0 1px; animation: livepulse 1.4s ease-in-out infinite; }
       .live-head .live-state { color: var(--mint); font-weight: 600; }
-      .live-wrap.waiting .ldot { background: var(--peach); animation: none; }
-      .live-wrap.waiting .live-state { color: var(--peach); }
       .live-head { transition: opacity 0.2s; }
       .live-wrap.unheard .live-head { opacity: 0; transition: none; } /* its place is kept */
       .live-head.quiet .ldot { background: var(--dim-text); }
@@ -774,19 +751,14 @@
       .live-now { min-width: 0; color: var(--muted); font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       .live-head .chev { color: var(--dim-text); }
 
-      .navbar { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; margin-bottom: 4px; }
+      .navbar { display: flex; align-items: center; }
       /* at least 44px of hit area; the negative margin keeps it out of the layout */
-      .iconbtn { background: none; border: none; padding: 11px 12px; margin: -11px -6px; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 20px; line-height: 1; }
-      .navtitle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
+      .iconbtn { background: none; border: none; min-width: 44px; min-height: 44px; font-size: 20px; line-height: 1; }
+      .navtitle { min-width: 0; display: flex; align-items: center; }
       .navtitle .navname { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       /* Loud on purpose: until confirmed, what's shown may be behind the real session. Its delay
          lives in shared/wait-state.js. */
-      .connpill {
-        flex: none; color: var(--peach); background: var(--peach-tint); border: 1px solid rgba(255, 199, 153, 0.45);
-        border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; font-family: var(--mono);
-        letter-spacing: 0; white-space: nowrap;
-      }
-      .connpill.down { color: var(--red); background: var(--red-tint); border-color: rgba(255, 128, 128, 0.45); }
+      .connpill { flex: none; letter-spacing: 0; white-space: nowrap; }
       /* at 390px the pill plus the context % squeeze the session name off the row */
       .navtitle:has(.connpill) .navctx { display: none; }
       .thread-skeleton { width: 100%; margin-top: auto; -webkit-mask-image: linear-gradient(transparent, #000 85%); mask-image: linear-gradient(transparent, #000 85%); }
@@ -798,7 +770,6 @@
         flex: none;
         position: relative; /* anchors .dockbtns */
         background: var(--bg);
-        border-top: 1px solid var(--border);
         padding: 8px 16px var(--dock-gap);
       }
       /* keyboard up: it covers the home bar, but iOS still reports the inset, which would leave
@@ -860,7 +831,7 @@
       .promptnav button:active { background: var(--hover); }
       .promptnav button + button { border-top: 1px solid var(--dim); }
       .scrollbtn svg, .promptnav svg { display: block; }
-      .docknote { color: var(--muted); font-size: 13px; padding: 2px 4px 8px; }
+      .docknote { color: var(--muted); font-size: 13px; padding: 2px 0 8px; }
       .failure-notice {
         display: flex; align-items: center; gap: 9px; min-height: 56px;
         padding: 6px 12px 6px 16px;
@@ -1230,7 +1201,7 @@
       }
       .hl { color: var(--peach); font-weight: 600; }
 
-      .navctx { flex: none; margin-left: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+      .navctx { font-variant-numeric: tabular-nums; }
       .modebadge { flex: none; color: var(--mint); border: 1px solid currentColor; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 
       /* Everything Claude stops for has one shape: what it is, in peach; the question; a grey line; rows
@@ -1342,14 +1313,9 @@
         background: var(--bg);
       }
       .subagent-head {
-        flex: none;
         display: flex;
         align-items: center;
-        gap: 8px;
-        padding: 4px 12px 8px;
-        border-bottom: 1px solid var(--border);
       }
-      .subagent-head .name { font-size: 15px; }
       .subagent-head h2.name { margin: 0; outline: none; }
       .subagent-foot { flex: none; display: flex; border-top: 1px solid var(--border); }
 
@@ -1382,37 +1348,31 @@
       .diffbody.plain .dl { padding-left: 10px; }
       .loadfull { display: block; width: 100%; background: #161616; border: none; border-top: 1px solid var(--border); color: var(--peach); padding: 12px; font-size: 12px; }
 
-      .changes-card.empty:not([role="button"]) { cursor: default; }
-      .changes-card.empty:not([role="button"]):active { background: none; }
 
-      .fl-badge { flex: none; width: 14px; text-align: center; font-family: var(--mono); font-size: 11px; font-weight: 600; }
+      .fl-badge { flex: none; width: 16px; text-align: center; font-family: var(--mono); font-size: 11px; font-weight: 600; } /* 16px: a pull request's icon's */
       .fl-badge.st-a { color: var(--addgut); }
       .fl-badge.st-m { color: var(--peach); }
       .fl-badge.st-d { color: var(--delgut); }
       .fl-badge.st-r { color: var(--yellow); }
       .fl-badge.st-o { color: var(--muted); }
-      .fl-path { flex: 1; min-width: 0; display: flex; align-items: baseline; font-family: var(--mono); font-size: 12px; overflow: hidden; }
+      .fl-path { flex: 1; min-width: 0; display: flex; align-items: baseline; font-size: 14px; overflow: hidden; }
       .fl-dir { flex: 0 1 auto; min-width: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .fl-base { flex: 0 0 auto; white-space: nowrap; color: var(--fg); }
-      .fl-stat { flex: none; font-family: var(--mono); font-size: 11px; white-space: nowrap; }
-      .changerow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border-bottom: 1px solid var(--border); padding: 11px 12px; color: var(--fg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .fl-stat { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .changerow { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; border-bottom: 1px solid var(--border); padding: 11px 12px; color: var(--fg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
       .changerow:last-child { border-bottom: none; }
       .changerow:active { background: var(--hover); }
       .cadd { color: var(--addgut); }
       .cdel { color: var(--delgut); }
       .cbin { color: var(--muted); }
 
-      .tier { margin-top: 14px; }
       /* sticky within its own group, so the header on screen always governs the rows on screen */
-      .tier-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; background: var(--surface); padding: 7px 12px; font-size: 10px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
+      .tier-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; background: var(--bg); padding: 14px 16px 4px; font-size: 13px; line-height: 18px; font-weight: 650; }
       .tier-head.t-live { color: var(--peach); }
       .tier-head.t-landed { color: var(--muted); }
       .tier-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .tier-n { margin-left: auto; flex: none; color: var(--muted); font-size: 10.5px; font-weight: 400; letter-spacing: 0; text-transform: none; }
-      .tier-loc { flex: none; font-family: var(--mono); font-size: 10.5px; font-weight: 400; letter-spacing: 0; text-transform: none; }
-      .tier-body .changerow { border-left: 3px solid transparent; padding-left: 9px; }
-      .tier.t-live .tier-body .changerow { border-left-color: rgba(255, 199, 153, 0.5); }
-      .tier.t-landed .tier-body .changerow { border-left-color: var(--dim); }
+      .tier-n { margin-left: auto; flex: none; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+      .tier-loc { flex: none; font-weight: 400; font-variant-numeric: tabular-nums; }
       /* The fold's steps sit on a 4px grid: a row keeps 12px above and below its first line, an open
          step puts 8px between its note and its calls, and nothing else adds space inside the fold. */
       /* Sticky insets count from inside the thread's padding (--thread-top), or what scrolls shows over the

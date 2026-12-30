@@ -209,7 +209,7 @@ export function NewSession() {
     const opened = disclose && open.has(b.path);
     const total = g.wts.length;
     return html`
-      <div class=${"nsrow" + (opened ? " open" : "")} key=${b.path}>
+      <div class="nsrow" key=${b.path}>
         <button type="button" class="nsmain" disabled=${busy && !st} onClick=${() => launchSession(b)}>
           <span class="nsname">${hl(b.name)}</span>
           ${
@@ -218,7 +218,7 @@ export function NewSession() {
               : b.branch &&
                 b.branch !== "main" &&
                 b.branch !== "master" &&
-                html`<span class="nssub nswarn"><span class="vh">, </span>on ${b.branch}</span>`
+                html`<span class="nssub"><span class="vh">, </span>on ${b.branch}</span>`
           }
         </button>
         ${

@@ -126,9 +126,6 @@ html.wide .detail > .scroll.thread {
   --thread-top: 20px;
   padding-top: var(--thread-top);
 }
-html.wide .detail > .dock {
-  border-top: 0;
-}
 html:not(.wide) :is(.detail > .dock, .detail .decision, .detail .handoff) {
   padding-inline: 12px; /* the conversation's own */
 }
@@ -303,9 +300,6 @@ html:not(.desk) :is(.nask > button, .live-tap, .wfold, .prrow):active {
 .composerwrap .thumbs {
   padding: 6px 6px 8px;
 }
-.dock {
-  border-top: 0;
-}
 /* A triple click takes its paragraph's line break too, and Safari paints that over whatever follows: the message box. */
 :is(.dock, .pages > .shade) {
   -webkit-user-select: none;
@@ -335,9 +329,6 @@ html.wide {
 }
 
 /* the list already says which sessions need the owner */
-.navtitle .dot {
-  display: none;
-}
 
 /* --- the inbox: the tmux sidebar's colours. Peach is "you", mint is "Claude is working", red is
    ignored for days or blocked, purple is merged. Everything else stays white, muted or dim. --- */
@@ -1582,24 +1573,16 @@ html.wide .detail > .navbar > .railbtn {
 }
 /* new session: one row per repo, the last used first */
 .newsession .nsrow {
-  position: static;
   display: flex;
   align-items: stretch;
   margin: 0 var(--inset);
-  border: 0;
-}
-.newsession :is(.nsmain, .nsdisc, .nswt) {
-  border-radius: 0;
 }
 html.wide .newsession :is(.nsmain, .nsdisc, .nswt) {
   border-radius: 8px;
 }
 .newsession .nsmain {
-  flex-direction: row;
   align-items: baseline;
-  justify-content: flex-start;
   gap: 10px;
-  min-height: 0;
   padding: calc(var(--row-y) + 2px) 8px calc(var(--row-y) + 2px) calc(var(--x) - var(--inset));
 }
 .newsession .nsname {
@@ -1614,7 +1597,6 @@ html.wide .newsession :is(.nsmain, .nsdisc, .nswt) {
 .newsession .nssub {
   flex: 1;
   min-width: 0;
-  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1622,7 +1604,6 @@ html.wide .newsession :is(.nsmain, .nsdisc, .nswt) {
   line-height: 20px;
 }
 .newsession .nsdisc {
-  width: auto;
   gap: 7px;
   padding: 0 calc(var(--end) - var(--inset)) 0 10px;
   color: var(--dim-text);
@@ -1634,12 +1615,9 @@ html.wide .newsession :is(.nsmain, .nsdisc, .nswt) {
 }
 .newsession .nswts {
   margin: 0 var(--inset) 6px;
-  padding: 0;
-  border: 0;
 }
 .newsession .nswt {
   align-items: baseline;
-  min-height: 0;
   padding: var(--row-y) calc(var(--end) - var(--inset)) var(--row-y) calc(var(--x) - var(--inset) + 16px);
 }
 .newsession .nswt .nsname {
@@ -1663,26 +1641,13 @@ html.desk .newsession :is(.nsmain, .nsdisc, .nswt):hover {
   padding-right: 0;
 }
 /* quoted material: its bar on the edge, its words 12px in, whoever said it */
-:is(.detail, .subagent-view) .qa-q {
-  padding: 1px 0 1px 10px;
-}
-:is(.detail, .subagent-view) .tm-bubble {
-  padding: 6px 0 6px 10px;
-}
 :is(.detail, .subagent-view) .live-head .ldot {
   margin-left: 0;
 }
 /* what the owner said: every bubble's words end 14px in */
-:is(.detail, .subagent-view) :is(.qa-a, .bang-cmd, .imgmark) {
+:is(.detail, .subagent-view) .imgmark {
   padding-left: 13px;
   padding-right: 13px;
-}
-:is(.detail, .subagent-view) .compact-card .compact-head .chev {
-  margin-right: 1px;
-}
-:is(.detail, .subagent-view) .woke {
-  margin-left: 0;
-  margin-right: 0;
 }
 /* the question the last reply ends on: what the owner answers, so it can't read like one more paragraph */
 :is(.detail, .subagent-view) .bubble.md.doc p.needs {
@@ -1720,10 +1685,6 @@ html.desk .newsession :is(.nsmain, .nsdisc, .nswt):hover {
 }
 :is(.detail, .subagent-view) .bubble.md.doc h3 {
   font-size: 16px;
-}
-:is(.detail, .subagent-view) :is(.sysline, .tail-loading, .compact-nums) {
-  font-family: var(--sans);
-  font-size: 13px;
 }
 .connpill {
   padding: 0;
@@ -1826,9 +1787,6 @@ html:not(.wide) .navname {
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--muted);
-}
-.docknote {
-  padding-inline: 0; /* on the message box's edge */
 }
 html:not(.wide) .navaway {
   margin-left: -5px; /* with the dot, spaced as in the list's rows */
@@ -1947,47 +1905,11 @@ html.kbfit .toast {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.files-view .fl-path {
-  font-family: var(--sans);
-  font-size: 14px;
-}
 .files-view .fl-dir {
   color: var(--dim-text);
 }
-.files-view .fl-stat {
-  font-family: var(--sans);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
 .files-view :is(.changerow, .guard) {
   padding-inline: 16px;
-}
-.files-view .changerow {
-  align-items: baseline;
-}
-.files-view .fl-badge {
-  width: 16px; /* a pull request's icon's */
-}
-.files-view .tier-head {
-  padding: 14px 16px 4px;
-  background: var(--bg);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 650;
-  letter-spacing: 0;
-  text-transform: none;
-}
-.files-view .tier {
-  margin: 0;
-}
-.files-view :is(.tier-n, .tier-loc) {
-  font-family: var(--sans);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.files-view .tier-body .changerow {
-  border-left: 0;
-  padding-left: 16px;
 }
 html.wide .files-view:not(.diff-view) > .scroll {
   padding-left: calc(var(--gut) - 16px);
@@ -2085,7 +2007,6 @@ html.desk .changerow:hover,
 /* --- one thing said once --- */
 .detail > .dock.bare {
   padding-top: 0;
-  border-top: 0;
 }
 /* no message box: the conversation goes to the screen's edge */
 .detail > .dock.bare:has(> .dock-inner:empty) {
