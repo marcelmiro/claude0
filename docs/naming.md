@@ -66,7 +66,7 @@ existing session is never renamed under you. The monitor, sidebar and bridge all
 ## Resolution
 
 Every consumer resolves via `getSessionName()`. Push labels use the title form
-(`{repo} · {Title}`, `pushLabel`), falling back to un-slugging the window name only for
+(`pushLabel`), falling back to un-slugging the window name, then to the repo, only for
 unresolved sessions; the macOS banner shows the name or, failing that, the raw window
 slug. Portkey titles through one `listTitle` chain
 (`name || label || branch || id[:8]`). Unnamed sessions title on a first-prompt

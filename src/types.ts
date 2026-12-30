@@ -126,7 +126,7 @@ export interface StoredSubscription {
   keys: { p256dh: string; auth: string };
 }
 
-/** What the service worker renders: non-sensitive label and state only. */
+/** What the service worker renders. What may go in: `pushPayloadFor` (core/notifications.ts). */
 export interface PushPayload {
   title: string;
   body: string;

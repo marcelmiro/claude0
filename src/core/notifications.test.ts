@@ -4,9 +4,9 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import {
   pushLabel,
-  pushAction,
   deviceConnected,
   pushPayloadFor,
+  stopLine,
   dispatchHeldApprovalPushes,
   dispatchAttentionPushes,
   passOnAlerts,
@@ -15,6 +15,7 @@ import {
 } from "./notifications";
 import { CONSUMERS_DIR, getSubscription, PUSHED_DIR, recordSentPush, saveSubscription } from "./web-push";
 import { PATHS } from "./config";
+import { viewport } from "../../test/helpers/claude-screen";
 import { PENDING_DIR } from "./approval";
 import { deviceUsed, LAST_DEVICE } from "./last-device";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
@@ -84,25 +85,54 @@ function writePreToolUse(id: string, tool: string): void {
   writeFileSync(eventLogPath(id), JSON.stringify(e) + "\n");
 }
 
-test("pushLabel: the cache's title, else the window's name, else the repo alone", () => {
+test("pushLabel: the cache's title, else the window's name, else the repo", () => {
   const cache = { version: 6 as const, names: { s1: "Notifications Config" }, sources: {} };
-  expect(pushLabel(mkSession({ id: "s1", name: "claude0/notif-cfg" }), cache)).toBe("claude0 · Notifications Config");
-  expect(pushLabel(mkSession({ id: "s2", name: "claude0/notif-cfg" }), cache)).toBe("claude0 · Notif Cfg");
+  expect(pushLabel(mkSession({ id: "s1", name: "claude0/notif-cfg" }), cache)).toBe("Notifications Config");
+  expect(pushLabel(mkSession({ id: "s2", name: "claude0/notif-cfg" }), cache)).toBe("Notif Cfg");
   expect(pushLabel(mkSession({ name: "claude0" }))).toBe("claude0");
 });
 
-test("pushAction names the kind of tool waiting, never the tool or its input", () => {
-  for (const [name, action] of [
-    ["Bash", "run a command"],
-    ["Edit", "make an edit"],
-    ["Write", "make an edit"],
-    ["AskUserQuestion", "answer a question"],
-    ["Read", "needs permission"],
-  ] as const) {
-    writePreToolUse("s", name);
-    expect(pushAction("s")).toBe(action);
-  }
-  expect(pushAction("no-log")).toBe("needs permission");
+describe("stopLine says what the permission prompt is for", () => {
+  const log = (tool_name: string, tool_input: object = {}) =>
+    writeFileSync(
+      eventLogPath("sess-1"),
+      JSON.stringify({ session_id: "sess-1", hook_event_name: "PreToolUse", tool_name, tool_use_id: "t1", tool_input }) + "\n",
+    );
+  const on = (screen: string) => stopLine(mkSession({ lastCapture: viewport(screen) })).text;
+  const touch = { command: "touch lab-main.txt", description: "Create a **test** file" };
+
+  test("in Claude's words for the command, and never the command", () => {
+    log("Bash", touch);
+    expect(on("permission-prompt-main-rule")).toBe("Create a test file");
+    log("Bash", { command: touch.command });
+    expect(on("permission-prompt-main-rule")).toBe("Run a command");
+  });
+
+  test("not in those of another command that runs beside it", () => {
+    log("Bash", { ...touch, command: "sleep 60" });
+    expect(on("permission-prompt-main-rule")).toBe("Run a command");
+    writeHold("sess-1", "t0"); // its hold names the call: a Write
+    expect(on("permission-prompt-main-rule")).toBe("Make an edit");
+  });
+
+  test("by the kind of any other tool: its description can be what it writes", () => {
+    for (const [name, action] of [
+      ["Edit", "Make an edit"],
+      ["Write", "Make an edit"],
+      ["AskUserQuestion", "Answer a question"],
+      ["mcp__linear-server__CreateIssue", "Needs your OK"],
+    ] as const) {
+      log(name, { description: "SECRET" });
+      expect(on("permission-prompt")).toBe(action);
+    }
+    expect(stopLine(mkSession({ id: "no-log" })).text).toBe("Needs your OK");
+  });
+
+  test("from the held call, when the phone can answer it", () => {
+    log("Bash", touch);
+    writeHold("sess-1", "t1", Date.now(), "Bash");
+    expect(stopLine(mkSession())).toEqual({ asks: false, text: "Create a test file" });
+  });
 });
 
 test("deviceConnected: fresh marker → true, stale (>40s) → false, missing → false", () => {
@@ -118,29 +148,45 @@ test("deviceConnected: fresh marker → true, stale (>40s) → false, missing �
   expect(deviceConnected("dev-a")).toBe(false);
 });
 
-test("the push says who and what kind, never what is on the pane", () => {
+test("a permission prompt's push says who and what kind, never what is on the pane", async () => {
   writePreToolUse("sess-1", "Bash");
   const session = mkSession({ lastCapture: "SECRET pane contents" });
   const event = { sessionKey: "%1", previousStatus: "running", currentStatus: "waiting", session } as const;
-  expect(pushPayloadFor({ ...event, classification: "blocked" }, session)).toEqual({
-    title: "⚡ claude0 · Fix Auth",
-    body: "run a command?",
+  expect(await pushPayloadFor({ ...event, classification: "blocked" }, session)).toEqual({
+    title: "✋ Fix Auth",
+    body: "Run a command",
     sessionId: "sess-1",
   });
-  // iOS adds its own attribution line under the title.
-  expect(pushPayloadFor({ ...event, currentStatus: "ready", classification: "turnComplete" }, session)).toEqual({
-    title: "✅ claude0 · Fix Auth",
+  // No transcript to read a line from.
+  expect(await pushPayloadFor({ ...event, currentStatus: "ready", classification: "turnComplete" }, session)).toEqual({
+    title: "✅ Fix Auth",
     body: "",
     sessionId: "sess-1",
   });
 });
 
-function writeHold(sessionId: string, toolUseId: string, ts = Date.now()): void {
+test("a parked job's push says what the job on screen asks", async () => {
+  const sessions = `${PATHS.claude}/sessions`;
+  mkdirSync(sessions, { recursive: true });
+  const base = { pid: process.pid, status: "waiting", updatedAt: 1 };
+  writeFileSync(`${sessions}/1.json`, JSON.stringify({ ...base, kind: "interactive", sessionId: "sess-1", parkedJobId: "j1" }));
+  writeFileSync(`${sessions}/2.json`, JSON.stringify({ ...base, kind: "bg", sessionId: "job", jobId: "j1" }));
+  const options = [{ label: "A" }, { label: "B" }];
+  const tool_input = { questions: [{ question: "Which one?", header: "H", multiSelect: false, options }] };
+  const asked = { session_id: "job", hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "t1", tool_input };
+  writeFileSync(eventLogPath("job"), JSON.stringify(asked) + "\n");
+  const session = mkSession();
+  const event = { sessionKey: "%1", previousStatus: "running", currentStatus: "waiting", classification: "blocked", session } as const;
+  try {
+    expect(await pushPayloadFor(event, session)).toEqual({ title: "❓ Fix Auth", body: "Which one?", sessionId: "sess-1" });
+  } finally {
+    rmSync(sessions, { recursive: true });
+  }
+});
+
+function writeHold(sessionId: string, toolUseId: string, ts = Date.now(), tool = "Write"): void {
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    `${PENDING_DIR}/${sessionId}.json`,
-    JSON.stringify({ sessionId, ts, pid: process.pid, tool: "Write", tool_use_id: toolUseId }),
-  );
+  writeFileSync(`${PENDING_DIR}/${sessionId}.json`, JSON.stringify({ sessionId, ts, pid: process.pid, tool, tool_use_id: toolUseId }));
 }
 
 const paneSession = mkSession({ tmuxPane: { sessionName: "main", windowIndex: 1, paneId: "%1", windowName: "claude0" } });

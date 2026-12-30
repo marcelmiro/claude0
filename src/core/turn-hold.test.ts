@@ -77,6 +77,11 @@ test.each<[string, object[], { text: string; harnessStarted: boolean } | null]>(
     [human("go"), say("started"), notification, toolUse, toolResult, say("Round 2 pushed.")],
     { text: "Round 2 pushed.", harnessStarted: true },
   ],
+  [
+    "one Claude Code's filler follows: what Claude said",
+    [notification, say("Merge #12?"), say("No response requested.")],
+    { text: "Merge #12?", harnessStarted: true },
+  ],
   ["an agent's hand-back", [human("go"), say("x"), peer, say("Report read.")], { text: "Report read.", harnessStarted: true }],
   [
     "a notification's, with a prompt typed into it: yours",
@@ -178,6 +183,7 @@ test.each([
   ["a ? in a code block", "Ran it:\n```\nif x? y : z\n```\nAll green.", false],
   ["a ? in inline code", "Polling `gh api repos/x?per_page=1` until it lands.", false],
   ["a ? in a URL", "See https://example.com/a?b=1 for the run.", false],
+  ["a question the reply answered", "Why did it fail? A stale lock.\n\nDone: close me.", false],
   ["a question far above the end", `Why did it fail? It was the cache.\n${"detail ".repeat(60)}`, false],
 ])("asksUser: %s", (_name, text, asks) => {
   expect(asksUser(text)).toBe(asks);
