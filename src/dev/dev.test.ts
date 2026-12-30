@@ -234,6 +234,7 @@ test("a sandbox bridge writes the phone markers into its own home, and refuses a
       headers: { "x-claude0-device": device },
       body: JSON.stringify({ sessionId: null }),
     });
+    await fetch(base + "/device/use", { method: "POST", headers: { "x-claude0-device": device }, body: JSON.stringify({ ago: 0 }) });
     for (const f of ["/bridge-consumer", "/consumers/" + device]) expect(existsSync(dir + f)).toBe(true);
     expect((await fetch(base + "/push/vapid-key")).status).toBe(403);
     await stream.body!.cancel();
