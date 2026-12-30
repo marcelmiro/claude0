@@ -237,7 +237,6 @@
         --dim-text: #767676; /* dimmest READABLE text (4.5:1 on --bg) — --dim is for rails/borders */
         --user-bubble: #2f2a24;
         --user-bubble-border: #3a3026;
-        --scrim: rgba(0, 0, 0, 0.45);
         --red-tint: rgba(255, 128, 128, 0.12);
         --red-banner: rgba(255, 128, 128, 0.16);
         --peach-tint: rgba(255, 199, 153, 0.1);
@@ -923,7 +922,7 @@
       .dock .failure-notice { margin: -8px -16px 8px; }
       .docknote + .failure-notice { margin-top: 0; }
       .home-failures { flex: none; max-height: 40%; overflow-y: auto; padding-bottom: var(--safe-bottom); }
-      .failure-notice svg, .failure-title svg { flex: none; color: var(--red); }
+      .failure-notice svg { flex: none; color: var(--red); }
       .failure-notice div { flex: 1; min-width: 0; }
       .failure-notice b, .failure-notice span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       .failure-notice b { font-weight: 600; }
@@ -1458,86 +1457,6 @@
       .modebadge { flex: none; color: var(--mint); border: 1px solid currentColor; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
       .row .scriptmark { font-size: 11px; margin-right: 3px; vertical-align: 2px; }
 
-      .scrim {
-        position: fixed;
-        inset: 0;
-        z-index: 20;
-        background: var(--scrim);
-        -webkit-backdrop-filter: blur(3px);
-        backdrop-filter: blur(3px);
-        display: flex;
-        flex-direction: column;
-        justify-content: flex-end;
-        padding: 8px;
-        padding-top: max(8px, var(--app-top-clearance));
-        padding-bottom: calc(8px + var(--safe-bottom));
-        /* the sheet opens under a finger still down from the long press: don't let it select the
-           labels */
-        -webkit-touch-callout: none;
-        -webkit-user-select: none;
-        user-select: none;
-      }
-      .sheet {
-        width: 100%;
-        max-width: 520px;
-        margin: 0 auto;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      .sheetgroup { background: var(--sheet-bg); border-radius: 14px; overflow: hidden; }
-      .iphone-pwa .sheet { max-height: 100%; overflow-y: auto; }
-      .sheet button {
-        display: block;
-        width: 100%;
-        text-align: center;
-        background: none;
-        border: none;
-        border-radius: 0;
-        padding: 16px;
-        font-size: 17px;
-        color: var(--peach);
-      }
-      .sheet button + button, .sheetgroup button { border-top: 1px solid var(--sheet-line); }
-      .sheetgroup > button:first-child { border-top: none; }
-      .sheet button:active { background: var(--hover); }
-      .sheet .danger { color: var(--red); }
-      .sheet .danger-fill { color: var(--bg); background: var(--red); font-weight: 700; }
-      .sheet .danger-fill:active { background: var(--red); filter: brightness(0.88); }
-      .sheet .accent-fill { color: var(--bg); background: var(--mint); font-weight: 700; }
-      .sheet .accent-fill:active { background: var(--mint); filter: brightness(0.88); }
-      .sheetcancel { font-weight: 600; color: var(--muted); }
-      .sheet .vrow { display: flex; align-items: center; gap: 12px; text-align: left; color: var(--fg); font-size: 16px; padding: 14px 18px; }
-      .sheet .vrow.danger { color: var(--red); }
-      .sheet .vg { flex: none; width: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
-      .sheet .vrow.danger .vg { color: var(--red); }
-      .sheetpreview {
-        padding: 12px 16px;
-        font-size: 13px;
-        line-height: 1.35;
-        color: var(--muted);
-        text-align: left;
-        border-bottom: 1px solid var(--sheet-line);
-        max-height: 64px;
-        overflow: hidden;
-        white-space: pre-wrap;
-        word-break: break-word;
-      }
-      .sheethint { color: var(--muted); font-size: 13px; line-height: 1.4; padding: 14px 18px 16px; text-align: center; }
-      .blockinput {
-        width: 100%;
-        padding: 12px 18px;
-        background: transparent;
-        border: none;
-        border-top: 1px solid var(--sheet-line);
-        border-radius: 0;
-        color: var(--fg);
-        font-size: 15px;
-      }
-      .blockinput:focus { outline: none; background: var(--peach-tint); }
-      .sheethead { display: flex; align-items: center; gap: 10px; padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--sheet-line); }
-      .sheethead .name { font-size: 15px; }
-
       /* Everything Claude stops for has one shape: what it is, in peach; the question; a grey line; rows
          with a line over each, whose first 28px hold what marks them (a number, a box, the pencil, $); and
          the buttons last, the one that goes on in white. Edge to edge at the end of the thread. */
@@ -1675,8 +1594,6 @@
       .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       /* nothing running: the pill is an archive entry point, not a status */
       .agentspill.archive { color: var(--muted); border-color: var(--muted); }
-
-      .row .sub .warn { color: var(--peach); }
 
       .subagent-view {
         background: var(--bg);

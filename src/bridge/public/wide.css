@@ -197,9 +197,6 @@ html.wide .detail > .navbar > .morebtn {
 html.desk .detail > .navbar > .morebtn {
   margin-right: -10px;
 }
-html.wide .sidebtn[aria-pressed="true"] {
-  color: var(--fg);
-}
 html.wide .bubble.user {
   max-width: 80%;
 }
