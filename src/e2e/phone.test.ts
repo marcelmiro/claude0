@@ -3,6 +3,7 @@
  * answers and the stand-in Claude replies (docs/testing.md).
  */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   answerFor,
@@ -975,6 +976,32 @@ scenario("a swipe on the header snoozes; one on a session at work never archives
   await p.hold(".pm-chip", "1h"); // Claude is at work
   await windowGone(s);
   await p.sees(`.fgroup.park [data-id="${s.id}"]`);
+});
+
+scenario("on a desk a reply stays unread until something is done there, and on a phone it is read as it shows", async () => {
+  const desk = `Object.defineProperty(navigator, "maxTouchPoints", { get: () => 0 })`;
+  for (const [word, onDesk] of [
+    ["LAMP", true],
+    ["POCKET", false],
+  ] as const) {
+    const s = await box.open();
+    const cdp = await chrome.phone(DEVICES.iphone);
+    if (onDesk) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: desk });
+    await navigate(cdp, `${box.url}/?s=${s.id}`);
+    await s.message(say(word)); // from elsewhere: nothing is done on this page
+    await s.says(`assistant: ${word}`);
+    if (onDesk) await press(cdp, "ArrowDown"); // before the flag: a question waits unwritten, so its transcript is older too
+    const state = join(box.paths.c0, "state.json");
+    const entry = { status: "ready", needsAttention: true, attentionType: "turnComplete", tmuxPane: s.pane, lastTransition: Date.now() };
+    writeFileSync(state, JSON.stringify({ sessions: { [s.pane]: entry } })); // the sandbox has no monitor to flag it
+    const unread = () => readFileSync(state, "utf8").includes('"needsAttention":true');
+    if (onDesk) {
+      await Bun.sleep(5000); // a read takes 2s, once the list has the flag
+      expect(unread()).toBe(true);
+      await press(cdp, "ArrowDown");
+    }
+    await until("the reply to be read", () => !unread());
+  }
 });
 
 scenario("whatever covers a search match brings up the button back to it", async () => {

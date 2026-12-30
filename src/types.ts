@@ -120,9 +120,6 @@ export interface TransitionEvent {
   session: Session;
 }
 
-/** Where a session's newest input came from: it decides where a push goes. */
-export type InputSource = { source: "tui" } | { source: "portkey"; deviceId?: string };
-
 /** As persisted in push-subscriptions.json. */
 export interface StoredSubscription {
   endpoint: string;
@@ -134,6 +131,10 @@ export interface PushPayload {
   title: string;
   body: string;
   sessionId: string;
+  /** Every session an alert still stands for: the device closes its others. Left out, it closes none. */
+  open?: string[];
+  /** Epoch ms, set as it is sent: `open` says nothing of a push sent after it. */
+  sentAt?: number;
 }
 
 /** Test seam for RFC 8291 encryption: the §5 vector fixes salt + sender keypair. */
@@ -747,6 +748,8 @@ export interface SessionRow {
   pending: "question" | "approval" | "dialog" | null;
   /** The monitor's ⚡: a turn end or block not yet seen on the Mac or the phone. */
   unread: boolean;
+  /** ISO: when it became unread or held. An open question isn't in the transcript, so `lastTurn` misses it. */
+  unreadAt?: string;
   /** A turn end whose ⚡ is held while the session waits on its own script. The bridge omits it when false; the phone sets false when it clears one. */
   held?: boolean;
   firstPrompt: string;
@@ -1234,13 +1237,17 @@ export interface NewSessionRequest {
   sessionId?: string;
 }
 
-/** The one session this device has open (`null` = none), the transcript revision it holds, and whether the user opened it (`handover`). */
+/** The one session this device has open (`null` = none) and the transcript revision it holds. */
 export interface StreamOpenRequest {
   sessionId: string | null;
   rev: string | null;
   marks?: string;
   bulk?: string;
-  handover?: true;
+}
+
+/** How long ago, in ms, someone last touched, typed or scrolled on this device. */
+export interface DeviceUseRequest {
+  ago: number;
 }
 
 /** The phone's queued failures and timed waits (shared/net-trace.js), logged as they are; the bridge reads only `kind`. */
@@ -1423,6 +1430,7 @@ export type SessionVerbReply<V extends SessionVerb> = V extends "answer"
 export interface BridgePosts {
   "/sessions/new": { body: NewSessionRequest; reply: ActionReply };
   "/stream/open": { body: StreamOpenRequest; reply: ActionReply };
+  "/device/use": { body: DeviceUseRequest; reply: ActionReply };
   "/push/subscribe": { body: PushSubscribeRequest; reply: ActionReply };
   "/dictation/outcome": { body: DictationOutcomeRequest; reply: DictationOutcome | Refusal };
   "/dictation/forget": { body: DictationForgetRequest; reply: ActionReply };

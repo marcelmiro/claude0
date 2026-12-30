@@ -37,6 +37,7 @@ import {
 import { bangKey, dialogSig, sendLanded } from "./transcript.js";
 import { reviewFrom, stageFiles, takeFiles, withoutUrls, withUrls } from "./failed-sends.js";
 import { readDraftFiles, saveDraftFiles } from "./drafts.js";
+import { seenSince, whenUsed } from "./in-use.js";
 import {
   API_TIMEOUT_MS,
   apiInFlight,
@@ -786,15 +787,12 @@ export const refreshTranscriptSoon = coalesce(refreshTranscript);
 // so parallel POSTs from a quick A→B switch could land out of order and leave it pushing A.
 /** @type {Promise<unknown>} */
 let openSubChain = Promise.resolve();
-// `handover`: the user opened this thread, so this device takes the session's push notifications
-// (handOverSource). Reconnects and rebases aren't a look.
-const postSubscription = (/** @type {string | null} */ sessionId, /** @type {TranscriptPayload | null} */ held = null, handover = false) =>
+const postSubscription = (/** @type {string | null} */ sessionId, /** @type {TranscriptPayload | null} */ held = null) =>
   post("/stream/open", {
     sessionId,
     rev: held?.rev ?? null,
     marks: held?.marks,
     bulk: held ? bulkOf(held) : undefined,
-    handover: handover ? true : undefined,
   }); // a failure is harmless: the fallback GET keeps the thread alive
 function closeSubscription() {
   openSubChain = openSubChain.then(() => postSubscription(null));
@@ -804,10 +802,10 @@ function closeSubscription() {
 // offer that copy's rev.
 /**
  * @param {string} id
- * @param {{ handover?: boolean, saved?: Promise<boolean> | null, wait?: number, asked?: boolean }} [opts] `wait`: how long
+ * @param {{ saved?: Promise<boolean> | null, wait?: number, asked?: boolean }} [opts] `wait`: how long
  *   to leave it when nothing answers. `asked`: a GET is out already (`resync`), so none is needed once it has answered
  */
-export function subscribeFresh(id, { handover = false, saved = null, wait = RETRY_MS, asked = false } = {}) {
+export function subscribeFresh(id, { saved = null, wait = RETRY_MS, asked = false } = {}) {
   clearTimeout(retryTimer);
   openSubChain = openSubChain.then(async () => {
     await saved;
@@ -819,13 +817,10 @@ export function subscribeFresh(id, { handover = false, saved = null, wait = RETR
     // the app does (`resync`), so a hidden page stops here.
     if (!answered && threadUnconfirmedSince && !document.hidden) {
       clearTimeout(retryTimer);
-      retryTimer = setTimeout(
-        () => selectedId.value === id && subscribeFresh(id, { handover, wait: Math.min(wait * 2, RETRY_MAX_MS) }),
-        wait,
-      );
+      retryTimer = setTimeout(() => selectedId.value === id && subscribeFresh(id, { wait: Math.min(wait * 2, RETRY_MAX_MS) }), wait);
       return;
     }
-    await postSubscription(id, transcript.value, handover);
+    await postSubscription(id, transcript.value);
   });
 }
 const RETRY_MS = 1000;
@@ -961,10 +956,7 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
   void saved?.then((found) => {
     if (!found && id === selectedId.value) void fetchTailPaint(id);
   });
-  // A device with notifications revoked keeps its server-side subscription until a push fails, so it
-  // must not take the push.
-  const canReceive = typeof Notification !== "undefined" && Notification.permission === "granted";
-  subscribeFresh(id, { handover: !restored && canReceive, saved });
+  subscribeFresh(id, { saved });
   markRead(id);
 }
 
@@ -1155,6 +1147,9 @@ export function cancelReadTimers() {
 export function markRead(id) {
   const s = sessions.value.find((x) => x.id === id);
   if (!s || !(s.unread || s.held) || readTimers.has(id) || selectedId.value !== id || !transcriptFresh.value) return;
+  // The reply can also land after the flag, by a second or two.
+  const cameAt = Math.max(Date.parse(activityAt(s)), Date.parse(s.unreadAt ?? "") || 0);
+  if (!seenSince(cameAt)) return; // `whenUsed` asks again
   const seen = activityAt(s);
   readTimers.set(
     id,
@@ -1175,6 +1170,8 @@ export function markRead(id) {
     }, 2000),
   );
 }
+
+whenUsed(() => selectedId.value && markRead(selectedId.value));
 
 export function back() {
   endWait("open", "left");

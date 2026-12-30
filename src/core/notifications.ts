@@ -4,7 +4,7 @@ import { getAbovePrompt } from "./status";
 import { renameWindow, getWindowName } from "./tmux";
 import { clientActivityPresence } from "./presence";
 import { configCache, DEFAULT_CONFIG, writeAtomic } from "./config";
-import { sourceForSession } from "./input-source";
+import { lastDevice } from "./last-device";
 import { pendingToolCall } from "./hook-events";
 import { pendingQuestion, turnEndLine } from "./reply-line";
 import { listPendingApprovals, PENDING_DIR } from "./approval";
@@ -223,32 +223,52 @@ export async function dispatchNotifications(events: TransitionEvent[], config: N
   }
 }
 
+/** What one monitor tick knows when it alerts. */
+export interface AlertTick {
+  sessions: Session[];
+  /** By pane. */
+  needsAttention: Set<string>;
+  /** Someone typed in a terminal inside the presence window. */
+  atTerminal: boolean;
+  nameCache?: NameCache;
+}
+
+/** The device used last, or null while its owner is there or at the terminal: the alert then waits for a later tick. */
+function alertDevice({ atTerminal }: AlertTick): string | null {
+  const device = atTerminal ? null : lastDevice();
+  return device && !deviceConnected(device) ? device : null;
+}
+
+/** Every session an alert still stands for: the device closes its others. Undefined when they don't fit a push (4 KB). */
+function openAlerts({ sessions, needsAttention }: AlertTick): string[] | undefined {
+  const ids = sessions.filter((s) => s.id && s.tmuxPane && needsAttention.has(s.tmuxPane.paneId)).map((s) => s.id);
+  const open = [...new Set([...ids, ...listPendingApprovals().map((hold) => hold.sessionId)])];
+  return open.length <= 60 ? open : undefined;
+}
+
 /**
- * Tier 4: Web Push for every session that needs attention, only to the device that drove its last
- * input, and only while that device isn't watching over SSE. It works off the attention set every
- * tick because a transition fires once: a push held back while the device still looked connected
- * would be lost for good. That is common just after the user walks away, since the goodbye beacon
- * is sometimes lost and the consumer marker then has to age out.
+ * Tier 4: Web Push for every session that needs attention, to the device used last. It works off the attention set
+ * every tick because a transition fires once: a push held back while someone still seemed to be there would be lost
+ * for good.
  *
  * Returns the pane keys whose push the push service accepted; a failed send retries next tick. The
  * monitor saves them as `phonePushed`, so one attention episode notifies once, and anything that
  * clears attention resets the flag.
  */
 export async function dispatchAttentionPushes(
-  sessions: Session[],
-  needsAttention: Set<string>,
+  tick: AlertTick,
   attentionTypes: Map<string, "blocked" | "turnComplete">,
   alreadyPushed: (paneKey: string) => boolean,
-  nameCache?: NameCache,
 ): Promise<Set<string>> {
   const pushed = new Set<string>();
+  const device = alertDevice(tick);
+  if (!device) return pushed;
+  const { sessions, needsAttention, nameCache } = tick;
   const approvals = new Set(listPendingApprovals().map((hold) => hold.sessionId));
   for (const session of sessions) {
     const key = session.tmuxPane?.paneId;
     if (!key || !needsAttention.has(key) || alreadyPushed(key) || !session.id) continue;
     if (attentionTypes.get(key) === "blocked" && approvals.has(session.id)) continue; // `dispatchHeldApprovalPushes` has it
-    const src = sourceForSession(session.id);
-    if (src.source !== "portkey" || !src.deviceId || deviceConnected(src.deviceId)) continue;
     const classification = attentionTypes.get(key) ?? "turnComplete";
     const event: TransitionEvent = {
       sessionKey: key,
@@ -257,7 +277,7 @@ export async function dispatchAttentionPushes(
       classification,
       session,
     };
-    if (await sendWebPush(src.deviceId, await pushPayloadFor(event, session, nameCache))) pushed.add(key);
+    if (await sendWebPush(device, { ...(await pushPayloadFor(event, session, nameCache)), open: openAlerts(tick) })) pushed.add(key);
   }
   return pushed;
 }
@@ -268,12 +288,13 @@ export async function dispatchAttentionPushes(
  * sidecar is written only when the push service accepts, so a push that failed or was held back while the
  * device watched goes out on a later tick.
  */
-export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?: NameCache): Promise<void> {
+export async function dispatchHeldApprovalPushes(tick: AlertTick): Promise<void> {
+  const device = alertDevice(tick);
+  if (!device) return;
+  const { sessions, nameCache } = tick;
   for (const hold of listPendingApprovals()) {
     const session = sessions.find((s) => s.id === hold.sessionId);
     if (!session) continue;
-    const src = sourceForSession(hold.sessionId);
-    if (src.source !== "portkey" || !src.deviceId || deviceConnected(src.deviceId)) continue;
     const sidecar = `${PENDING_DIR}/${hold.sessionId}.pushed`;
     // The id alone isn't enough: the hook's shell extraction can leave it empty, and an empty key would
     // match every later hold and mute the session for good.
@@ -290,7 +311,7 @@ export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?
       classification: "blocked",
       session,
     };
-    if (!(await sendWebPush(src.deviceId, await pushPayloadFor(event, session, nameCache)))) continue;
+    if (!(await sendWebPush(device, { ...(await pushPayloadFor(event, session, nameCache)), open: openAlerts(tick) }))) continue;
     try {
       writeAtomic(sidecar, holdKey);
     } catch (err) {
@@ -326,8 +347,8 @@ export function pushAction(sessionId: string): string {
   return name === "AskUserQuestion" ? "Answer a question" : "Needs your OK";
 }
 
-/** The bridge touches the marker on SSE connect and every 15s, and unlinks it on the goodbye beacon.
- *  40s tolerates one missed heartbeat, and is the fallback when the beacon never arrives. */
+/** Someone is using it: the bridge touches the marker every 15s while the device is connected and was used in the last
+ *  2 minutes, and unlinks it on the goodbye beacon. 40s tolerates one missed heartbeat, and is the fallback when the beacon never arrives. */
 export function deviceConnected(deviceId: string): boolean {
   try {
     return Date.now() - statSync(`${CONSUMERS_DIR}/${deviceId}`).mtimeMs < 40_000;

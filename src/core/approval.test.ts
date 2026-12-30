@@ -15,7 +15,6 @@ import {
   DECISIONS_DIR,
 } from "./approval";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
-import { SOURCE_DIR } from "./input-source";
 import { isRecord, parseJson } from "./parse";
 import { deadPid } from "../../test/helpers/dead-pid";
 import type { HookEvent, PendingQuestion } from "../types";
@@ -25,7 +24,7 @@ function q(question: string, labels: string[], multiSelect = false): PendingQues
 }
 
 beforeEach(() => {
-  for (const dir of [EVENTS_DIR, PENDING_DIR, DECISIONS_DIR, SOURCE_DIR]) {
+  for (const dir of [EVENTS_DIR, PENDING_DIR, DECISIONS_DIR]) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
   }
@@ -138,7 +137,6 @@ const sessionFiles = (id: string) => [
   `${PENDING_DIR}/${id}.json`,
   `${PENDING_DIR}/${id}.pushed`,
   `${DECISIONS_DIR}/${id}.json`,
-  `${SOURCE_DIR}/${id}.json`,
 ];
 
 test("reapDeadSessionFiles removes a dead session's files everywhere, and leaves writes in progress alone", () => {
@@ -150,9 +148,7 @@ test("reapDeadSessionFiles removes a dead session's files everywhere, and leaves
   expect(sessionFiles("dead").filter((f) => existsSync(f))).toEqual([]);
   // A new install has none of these yet.
   rmSync(EVENTS_DIR, { recursive: true });
-  writeFileSync(`${SOURCE_DIR}/dead.json`, "{}\n");
   reapDeadSessionFiles(new Set(["live"]));
-  expect(existsSync(`${SOURCE_DIR}/dead.json`)).toBe(false);
 });
 
 test("reapDeadSessionFiles reaps nothing against an empty live set (a failed ps or tmux probe reads as no sessions)", () => {
