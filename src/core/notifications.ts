@@ -8,6 +8,7 @@ import { lastDevice, phoneElsewhere } from "./last-device";
 import { pendingToolCall } from "./hook-events";
 import { oneLine, pendingQuestion, turnEndLine } from "./reply-line";
 import { promptIsFor } from "./dialogs";
+import { shownSessionId } from "./session-state";
 import { str } from "./parse";
 import { listPendingApprovals, PENDING_DIR } from "./approval";
 import { CONSUMERS_DIR, sendWebPush, sentPushes } from "./web-push";
@@ -373,12 +374,12 @@ export function pushLabel(session: Session, cache?: NameCache): string {
 /**
  * What a stopped session waits for: the question, or what a permission prompt is for. That is Claude's own words for
  * the command, else the kind of tool. Never the command (ADR 24), nor another tool's `description`, which can be what
- * it writes, such as an issue's text.
+ * it writes, such as an issue's text. `shown`: the session on screen, a parked job's when one runs.
  */
-export function stopLine(session: Session): { asks: boolean; text: string } {
-  const held = listPendingApprovals().find((hold) => hold.sessionId === session.id);
-  const call = held ? null : pendingToolCall(session.id);
-  if (call?.name === "AskUserQuestion") return { asks: true, text: pendingQuestion(session.id) || "Answer a question" };
+export function stopLine(session: Session, shown = session.id): { asks: boolean; text: string } {
+  const held = listPendingApprovals().find((hold) => hold.sessionId === session.id || hold.sessionId === shown);
+  const call = held ? null : pendingToolCall(shown);
+  if (call?.name === "AskUserQuestion") return { asks: true, text: pendingQuestion(shown) || "Answer a question" };
   const name = held?.tool ?? call?.name;
   if (name === "Bash") {
     // Of calls made side by side, the newest open one isn't always the one that asks.
@@ -405,11 +406,12 @@ export function deviceConnected(deviceId: string): boolean {
  *  never `lastCapture`, the command, a diff or other tool input (ADR 24). The service worker renders it verbatim. */
 export async function pushPayloadFor(event: TransitionEvent, session: Session, cache?: NameCache): Promise<PushPayload> {
   const label = pushLabel(session, cache);
+  const shown = await shownSessionId(session.id);
   if (event.classification === "blocked") {
-    const { asks, text } = stopLine(session);
+    const { asks, text } = stopLine(session, shown);
     return { title: `${asks ? "❓" : "✋"} ${label}`, body: text, sessionId: session.id };
   }
-  const { asks, text } = await turnEndLine(session.id);
+  const { asks, text } = await turnEndLine(shown);
   return { title: `${asks ? "❓" : "✅"} ${label}`, body: text, sessionId: session.id };
 }
 

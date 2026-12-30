@@ -165,6 +165,25 @@ test("a permission prompt's push says who and what kind, never what is on the pa
   });
 });
 
+test("a parked job's push says what the job on screen asks", async () => {
+  const sessions = `${PATHS.claude}/sessions`;
+  mkdirSync(sessions, { recursive: true });
+  const base = { pid: process.pid, status: "waiting", updatedAt: 1 };
+  writeFileSync(`${sessions}/1.json`, JSON.stringify({ ...base, kind: "interactive", sessionId: "sess-1", parkedJobId: "j1" }));
+  writeFileSync(`${sessions}/2.json`, JSON.stringify({ ...base, kind: "bg", sessionId: "job", jobId: "j1" }));
+  const options = [{ label: "A" }, { label: "B" }];
+  const tool_input = { questions: [{ question: "Which one?", header: "H", multiSelect: false, options }] };
+  const asked = { session_id: "job", hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "t1", tool_input };
+  writeFileSync(eventLogPath("job"), JSON.stringify(asked) + "\n");
+  const session = mkSession();
+  const event = { sessionKey: "%1", previousStatus: "running", currentStatus: "waiting", classification: "blocked", session } as const;
+  try {
+    expect(await pushPayloadFor(event, session)).toEqual({ title: "❓ Fix Auth", body: "Which one?", sessionId: "sess-1" });
+  } finally {
+    rmSync(sessions, { recursive: true });
+  }
+});
+
 function writeHold(sessionId: string, toolUseId: string, ts = Date.now(), tool = "Write"): void {
   mkdirSync(PENDING_DIR, { recursive: true });
   writeFileSync(`${PENDING_DIR}/${sessionId}.json`, JSON.stringify({ sessionId, ts, pid: process.pid, tool, tool_use_id: toolUseId }));
