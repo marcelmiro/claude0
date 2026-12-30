@@ -61,10 +61,10 @@ test.each([
   ["the whole line, with only the label bold", "**Needs you:** answer Q1 and Q2", "Answer Q1 and Q2"],
   ["the whole line, with bold words further in", "Needs you: merge **both** PRs?", "Merge both PRs?"],
   ["the ask, with a line after it", "Needs you: **Pick A or B** (I recommend A)\n\nhttps://x.example", "Pick A or B"],
-])("a row shows %s", (_, reply, text) => expect(askOf(reply)).toEqual({ kind: "ask", text }));
+])("a row shows %s", (_, reply, text) => expect(askOf(reply)).toBe(text));
 
 test("the line every session is told to write is one the list shortens", async () => {
   const context = await Bun.file(`${import.meta.dir}/../session-context.md`).text();
   const line = context.match(/`(Needs you: [^`]+)`/)?.[1];
-  expect(askOf(`Report.\n\n${line}`)).toEqual({ kind: "ask", text: "<at most 5 words>" });
+  expect(askOf(`Report.\n\n${line}`)).toBe("<at most 5 words>");
 });

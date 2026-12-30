@@ -544,12 +544,6 @@ export interface PendingHold {
   input?: ToolInput;
 }
 
-/** What a session's last reply wants: a question for the owner, finished, still running, or none of those. */
-export interface SessionAsk {
-  kind: "ask" | "done" | "running" | "note";
-  text: string;
-}
-
 export interface PendingApproval {
   sessionId: string;
   ts: number;
