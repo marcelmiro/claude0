@@ -1,5 +1,6 @@
 /**
- * Web Push (RFC 8030/8291/8292) on Bun's WebCrypto.
+ * Web Push (RFC 8030/8291/8292) on Bun's WebCrypto. What may go in a payload: `pushPayloadFor`
+ * (core/notifications.ts).
  */
 
 import { readdirSync, readFileSync } from "node:fs";

@@ -41,7 +41,7 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
       const origin = rec.type === "user" ? rec.turnOrigin : undefined;
       if (!text) {
         if (typeof origin === "string" || humanInput(rec)) return null;
-        text = assistantText(rec);
+        if (recordToTurnBody(rec)) text = assistantText(rec); // null for Claude Code's own filler
         continue;
       }
       // `turnOrigin` first: a compaction's continuation record carries the origin of the turn it continues.
@@ -89,7 +89,8 @@ function prose(text: string): string {
 // The closing lines may be bold, italic, quoted or in a list; portkey reads the same ones (quick-answer.js).
 export function asksUser(text: string): boolean {
   const p = prose(text);
-  return p.slice(-300).includes("?") || /^[\s*_>-]*Needs you\b/im.test(p);
+  // A question above a `Done:` line was answered in the reply.
+  return /^[\s*_>-]*Needs you\b/im.test(p) || (p.slice(-300).includes("?") && !endsDone(text));
 }
 
 export function endsRunning(text: string): boolean {

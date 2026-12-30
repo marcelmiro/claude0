@@ -126,7 +126,7 @@ export interface StoredSubscription {
   keys: { p256dh: string; auth: string };
 }
 
-/** What the service worker renders. What may go in: `pushPayloadFor`. */
+/** What the service worker renders. What may go in: `pushPayloadFor` (core/notifications.ts). */
 export interface PushPayload {
   title: string;
   body: string;
@@ -1189,9 +1189,9 @@ export interface SessionPr {
   changesRequested: boolean;
 }
 
-/** What a session's last reply wants: a question for the owner, finished, still running, or none of those. */
+/** What a session's last reply wants: a question for the owner, finished, or neither. */
 export interface SessionAsk {
-  kind: "ask" | "done" | "running" | "note";
+  kind: "ask" | "done" | "note";
   text: string;
 }
 

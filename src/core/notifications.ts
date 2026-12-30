@@ -6,8 +6,11 @@ import { clientActivityPresence } from "./presence";
 import { configCache, DEFAULT_CONFIG, writeAtomic } from "./config";
 import { lastDevice, phoneElsewhere } from "./last-device";
 import { pendingToolCall } from "./hook-events";
-import { pendingQuestion, turnEndLine } from "./reply-line";
-import { listPendingApprovals, PENDING_DIR } from "./approval";
+import { oneLine, pendingQuestion, turnEndLine } from "./reply-line";
+import { promptIsFor } from "./dialogs";
+import { shownSessionId } from "./session-state";
+import { str } from "./parse";
+import { listPendingApprovals, loggedToolInput, PENDING_DIR } from "./approval";
 import { CONSUMERS_DIR, sendWebPush, sentPushes } from "./web-push";
 import { getSessionName, type NameCache } from "./names";
 import type { PushPayload } from "../types";
@@ -368,14 +371,24 @@ export function pushLabel(session: Session, cache?: NameCache): string {
   return aiName ? titleCase(aiName.replace(/-/g, " ")) : session.repo;
 }
 
-/** Built from the pending tool's name only, never its input, so it is safe to send through a push service. */
-export function pushAction(sessionId: string): string {
-  const name = pendingToolCall(sessionId)?.name;
-  if (name === "Bash") return "Run a command?";
-  if (name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit") {
-    return "Make an edit?";
+/**
+ * What a stopped session waits for: the question, or what a permission prompt is for. That is Claude's own words for
+ * the command, else the kind of tool. Never the command (ADR 24), nor another tool's `description`, which can be what
+ * it writes, such as an issue's text. `shown`: the session on screen, a parked job's when one runs.
+ */
+export function stopLine(session: Session, shown = session.id): { asks: boolean; text: string } {
+  const held = listPendingApprovals().find((hold) => hold.sessionId === session.id || hold.sessionId === shown);
+  const call = held ? null : pendingToolCall(shown);
+  if (call?.name === "AskUserQuestion") return { asks: true, text: pendingQuestion(shown) || "Answer a question" };
+  const name = held?.tool ?? call?.name;
+  if (name === "Bash") {
+    // Of calls made side by side, the newest open one isn't always the one that asks.
+    const asked = call && promptIsFor(session.lastCapture ?? "", call, () => loggedToolInput(shown, call.toolUseId));
+    const said = held ? str(held.input?.description) : asked ? call.description : undefined;
+    return { asks: false, text: oneLine(said ?? "") || "Run a command" };
   }
-  return name === "AskUserQuestion" ? "Answer a question" : "Needs your OK";
+  const edits = name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit";
+  return { asks: false, text: edits ? "Make an edit" : "Needs your OK" };
 }
 
 /** Someone is using it: the bridge touches the marker every 15s while the device is connected and was used in the last
@@ -390,16 +403,16 @@ export function deviceConnected(deviceId: string): boolean {
 }
 
 /** The sign says whose move it is: ❓ waits for an answer, ✋ for an OK, ✅ needs nothing.
- *  A question's text or a line of the reply may go in, encrypted end to end; never `lastCapture`, a command,
- *  a diff or other tool input (ADR 24). The service worker renders it verbatim. */
+ *  A question's text, a line of the reply or what Claude says a command does may go in, encrypted end to end;
+ *  never `lastCapture`, the command, a diff or other tool input (ADR 24). The service worker renders it verbatim. */
 export async function pushPayloadFor(event: TransitionEvent, session: Session, cache?: NameCache): Promise<PushPayload> {
   const label = pushLabel(session, cache);
+  const shown = await shownSessionId(session.id);
   if (event.classification === "blocked") {
-    const question = pendingQuestion(session.id);
-    const asks = pendingToolCall(session.id)?.name === "AskUserQuestion";
-    return { title: `${asks ? "❓" : "✋"} ${label}`, body: question || pushAction(session.id), sessionId: session.id };
+    const { asks, text } = stopLine(session, shown);
+    return { title: `${asks ? "❓" : "✋"} ${label}`, body: text, sessionId: session.id };
   }
-  const { asks, text } = await turnEndLine(session.id);
+  const { asks, text } = await turnEndLine(shown);
   return { title: `${asks ? "❓" : "✅"} ${label}`, body: text, sessionId: session.id };
 }
 
