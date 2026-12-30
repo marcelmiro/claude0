@@ -131,16 +131,16 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       const home = process.env.HOME ?? "/";
       const dir = (await resolveRestoreTarget(w.sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
       const win = await openWakeWindow(w.sessionId, dir, row.repo ?? "wake", wakeBanner(w.snoozedAt, now));
-      // `notifications.native` gates the wake's own alert on every medium. A Mac host alerts through its banner, and
-      // through the phone too when the snooze was set there. With none sent the monitor alerts, once nobody is there.
-      const phone = config.notifications.native && (w.deviceId || process.platform !== "darwin") ? lastDevice() : null;
       // Alert only once the session is ready: a resume that never boots must not announce itself.
       if (!(await comesUp(win.paneId))) continue;
       let pushed = false;
+      // `notifications.native` gates the wake's own alert on every medium. A Mac host alerts through its banner, and
+      // through the phone too when the snooze was set there. With none sent the monitor alerts, once nobody is there.
       if (config.notifications.native) {
         const title = `⏰ Woke — ${row.name ?? row.repo ?? w.sessionId.slice(0, 8)}`;
         const body = `snoozed ${snoozeSpan(w.snoozedAt, now)} ago — due now`;
         if (process.platform === "darwin") sendNativeNotification(title, body, win, config.notifications.terminalBundleId);
+        const phone = w.deviceId || process.platform !== "darwin" ? lastDevice() : null;
         pushed = phone !== null && (await sendWebPush(phone, { title, body, sessionId: w.sessionId }));
       }
       stampWakeAttention(win.paneId, pushed);
