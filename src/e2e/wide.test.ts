@@ -441,6 +441,7 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
 
   scenario("over the changed files the pull requests that landed are one line, which opens the header's own list", async () => {
     const s = await box.open();
+    await until("the session to be listed", async () => (await s.row()).id === s.id); // a link to one that isn't opens the list
     const p = await openOn(s);
     await p.sees(BOX);
     await p.run(PULLS);

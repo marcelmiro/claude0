@@ -22,6 +22,7 @@ import {
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
+import { still } from "./pages.js";
 import { underBox } from "./reading-position.js";
 import { plural } from "./session-format.js";
 import {
@@ -176,7 +177,7 @@ function reveal(el) {
   const by = Math.min(body.bottom - view.bottom + underBox(root) + 12, (head.top - view.top) * 0.75);
   if (by < 1 || view.bottom - head.bottom > view.height / 3) return;
   foldAnchor.el = null; // it held the header where it was
-  root.scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  root.scrollBy({ top: by, behavior: still() ? "instant" : "smooth" });
 }
 
 /** @param {{ steps: StepData[], k: string, searchHit: Hit, live?: boolean }} props */

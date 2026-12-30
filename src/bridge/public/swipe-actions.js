@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "./markup.js";
 import { isDesk, openMenu, sessions } from "./state.js";
+import { still } from "./pages.js";
 import { homeSection, losesWork } from "./session-format.js";
 import { archiveSession, putBack } from "./actions.js";
 import { Icon } from "./icons.js";
@@ -26,7 +27,6 @@ const ROW_SPRING = 18;
 const FILL_SPRING = 30;
 const COVERED_MS = 200; // the button has the row
 const FOLD_MS = 280;
-const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const clamp = (/** @type {number} */ n) => Math.min(1, Math.max(0, n));
 
 /** The one whose buttons show. @type {{ host: HTMLElement, close: () => void } | null} */

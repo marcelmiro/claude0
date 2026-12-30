@@ -36,6 +36,7 @@ import { mustHold, remindHold, startHold } from "./hold.js";
 import { closeRepos, openHistory } from "./history.js";
 import { lightboxKey } from "./lightbox.js";
 import { openNewSession } from "./new-session.js";
+import { still } from "./pages.js";
 import { underBox } from "./reading-position.js";
 import { showPrs } from "./pr.js";
 import { menuKey, menuTakes } from "./press-menu.js";
@@ -267,9 +268,9 @@ function glide(by, fast = false) {
   if (!el) return;
   const from = gliding && Date.now() < gliding.until ? gliding.to : el.scrollTop;
   const to = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, from + by));
-  const still = fast || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  gliding = still ? null : { to, until: Date.now() + 600 };
-  el.scrollTo({ top: to, behavior: still ? "instant" : "smooth" });
+  const jumps = fast || still();
+  gliding = jumps ? null : { to, until: Date.now() + 600 };
+  el.scrollTo({ top: to, behavior: jumps ? "instant" : "smooth" });
   if (gliding) setTimeout(() => gliding && Date.now() >= gliding.until && (gliding = null), 620);
 }
 /** @param {HTMLElement | null | undefined} el @param {boolean} [mark] */

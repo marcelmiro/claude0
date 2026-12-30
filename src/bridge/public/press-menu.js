@@ -3,6 +3,7 @@
 // not by Preact: it is one gesture from press to release.
 import { HOLD_MS } from "./hold.js";
 import { ICONS } from "./icons.js";
+import { still as prefersStill } from "./pages.js";
 
 /**
  * @typedef {{ x: number, y: number }} Point
@@ -228,7 +229,7 @@ export const holdLit = (e) => keysOf?.hold(e);
 /** @param {Scene} scene @param {Host} host @returns {() => void} closes it */
 export function openPressMenu(scene, host) {
   const byFinger = host.by === "finger";
-  const calmly = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const calmly = prefersStill();
   const still = calmly || !byFinger; // a mouse or a key wants it there, not coming
   const spot = litSpot(host);
   const stage = h("div", `pm-stage${calmly ? " pm-still" : ""}`, byFinger && shadeOf(spot));
