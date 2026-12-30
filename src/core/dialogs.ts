@@ -126,21 +126,33 @@ const unGutter = (l: string) => l.trim().replace(/^│\s?/, "");
  * Guards against the card showing one tool while Enter approves another. The hook log skips
  * subagents' tools, so a subagent's prompt (its header reads "<tool> · from the <type> agent",
  * wrapped on a narrow pane) is never the pending tool's, and a pending Agent call is the subagent
- * itself. Command rows framed in dashed rules must all be part of the pending command: a prompt
- * taller than the pane has its header scrolled off, and there a pending tool with no command can't
- * be matched. A command with no framed rows to compare fails closed, as does a pane with no dialog.
- * A tool with no command passes under any prompt that isn't clipped: nothing on screen names it.
+ * itself. Command rows framed in dashed rules must all be part of the pending command. A command with
+ * no framed rows to compare fails closed, as does a pane with no dialog. A tool with no command passes
+ * under any prompt that isn't clipped: nothing on screen names it. Taller than the pane, a prompt has
+ * its header scrolled off, and there the rows still in view must all be part of what the tool was given
+ * (a long chat message), which is read only then.
  */
-export function promptIsFor(capture: string, tool: { name: string; command?: string }): boolean {
+export function promptIsFor(
+  capture: string,
+  tool: { name: string; command?: string },
+  given: () => Record<string, unknown> | undefined,
+): boolean {
   const dialog = parseDialog(capture);
   if (!dialog || tool.name === "Agent" || / · from the [^·]+? agent\b/.test(norm(dialog.text.join(" ")))) return false;
   const lines = capture.split("\n");
   const cursor = lines.findLastIndex(isCursorRow);
   const bottom = cursor < 0 ? -1 : lines.slice(0, cursor).findLastIndex((l) => l.startsWith("╌"));
-  if (tool.command === undefined) return !dialog.clipped;
+  if (tool.command === undefined && !dialog.clipped) return true;
   if (bottom < 0) return false;
   let top = bottom - 1;
   while (top >= 0 && !DIALOG_RULE.test(lines[top]!)) top--;
+  if (tool.command === undefined) {
+    const values = Object.values(given() ?? {}).flatMap((v) => (typeof v === "string" ? [norm(v)] : []));
+    const rows = lines.slice(top + 1, bottom);
+    return (
+      rows.some((l) => norm(unGutter(l))) && rows.every((l) => GUTTER_ROW.test(l) && values.some((v) => v.includes(norm(unGutter(l)))))
+    );
+  }
   const command = norm(tool.command);
   return lines
     .slice(top + 1, bottom)

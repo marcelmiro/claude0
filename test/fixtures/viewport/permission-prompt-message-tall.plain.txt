@@ -1,0 +1,42 @@
+   │ - point 19, "quoted" and plain
+   │ - point 20, "quoted" and plain
+   │ - point 21, "quoted" and plain
+   │ - point 22, "quoted" and plain
+   │ - point 23, "quoted" and plain
+   │ - point 24, "quoted" and plain
+   │ - point 25, "quoted" and plain
+   │ - point 26, "quoted" and plain
+   │ - point 27, "quoted" and plain
+   │ - point 28, "quoted" and plain
+   │ - point 29, "quoted" and plain
+   │ - point 30, "quoted" and plain
+   │ - point 31, "quoted" and plain
+   │ - point 32, "quoted" and plain
+   │ - point 33, "quoted" and plain
+   │ - point 34, "quoted" and plain
+   │ - point 35, "quoted" and plain
+   │ - point 36, "quoted" and plain
+   │ - point 37, "quoted" and plain
+   │ - point 38, "quoted" and plain
+   │ - point 39, "quoted" and plain
+   │ - point 40, "quoted" and plain
+   │ - point 41, "quoted" and plain
+   │ - point 42, "quoted" and plain
+   │ - point 43, "quoted" and plain
+   │ - point 44, "quoted" and plain
+   │ - point 45, "quoted" and plain
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ About the chat — Send Message Tool:
+ │ Sends a message to a channel
+
+ Rule mcp__chat__send_message from command line arguments overrides auto mode.
+ /permissions to let auto mode decide
+
+ │ This tool: chat — Send Message
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for this tool in this project
+   3. No
+ ↑ 29 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+

@@ -1219,7 +1219,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       const pt = pendingById.get(s.id) ?? null;
       if (pt?.name === "AskUserQuestion" && pt.question) return;
       const capture = await capturePane(s.tmuxPane.paneId);
-      if (isAttachedApproval(pt, capture)) approvalIds.add(s.id);
+      if (isAttachedApproval(s.id, pt, capture)) approvalIds.add(s.id);
       else if (resolveDialog(await nativeStatus(s.id), null, pt, capture)) dialogIds.add(s.id);
     }),
   );
@@ -1660,7 +1660,7 @@ function resolveApproval(
   capture: string,
 ): ApprovalCard | null {
   let approval: PendingApproval | null = listPendingApprovals().find((a) => a.sessionId === txId) ?? null;
-  if (!approval && pane && pt && isAttachedApproval(pt, capture)) {
+  if (!approval && pane && pt && isAttachedApproval(txId, pt, capture)) {
     approval = {
       sessionId: id,
       ts: 0,
@@ -1680,8 +1680,9 @@ function resolveApproval(
  * A permission prompt on the pane asking about the pending tool call. Any other prompt (a
  * subagent's) goes to the dialog card.
  */
-function isAttachedApproval(pt: ReturnType<typeof pendingToolCall>, capture: string): boolean {
-  return !!pt && !(pt.name === "AskUserQuestion" && pt.question) && isPermissionPrompt(capture) && promptIsFor(capture, pt);
+function isAttachedApproval(txId: string, pt: ReturnType<typeof pendingToolCall>, capture: string): boolean {
+  if (!pt || (pt.name === "AskUserQuestion" && pt.question) || !isPermissionPrompt(capture)) return false;
+  return promptIsFor(capture, pt, () => loggedToolInput(txId, pt.toolUseId));
 }
 
 // A dialog covering the input box; null when a question or an approval explains the screen, since

@@ -188,7 +188,16 @@ test.each<[string, string, Parameters<typeof promptIsFor>[1], boolean]>([
   ["not an Agent call", viewport("permission-prompt"), { name: "Agent" }, false],
   ["not without a dialog", screen("⏺ ok", box("❯ ")), PYTHON, false],
 ])("promptIsFor: %s", (_, capture, tool, is) => {
-  expect(promptIsFor(capture, tool)).toBe(is);
+  expect(promptIsFor(capture, tool, () => undefined)).toBe(is);
+});
+
+test("promptIsFor: a message taller than the pane is matched by its rows still in view", () => {
+  const list = Array.from({ length: 45 }, (_, i) => `- point ${i + 1}, "quoted" and plain`).join("\n");
+  const asksFor = (given?: Record<string, string>) =>
+    promptIsFor(viewport("permission-prompt-message-tall"), { name: "mcp__chat__send_message" }, () => given);
+  expect(asksFor({ channel_id: "C0123ABCD", message: `*Weekly numbers*\n\n${list}` })).toBe(true);
+  expect(asksFor({ channel_id: "C0123ABCD", message: list.replace("point 30", "point thirty") })).toBe(false);
+  expect(asksFor()).toBe(false); // its call wasn't logged
 });
 
 test("liveDialog: over a running turn only a dialog with options counts — Ctrl+O's transcript view hides the box too", () => {

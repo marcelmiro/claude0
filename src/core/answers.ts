@@ -1,5 +1,5 @@
 /** Answers to a question or an approval, by its hook or by keys (docs/questions-and-dialogs.md). */
-import { buildAnswersMap, decideApproval, decideQuestion, declineQuestion, listPendingApprovals } from "./approval";
+import { buildAnswersMap, decideApproval, decideQuestion, declineQuestion, listPendingApprovals, loggedToolInput } from "./approval";
 import { promptIsFor } from "./dialogs";
 import { pendingToolCall } from "./hook-events";
 import { resolveSessionPane } from "./pane-session";
@@ -114,6 +114,6 @@ async function decideAttachedApproval(
   const capture = await capturePane(paneId);
   if (!isPermissionPrompt(capture)) return { ok: false, reason: "no-prompt" };
   // Another prompt over the pending tool (a subagent's): Enter would approve a tool the card never showed.
-  if (pending && !promptIsFor(capture, pending)) return { ok: false, reason: "stale-approval" };
+  if (!promptIsFor(capture, pending, () => loggedToolInput(txId, pending.toolUseId))) return { ok: false, reason: "stale-approval" };
   return (await sendKey(paneId, decision === "allow" ? "Enter" : "Escape")) ? { ok: true } : { ok: false, reason: "no-pane" };
 }
