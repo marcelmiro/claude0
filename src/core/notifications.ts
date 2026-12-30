@@ -371,20 +371,22 @@ export function pushLabel(session: Session, cache?: NameCache): string {
 }
 
 /**
- * What a permission prompt is for: Claude's own words for the command, else the kind of tool. Never the command
- * (ADR 24), nor another tool's `description`, which can be what it writes, such as an issue's text.
+ * What a stopped session waits for: the question, or what a permission prompt is for. That is Claude's own words for
+ * the command, else the kind of tool. Never the command (ADR 24), nor another tool's `description`, which can be what
+ * it writes, such as an issue's text.
  */
-export function pushAction(session: Session): string {
+export function stopLine(session: Session): { asks: boolean; text: string } {
   const held = listPendingApprovals().find((hold) => hold.sessionId === session.id);
   const call = held ? null : pendingToolCall(session.id);
+  if (call?.name === "AskUserQuestion") return { asks: true, text: pendingQuestion(session.id) || "Answer a question" };
   const name = held?.tool ?? call?.name;
   if (name === "Bash") {
     // Of calls made side by side, the newest open one isn't always the one that asks.
     const said = held ? str(held.input?.description) : call && promptIsFor(session.lastCapture ?? "", call) ? call.description : undefined;
-    return oneLine(said ?? "") || "Run a command";
+    return { asks: false, text: oneLine(said ?? "") || "Run a command" };
   }
-  if (name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit") return "Make an edit";
-  return name === "AskUserQuestion" ? "Answer a question" : "Needs your OK";
+  const edits = name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit";
+  return { asks: false, text: edits ? "Make an edit" : "Needs your OK" };
 }
 
 /** Someone is using it: the bridge touches the marker every 15s while the device is connected and was used in the last
@@ -404,9 +406,8 @@ export function deviceConnected(deviceId: string): boolean {
 export async function pushPayloadFor(event: TransitionEvent, session: Session, cache?: NameCache): Promise<PushPayload> {
   const label = pushLabel(session, cache);
   if (event.classification === "blocked") {
-    const question = pendingQuestion(session.id);
-    const asks = pendingToolCall(session.id)?.name === "AskUserQuestion";
-    return { title: `${asks ? "❓" : "✋"} ${label}`, body: question || pushAction(session), sessionId: session.id };
+    const { asks, text } = stopLine(session);
+    return { title: `${asks ? "❓" : "✋"} ${label}`, body: text, sessionId: session.id };
   }
   const { asks, text } = await turnEndLine(session.id);
   return { title: `${asks ? "❓" : "✅"} ${label}`, body: text, sessionId: session.id };

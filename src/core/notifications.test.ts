@@ -4,9 +4,9 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import {
   pushLabel,
-  pushAction,
   deviceConnected,
   pushPayloadFor,
+  stopLine,
   dispatchHeldApprovalPushes,
   dispatchAttentionPushes,
   passOnAlerts,
@@ -92,13 +92,13 @@ test("pushLabel: the cache's title, else the window's name, else the repo", () =
   expect(pushLabel(mkSession({ name: "claude0" }))).toBe("claude0");
 });
 
-describe("pushAction says what the permission prompt is for", () => {
+describe("stopLine says what the permission prompt is for", () => {
   const log = (tool_name: string, tool_input: object = {}) =>
     writeFileSync(
       eventLogPath("sess-1"),
       JSON.stringify({ session_id: "sess-1", hook_event_name: "PreToolUse", tool_name, tool_use_id: "t1", tool_input }) + "\n",
     );
-  const on = (screen: string) => pushAction(mkSession({ lastCapture: viewport(screen) }));
+  const on = (screen: string) => stopLine(mkSession({ lastCapture: viewport(screen) })).text;
   const touch = { command: "touch lab-main.txt", description: "Create a **test** file" };
 
   test("in Claude's words for the command, and never the command", () => {
@@ -125,13 +125,13 @@ describe("pushAction says what the permission prompt is for", () => {
       log(name, { description: "SECRET" });
       expect(on("permission-prompt")).toBe(action);
     }
-    expect(pushAction(mkSession({ id: "no-log" }))).toBe("Needs your OK");
+    expect(stopLine(mkSession({ id: "no-log" })).text).toBe("Needs your OK");
   });
 
   test("from the held call, when the phone can answer it", () => {
     log("Bash", touch);
     writeHold("sess-1", "t1", Date.now(), "Bash");
-    expect(pushAction(mkSession())).toBe("Create a test file");
+    expect(stopLine(mkSession())).toEqual({ asks: false, text: "Create a test file" });
   });
 });
 
