@@ -328,6 +328,12 @@ async function staticPaths(): Promise<string[]> {
   return [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map((m) => m[1]!);
 }
 
+// An alert the device still shows must stay on record, or a tap on it can't find its session.
+test("the worker keeps an alert as long as the record of what was sent does", async () => {
+  const lag = async (file: string) => (await Bun.file(`${import.meta.dir}/${file}`).text()).match(/const OPEN_LAG_MS = ([\d_]+);/)?.[1];
+  expect(await lag("sw.js")).toBe((await lag("../../core/web-push.ts")) ?? "missing");
+});
+
 // A classic worker can't import the server's STATIC map, so this test keeps the two in sync: a
 // path missing from SHELL_PATHS silently has no offline shell, and one the bridge no longer serves
 // fails the install's shell download, which leaves every phone on its old build.

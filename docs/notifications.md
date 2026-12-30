@@ -139,6 +139,7 @@ resume, the shade as the one surviving signal) are in `shared/tap-target.js` and
 
 1. Take the cold-launch stash (exact when present).
 2. Take the bridge's ledger (`GET /push/recent`, delete-on-read; written by
-   `recordSentPush` in `core/web-push.ts`).
+   `recordSentPush` in `core/web-push.ts`, which drops a session the new push's `open` leaves out
+   as late as the worker closes its alert, `OPEN_LAG_MS` in both).
 3. Attribute against the shade with `tapTarget`.
 4. Only then `dismissNotifications()` — clearing first destroys the evidence.
