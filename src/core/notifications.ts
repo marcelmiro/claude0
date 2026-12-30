@@ -6,7 +6,7 @@ import { clientActivityPresence } from "./presence";
 import { configCache, DEFAULT_CONFIG, writeAtomic } from "./config";
 import { sourceForSession } from "./input-source";
 import { pendingToolCall } from "./hook-events";
-import { pendingQuestion, turnEndLine } from "./push-text";
+import { pendingQuestion, turnEndLine } from "./reply-line";
 import { listPendingApprovals, PENDING_DIR } from "./approval";
 import { CONSUMERS_DIR, sendWebPush } from "./web-push";
 import { getSessionName, type NameCache } from "./names";
@@ -319,12 +319,11 @@ export function pushLabel(session: Session, cache?: NameCache): string {
 /** Built from the pending tool's name only, never its input, so it is safe to send through a push service. */
 export function pushAction(sessionId: string): string {
   const name = pendingToolCall(sessionId)?.name;
-  if (name === "Bash") return "run a command";
+  if (name === "Bash") return "Run a command?";
   if (name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit") {
-    return "make an edit";
+    return "Make an edit?";
   }
-  if (name === "AskUserQuestion") return "answer a question";
-  return "needs permission";
+  return name === "AskUserQuestion" ? "Answer a question" : "Needs your OK";
 }
 
 /** The bridge touches the marker on SSE connect and every 15s, and unlinks it on the goodbye beacon.
@@ -338,19 +337,18 @@ export function deviceConnected(deviceId: string): boolean {
   }
 }
 
-/** A question's text or a line of the reply may go in, encrypted end to end; never `lastCapture`, a command,
+/** The sign says whose move it is: ❓ waits for an answer, ✋ for an OK, ✅ needs nothing.
+ *  A question's text or a line of the reply may go in, encrypted end to end; never `lastCapture`, a command,
  *  a diff or other tool input (ADR 24). The service worker renders it verbatim. */
 export async function pushPayloadFor(event: TransitionEvent, session: Session, cache?: NameCache): Promise<PushPayload> {
   const label = pushLabel(session, cache);
   if (event.classification === "blocked") {
-    const action = pushAction(session.id);
-    return {
-      title: `⚡ ${label}`,
-      body: pendingQuestion(session.id) || (action === "needs permission" ? action : `${action}?`),
-      sessionId: session.id,
-    };
+    const question = pendingQuestion(session.id);
+    const asks = pendingToolCall(session.id)?.name === "AskUserQuestion";
+    return { title: `${asks ? "❓" : "✋"} ${label}`, body: question || pushAction(session.id), sessionId: session.id };
   }
-  return { title: `✅ ${label}`, body: await turnEndLine(session.id), sessionId: session.id };
+  const { asks, text } = await turnEndLine(session.id);
+  return { title: `${asks ? "❓" : "✅"} ${label}`, body: text, sessionId: session.id };
 }
 
 /** A pane whose ⚡ is being cleared. */

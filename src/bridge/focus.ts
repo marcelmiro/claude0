@@ -6,34 +6,11 @@ import { parseRecord } from "../core/claude-formats";
 import { traceCatch } from "../core/debug";
 import { isConversationalRecord, resolveTranscriptPath } from "../core/last-turn";
 import { isRecord, parseJson, str } from "../core/parse";
-import { plain } from "../core/push-text";
+import { askOf, plain } from "../core/reply-line";
 import type { PrRead, SessionAsk } from "../types";
 
 const TAIL = 512 * 1024;
 const askCache = new Map<string, { mtime: number; ask: SessionAsk | null }>();
-
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** The few bold words a "Needs you" line opens with, which sessions are told to write for the list (session-context.md). */
-const SHORT_ASK = /^[\s*_>-]*Needs you\b[\s:*_]*?\s\*\*([^*]+)\*\*/i;
-/** The status line the owner's sessions end a turn on; without one, a closing question, else the reply's first line. */
-export function askOf(reply: string): SessionAsk | null {
-  const written = reply.split("\n").filter((line) => plain(line));
-  const lines = written.map(plain);
-  for (const line of written.slice(-4).reverse()) {
-    const short = SHORT_ASK.exec(line)?.[1];
-    if (short) return { kind: "ask", text: capital(plain(short).replace(/[.:]$/, "")) };
-  }
-  for (const line of lines.slice(-4).reverse()) {
-    const m = /^(Needs you|Done|Running)\b\s*[:.,—-]?\s*(.*)$/i.exec(line);
-    if (!m) continue;
-    const kind = m[1]!.toLowerCase() === "needs you" ? "ask" : m[1]!.toLowerCase() === "done" ? "done" : "running";
-    return { kind, text: capital(m[2] || line) };
-  }
-  const last = lines.at(-1) ?? "";
-  if (last.endsWith("?")) return { kind: "ask", text: last };
-  return lines[0] ? { kind: "note", text: lines[0] } : null;
-}
 
 export async function sessionAsk(id: string): Promise<SessionAsk | null> {
   try {

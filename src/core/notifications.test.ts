@@ -87,16 +87,16 @@ test("pushLabel: the cache's title, else the window's name, else the repo", () =
 
 test("pushAction names the kind of tool waiting, never the tool or its input", () => {
   for (const [name, action] of [
-    ["Bash", "run a command"],
-    ["Edit", "make an edit"],
-    ["Write", "make an edit"],
-    ["AskUserQuestion", "answer a question"],
-    ["Read", "needs permission"],
+    ["Bash", "Run a command?"],
+    ["Edit", "Make an edit?"],
+    ["Write", "Make an edit?"],
+    ["AskUserQuestion", "Answer a question"],
+    ["Read", "Needs your OK"],
   ] as const) {
     writePreToolUse("s", name);
     expect(pushAction("s")).toBe(action);
   }
-  expect(pushAction("no-log")).toBe("needs permission");
+  expect(pushAction("no-log")).toBe("Needs your OK");
 });
 
 test("deviceConnected: fresh marker → true, stale (>40s) → false, missing → false", () => {
@@ -117,8 +117,8 @@ test("a permission prompt's push says who and what kind, never what is on the pa
   const session = mkSession({ lastCapture: "SECRET pane contents" });
   const event = { sessionKey: "%1", previousStatus: "running", currentStatus: "waiting", session } as const;
   expect(await pushPayloadFor({ ...event, classification: "blocked" }, session)).toEqual({
-    title: "⚡ Fix Auth",
-    body: "run a command?",
+    title: "✋ Fix Auth",
+    body: "Run a command?",
     sessionId: "sess-1",
   });
   // No transcript to read a line from.
