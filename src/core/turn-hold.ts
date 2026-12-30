@@ -41,7 +41,7 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
       const origin = rec.type === "user" ? rec.turnOrigin : undefined;
       if (!text) {
         if (typeof origin === "string" || humanInput(rec)) return null;
-        text = assistantText(rec);
+        if (recordToTurnBody(rec)) text = assistantText(rec); // null for Claude Code's own filler
         continue;
       }
       // `turnOrigin` first: a compaction's continuation record carries the origin of the turn it continues.

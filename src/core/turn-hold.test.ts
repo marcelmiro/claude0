@@ -77,6 +77,11 @@ test.each<[string, object[], { text: string; harnessStarted: boolean } | null]>(
     [human("go"), say("started"), notification, toolUse, toolResult, say("Round 2 pushed.")],
     { text: "Round 2 pushed.", harnessStarted: true },
   ],
+  [
+    "one Claude Code's filler follows: what Claude said",
+    [notification, say("Merge #12?"), say("No response requested.")],
+    { text: "Merge #12?", harnessStarted: true },
+  ],
   ["an agent's hand-back", [human("go"), say("x"), peer, say("Report read.")], { text: "Report read.", harnessStarted: true }],
   [
     "a notification's, with a prompt typed into it: yours",
