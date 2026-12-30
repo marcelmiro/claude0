@@ -14,6 +14,8 @@ let onUse = () => {};
 
 /** Also on every stream open: a bridge that restarted has forgotten it. */
 export function tellUse() {
+  // It keeps its subscription until a push fails, and must not take the alerts.
+  if (typeof Notification !== "undefined" && Notification.permission === "denied") return;
   toldAt = Date.now();
   void post("/device/use", { ago: toldAt - usedAt }).then((r) => {
     if (!r.ok) toldAt = 0; // the next use says it again
