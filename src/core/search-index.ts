@@ -59,7 +59,7 @@ function deleteIndex(dbPath: string): void {
 function create(dbPath: string): Database {
   const db = new Database(dbPath, { create: true });
   try {
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
     db.exec(SCHEMA);
     db.run("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", [SCHEMA_VERSION]);
     return db;
