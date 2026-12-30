@@ -4,7 +4,7 @@
  */
 import { pendingToolCall } from "./hook-events";
 import { resolveTranscriptPath } from "./last-turn";
-import { readTurnEnd } from "./turn-hold";
+import { asksUser, readTurnEnd } from "./turn-hold";
 
 /** A banner's first two lines. */
 const MAX = 80;
@@ -21,19 +21,15 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The few bold words a "Needs you" line opens with, which sessions are told to write for the list (session-context.md). */
 const SHORT_ASK = /^[\s*_>-]*Needs you\b[\s:*_]*?\s\*\*([^*]+)\*\*/i;
-/** What a reply asks: its "Needs you" line, else its closing question, "" for neither. */
+const NEEDS_YOU = /^[\s*_>-]*Needs you\b[\s*_]*[:.,—-]?[\s*_]*/i;
+
+/** What a reply that asks (`asksUser`) asks: its "Needs you" line, by its bold words when it has them, else its last question. */
 export function askOf(reply: string): string {
-  const written = reply.split("\n").filter((line) => plain(line));
-  for (const line of written.slice(-4).reverse()) {
-    const short = SHORT_ASK.exec(line)?.[1];
-    if (short) return capital(plain(short).replace(/[.:]$/, ""));
-  }
-  for (const line of written.slice(-4).map(plain).reverse()) {
-    const m = /^Needs you\b\s*[:.,—-]?\s*(.*)$/i.exec(line);
-    if (m) return capital(m[1] || line);
-  }
-  const last = plain(written.at(-1) ?? "");
-  return last.endsWith("?") ? (last.split(/(?<=[.?!])\s+/).at(-1) ?? last) : "";
+  const lines = reply.split("\n");
+  const line = lines.findLast((l) => NEEDS_YOU.test(l));
+  if (line) return capital(plain(SHORT_ASK.exec(line)?.[1] ?? line.replace(NEEDS_YOU, "")).replace(/[.:]$/, ""));
+  const sentences = lines.flatMap((l) => plain(l).split(/(?<=[.?!])\s+/));
+  return sentences.findLast((s) => s.includes("?")) ?? "";
 }
 
 /** Without code, comments and URLs. Code of one word stays, since it is a name; anything longer can be a command. */
@@ -56,10 +52,9 @@ export const oneLine = (text: string) => brief(plain(words(text)));
 /** The next step when the reply asks for one, else what it says was done: its first line that isn't a heading. */
 export function replyLine(reply: string): { asks: boolean; text: string } {
   const said = words(reply);
-  const ask = askOf(said);
-  if (ask) return { asks: true, text: brief(ask) };
+  const asks = asksUser(reply);
   const first = said.split("\n").find((line) => plain(line) && !/^\s*(#|\|)/.test(line));
-  return { asks: false, text: brief(plain(first ?? "")) };
+  return { asks, text: brief((asks && askOf(said)) || plain(first ?? "")) };
 }
 
 /** The question on screen, or "" when the session isn't stopped on one. */

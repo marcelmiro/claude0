@@ -89,7 +89,8 @@ function prose(text: string): string {
 // The closing lines may be bold, italic, quoted or in a list; portkey reads the same ones (quick-answer.js).
 export function asksUser(text: string): boolean {
   const p = prose(text);
-  return p.slice(-300).includes("?") || /^[\s*_>-]*Needs you\b/im.test(p);
+  // A question above a `Done:` line was answered in the reply.
+  return /^[\s*_>-]*Needs you\b/im.test(p) || (p.slice(-300).includes("?") && !endsDone(text));
 }
 
 export function endsRunning(text: string): boolean {
