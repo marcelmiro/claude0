@@ -167,16 +167,19 @@ export function RepoFilter() {
   useEffect(() => () => closeRepos.peek()?.(), []);
   const pick = () => {
     if (closeRepos.peek()) return;
-    const counted = byUse((history.value ?? everything)?.repos ?? [], history.value?.q ?? "");
-    const missing = repo && !counted.some((r) => r.repo === repo); // nothing in it matches: it must still say so
-    const listed = [...(missing ? [{ repo, count: 0 }] : []), ...counted];
-    const options = [{ repo: "", count: "" }, ...listed].map((r) => ({
-      label: r.repo ? repoLabel(r.repo) : "All repos",
-      value: String(r.count),
-      on: r.repo === repo,
-      run: () => setHistoryRepo(r.repo),
-    }));
-    closeRepos.value = openPicker(button.current, { label: "Repo", options }, () => (closeRepos.value = null));
+    const options = () => {
+      const { repos = [], q = "" } = history.peek() ?? everything ?? {};
+      const counted = byUse(repos, q);
+      const missing = repo && !counted.some((r) => r.repo === repo); // nothing in it matches: it must still say so
+      return [{ repo: "", count: "" }, ...(missing ? [{ repo, count: 0 }] : []), ...counted].map((r) => ({
+        label: r.repo ? repoLabel(r.repo) : "All repos",
+        value: String(r.count),
+        on: r.repo === repo,
+        run: () => setHistoryRepo(r.repo),
+      }));
+    };
+    const changed = (/** @type {() => void} */ then) => history.subscribe(then);
+    closeRepos.value = openPicker(button.current, { label: "Repo", options, changed }, () => (closeRepos.value = null));
   };
   return html`<button
     ref=${button}

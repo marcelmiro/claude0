@@ -384,11 +384,17 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     await s.message(say(word("SCOPED")));
     await s.says(`assistant: ${word("SCOPED")}`);
     const p = await screen();
+    // A repo in the answer that comes once the menu is open.
+    await p.run(
+      `const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (!String(u).startsWith("/history")) return r; const all = await r.json(); all.repos.push({ repo: "late", count: 1 }); await new Promise((done) => setTimeout(done, 1500)); return new Response(JSON.stringify(all)); }`,
+    );
     await p.tap(".rail .fsearch");
     await p.sees(".repofilter", "All repos");
     await p.tap(".repofilter");
     const under = `(() => { const [b, m] = [".repofilter", ".pm-card"].map((q) => document.querySelector(q).getBoundingClientRect()); return m.top >= b.bottom && m.top < b.bottom + 12 && m.left >= 0 && m.left < b.right && m.right > b.left; })()`;
     await p.sees(".pm-current", "All repos");
+    expect(await p.text(".pm-card")).not.toContain("late");
+    await p.sees(".pm-row", "late");
     await until("the menu to stand under its button", async () => !!(await p.run(under)));
     await p.tap(".pm-row", "project");
     await p.gone(".pm-stage");

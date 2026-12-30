@@ -447,7 +447,6 @@ says what is in them, `history.js` for the repos; `press-menu.js` draws them, fo
 - **The pull requests have one list** (`prList`, `pr.js`: open ones oldest first, then merged, and what is said of each).
   The menu shows all of it. Changed files shows the open ones, and merged ones as one line ("20 merged") that opens that
   menu, so the files stay near the top; a single merged one has its own line.
-
 - **A field that was being typed in keeps the cursor**, and with it iOS's keyboard: a press in the menu never takes it
   (`typing`), and Block, which has a field of its own, gives it back.
 

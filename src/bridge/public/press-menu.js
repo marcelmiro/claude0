@@ -24,7 +24,7 @@
  * @property {{ name: string, repo: string } | null} title whose menu it is, where the page doesn't say
  * @property {Action[]} actions the likeliest first
  * @property {PullRequest[]} [prs] shown instead
- * @property {{ label: string, options: Option[] }} [pick] shown instead: one of these is on
+ * @property {{ label: string, options: () => Option[], changed: (then: () => void) => () => void }} [pick] shown instead: one of these is on. `changed`: calls `then` when they may be others, until what it returns is called
  * @property {string} [page] the action it opens at, with its choices or its page showing
  * @property {string} [holdWhy]
  * @property {string} [note]
@@ -492,7 +492,7 @@ export function openPressMenu(scene, host) {
     button("pm-row", icon("check", "pm-check"), h("span", "pm-label", label), value && h("span", "pm-value", value));
   /** @param {NonNullable<Scene["pick"]>} pick */
   function pickCard({ label, options }) {
-    const cells = options.map((o) => {
+    const cells = options().map((o) => {
       const el = optionRow(o.label, o.value);
       el.classList.toggle("pm-current", o.on);
       return { el, now: () => o.on, run: done(o.run) };
@@ -503,6 +503,23 @@ export function openPressMenu(scene, host) {
       cells.map((c) => c.el),
       { label },
     );
+  }
+  /** The answer that brings the rest can come once it is open. @param {NonNullable<Scene["pick"]>} pick */
+  function follow({ options, changed }) {
+    let drawn = JSON.stringify(options());
+    const stop = changed(() => {
+      const now = JSON.stringify(options());
+      if (closing || now === drawn) return;
+      drawn = now;
+      const shown = !!lit;
+      if (press) letGo(press);
+      if (press) press.cell = press.start = null;
+      const old = card;
+      card = firstCard();
+      old.el.remove();
+      if (shown) standIn();
+    });
+    ears.signal.addEventListener("abort", stop);
   }
   /** @param {PullRequest[]} prs */
   function prCard(prs) {
@@ -1005,6 +1022,7 @@ export function openPressMenu(scene, host) {
   stage.classList.add("pm-on");
   grow(card.el, spot?.small ? 0.8 : 0.85, still);
   card.input?.focus({ preventScroll: true });
+  if (scene.pick) follow(scene.pick);
   if (host.stand) standAt(host.stand);
   else if (host.by === "key" && (direct || scene.prs || scene.pick)) standIn();
   if (host.down)
