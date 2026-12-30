@@ -22,10 +22,10 @@ test("a device's pushes add up until read, one per session, and are handed back 
   expect(takeRecentPushes(DEV, NOW)).toEqual({});
 });
 
-test("a push past the TTL is never handed back, and the next write drops it from the file", () => {
+test("a push past the TTL is never handed back, and one past half an hour leaves the file with the next write", () => {
   recordSentPush(DEV, "old", NOW - 120_001);
   expect(takeRecentPushes(DEV, NOW)).toEqual({});
-  recordSentPush(DEV, "old", NOW - 120_001);
+  recordSentPush(DEV, "old", NOW - 30 * 60_000 - 1);
   recordSentPush(DEV, "new", NOW);
   expect(JSON.parse(readFileSync(`${PUSHED_DIR}/${DEV}.json`, "utf8"))).toEqual({ new: NOW });
 });

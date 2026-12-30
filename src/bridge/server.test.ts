@@ -10,7 +10,7 @@ import { PATHS } from "../core/config";
 import { DICTATION_LOG_PATH, OPENAI_KEY_PATH } from "../core/dictation";
 import { EVENTS_DIR } from "../core/hook-events";
 import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
-import { lastDevice } from "../core/last-device";
+import { lastDevice, phoneElsewhere } from "../core/last-device";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
 import { buildSearch } from "../core/search-rank";
 import { startBridge, applyTail, tailAsked, compressJson, historyPayload, isAllowedHost } from "./server";
@@ -285,15 +285,17 @@ test(
 test("a device in use takes the alerts and counts as watched, and one left open does neither", async () => {
   for (const id of ["device-mac", "device-iphone"])
     saveSubscription(id, { endpoint: `https://push.example/${id}`, keys: { p256dh: "k", auth: "a" } });
-  const use = (device: string, ago: unknown) =>
-    fetch(`${base}/device/use`, { method: "POST", headers: { "x-claude0-device": device }, body: JSON.stringify({ ago }) });
+  const use = (device: string, ago: unknown, phone = false) =>
+    fetch(`${base}/device/use`, { method: "POST", headers: { "x-claude0-device": device }, body: JSON.stringify({ ago, phone }) });
   const watched = (device: string) => existsSync(`${CONSUMERS_DIR}/${device}`);
-  await use("device-mac", 0);
+  await use("device-mac", 60_000);
   expect([lastDevice(), watched("device-mac")]).toEqual(["device-mac", true]);
   await use("device-iphone", 10 * 60_000); // open, untouched for ten minutes, as its page says on connecting
   expect([lastDevice(), watched("device-iphone")]).toEqual(["device-mac", false]);
-  await use("device-iphone", 0);
+  await use("device-iphone", 30_000, true);
   expect(lastDevice()).toBe("device-iphone");
+  await use("device-mac", 0);
+  expect(phoneElsewhere()?.phone).toBe("device-iphone");
   for (const bad of ["1", -5, null]) expect((await use("device-mac", bad)).status).toBe(400);
 });
 

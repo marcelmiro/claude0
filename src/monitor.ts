@@ -26,6 +26,7 @@ import {
   detectTransitions,
   dispatchNotifications,
   dispatchHeldApprovalPushes,
+  passOnAlerts,
   dispatchAttentionPushes,
   clearWindowAttention,
   ATTENTION_PREFIX,
@@ -146,6 +147,7 @@ async function main(): Promise<void> {
   let activeWindow: string | undefined;
   let activeSession: string | undefined;
   let terminalFocused = false;
+  let terminalUsedAt = 0;
   // The active pane or, with the cursor in the window's sidebar, the window's last-active pane:
   // the session the sidebar sits beside.
   let viewedPaneId: string | undefined;
@@ -171,6 +173,7 @@ async function main(): Promise<void> {
 
       // "unknown" counts as focused: a broken probe must not spray attention and pushes at the
       // active pane.
+      terminalUsedAt = (Number(clientActivity) || 0) * 1000;
       terminalFocused = classifyActivity([Number(clientActivity)], Date.now()) !== "absent";
 
       viewedPaneId = activePaneId;
@@ -358,13 +361,14 @@ async function main(): Promise<void> {
     );
   }
 
-  const alerts = { sessions, needsAttention, atTerminal: terminalFocused, nameCache };
+  const alerts = { sessions, needsAttention, atTerminal: terminalFocused, terminalUsedAt, nameCache };
   const phonePushedKeys = await dispatchAttentionPushes(
     alerts,
     attentionTypes,
     (key) => state.sessions[key]?.phonePushed === true && state.sessions[key]?.needsAttention === true,
   );
   await dispatchHeldApprovalPushes(alerts);
+  await passOnAlerts(alerts, attentionTypes);
 
   const windowMap = new Map<
     string,

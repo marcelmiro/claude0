@@ -103,9 +103,12 @@ export const PUSHED_DIR = `${PATHS.dir}/pushed`;
 
 const pushedPath = (deviceId: string) => `${PUSHED_DIR}/${deviceId}.json`;
 
-function recentPushes(text: string | null, now: number): Record<string, number> {
+/** How long the file keeps one: `passOnAlerts` needs it past the time a tap can be told from it. */
+const PUSHED_KEPT_MS = 30 * 60_000;
+
+function recentPushes(text: string | null, now: number, maxAge: number): Record<string, number> {
   const all = (text === null ? undefined : recordOf(parseJson(text), "number")) ?? {};
-  return Object.fromEntries(Object.entries(all).filter(([, at]) => now - at <= PUSHED_TTL_MS));
+  return Object.fromEntries(Object.entries(all).filter(([, at]) => now - at <= maxAge));
 }
 
 /** As long as a device keeps an alert that `open` doesn't name (sw.js, OPEN_LAG_MS): it can still be tapped. */
@@ -118,7 +121,9 @@ export function recordSentPush(deviceId: string, sessionId: string, now = Date.n
     updateFile(pushedPath(deviceId), (text) => ({
       save: JSON.stringify({
         ...Object.fromEntries(
-          Object.entries(recentPushes(text, now)).filter(([id, at]) => !open || open.includes(id) || at >= now - OPEN_LAG_MS),
+          Object.entries(recentPushes(text, now, PUSHED_KEPT_MS)).filter(
+            ([id, at]) => !open || open.includes(id) || at >= now - OPEN_LAG_MS,
+          ),
         ),
         [sessionId]: now,
       }),
@@ -143,11 +148,24 @@ export function pushesSentSince(after: number): { device: string; session: strin
   }
 }
 
+/** Session id to when its last alert went to this device. */
+export function sentPushes(deviceId: string, now = Date.now()): Record<string, number> {
+  try {
+    return recentPushes(readFileSync(pushedPath(deviceId), "utf8"), now, PUSHED_KEPT_MS);
+  } catch (err) {
+    traceCatch(err);
+    return {};
+  }
+}
+
 /** Emptied on read, so one push is never attributed to two foregrounds. */
 export function takeRecentPushes(deviceId: string, now = Date.now()): Record<string, number> {
   if (!isValidDeviceId(deviceId)) return {};
   try {
-    return updateFile(pushedPath(deviceId), (text) => ({ save: text === null ? null : "{}", result: recentPushes(text, now) }));
+    return updateFile(pushedPath(deviceId), (text) => ({
+      save: text === null ? null : "{}",
+      result: recentPushes(text, now, PUSHED_TTL_MS),
+    }));
   } catch (err) {
     traceCatch(err);
     return {};
@@ -283,8 +301,9 @@ export async function sendWebPush(deviceId: string, payload: PushPayload): Promi
     const sub = getSubscription(deviceId);
     if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) return false;
 
+    const sentAt = Date.now();
     const body = await encryptPayload(
-      new TextEncoder().encode(JSON.stringify({ ...payload, sentAt: Date.now() } satisfies PushPayload)),
+      new TextEncoder().encode(JSON.stringify({ ...payload, sentAt } satisfies PushPayload)),
       fromB64url(sub.keys.p256dh),
       fromB64url(sub.keys.auth),
     );
@@ -306,7 +325,7 @@ export async function sendWebPush(deviceId: string, payload: PushPayload): Promi
         signal: controller.signal,
       });
       if ([401, 403, 404, 410].includes(res.status)) removeSubscription(deviceId);
-      else if (res.ok && payload.sessionId) recordSentPush(deviceId, payload.sessionId, Date.now(), payload.open);
+      else if (res.ok && payload.sessionId) recordSentPush(deviceId, payload.sessionId, sentAt, payload.open);
       return res.ok;
     } finally {
       clearTimeout(timer);

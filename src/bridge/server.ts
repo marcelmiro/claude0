@@ -1906,13 +1906,13 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     return json({ ok: true });
   },
   "POST /device/use": async ({ req }) => {
-    const { ago } = await jsonBody<DeviceUseRequest>(req);
+    const { ago, phone } = await jsonBody<DeviceUseRequest>(req);
     const deviceId = deviceOf(req);
     if (!deviceId || typeof ago !== "number" || !(ago >= 0)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     const at = Date.now() - ago;
     usedAt.set(deviceId, Math.max(at, usedAt.get(deviceId) ?? 0));
     markDevice(deviceId);
-    if (PRIMARY || LIVE) deviceUsed(deviceId, at);
+    if (PRIMARY || LIVE) deviceUsed(deviceId, at, phone === true);
     return json({ ok: true } satisfies ActionReply);
   },
   // Dictation: ADR 37, docs/portkey.md § Dictation.
