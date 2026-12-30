@@ -131,8 +131,8 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       const home = process.env.HOME ?? "/";
       const dir = (await resolveRestoreTarget(w.sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
       const win = await openWakeWindow(w.sessionId, dir, row.repo ?? "wake", wakeBanner(w.snoozedAt, now));
-      // `notifications.native` gates every medium on purpose: it means "alert me on wake". A Mac host alerts
-      // through its banner, and through the phone too when the snooze was set there.
+      // `notifications.native` gates the wake's own alert on every medium. A Mac host alerts through its banner, and
+      // through the phone too when the snooze was set there. With none sent the monitor alerts, once nobody is there.
       const phone = config.notifications.native && (w.deviceId || process.platform !== "darwin") ? lastDevice() : null;
       // Alert only once the session is ready: a resume that never boots must not announce itself.
       if (!(await comesUp(win.paneId))) continue;

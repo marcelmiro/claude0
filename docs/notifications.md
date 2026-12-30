@@ -98,13 +98,13 @@ blocked on a prompt stays a candidate after its ⚡ clears — looking at it doe
 
 Every alert goes to one device, the one used last ([ADR 40](adr/0040-alerts-go-to-the-device-used-last.md)).
 
-| Concern                                                                                                                                                                                | Where                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| A page reports use at most every 10s, and on every stream open, since a bridge that restarted has forgotten it. It sends how long ago, never a clock time: a device's clock can be off | `tellUse` (`in-use.js`), `POST /device/use`                   |
-| `last-device.json` keeps the newest use of a device that has a push subscription; an older report never replaces it                                                                    | `core/last-device.ts`                                         |
-| A reply is marked read on a desk only after something is done there since it came; asked again on the next use                                                                         | `seenSince`, `whenUsed` (`in-use.js`), `markRead` (`data.js`) |
-| A due snooze alerts even a device in use, since its owner set it as an alarm. On a Mac host only when it was set from a device: the banner has the rest                                | `wakePass` (`core/inbox-wake.ts`)                             |
-| `deviceId`: minted in localStorage, sent as `x-claude0-device` and `?device=` on the stream                                                                                            | `net.js` (`DEVICE_ID`)                                        |
+| Concern                                                                                                                                                                                                                                                            | Where                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| A page reports use at most every 10s, and on every stream open, since a bridge that restarted has forgotten it. It sends how long ago, never a clock time: a device's clock can be off. One with notifications blocked sends nothing, so it never takes the alerts | `tellUse` (`in-use.js`), `POST /device/use`                   |
+| `last-device.json` keeps the newest use of a device that has a push subscription; an older report never replaces it                                                                                                                                                | `core/last-device.ts`                                         |
+| A reply is marked read on a desk only after something is done there since it came; asked again on the next use                                                                                                                                                     | `seenSince`, `whenUsed` (`in-use.js`), `markRead` (`data.js`) |
+| A due snooze alerts even a device in use, since its owner set it as an alarm. On a Mac host only when it was set from a device: the banner has the rest. One that fails, or isn't sent, leaves the session to the monitor like any that needs its owner            | `wakePass` (`core/inbox-wake.ts`)                             |
+| `deviceId`: minted in localStorage, sent as `x-claude0-device` and `?device=` on the stream                                                                                                                                                                        | `net.js` (`DEVICE_ID`)                                        |
 
 ## Suppression and retry
 
@@ -122,14 +122,14 @@ beacon is still intermittently lost, cause unidentified — delivery never depen
 
 ## Delivery and the service worker
 
-| Concern                                                                                                                                              | Where                                      |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Send, 3s abort, prune on 401/403/404/410                                                                                                             | `sendWebPush` (`core/web-push.ts`)         |
-| VAPID `sub`: `notifications.pushContact` else git email, `mailto:` added to a bare address; omitted with neither                                     | `resolveVapidContact` (`core/web-push.ts`) |
-| Crypto pinned by the RFC 8291 §5 test vector                                                                                                         | `core/web-push.test.ts`                    |
-| Subscription self-heal against `GET /push/subscribed`; `registration.update()` each launch                                                           | `initPush` (`push.js`)                     |
-| Always show; unique `sessionId\|ts` tag (WebKit ignores `renotify`), then close older ones and those of sessions not in the push's `open`, and badge | `push` handler (`sw.js`)                   |
-| Cold-launch tap: stash, `postMessage open-session`, else `openWindow`                                                                                | `notificationclick` handler (`sw.js`)      |
+| Concern                                                                                                                                                                                                                                | Where                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Send, 3s abort, prune on 401/403/404/410                                                                                                                                                                                               | `sendWebPush` (`core/web-push.ts`)         |
+| VAPID `sub`: `notifications.pushContact` else git email, `mailto:` added to a bare address; omitted with neither                                                                                                                       | `resolveVapidContact` (`core/web-push.ts`) |
+| Crypto pinned by the RFC 8291 §5 test vector                                                                                                                                                                                           | `core/web-push.test.ts`                    |
+| Subscription self-heal against `GET /push/subscribed`; `registration.update()` each launch                                                                                                                                             | `initPush` (`push.js`)                     |
+| Always show; unique `sessionId\|ts` tag (WebKit ignores `renotify`), then close older ones and those of sessions not in the push's `open`, unless sent in the 10s before it (`OPEN_LAG_MS`): `open` can be that far behind; then badge | `push` handler (`sw.js`)                   |
+| Cold-launch tap: stash, `postMessage open-session`, else `openWindow`                                                                                                                                                                  | `notificationclick` handler (`sw.js`)      |
 
 ## Taps
 
