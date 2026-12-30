@@ -594,6 +594,7 @@ function projectSession(
   dialogIds: Set<string>,
   unread: boolean,
   held: boolean,
+  unreadAt: number | undefined,
   restorable?: RestoreState,
   pendingScriptCount?: number,
   background?: BackgroundLead,
@@ -621,6 +622,7 @@ function projectSession(
     // A turn end whose ⚡ the monitor holds while the session waits on its own script
     // (core/turn-hold.ts); reading it on the phone drops it.
     held: held ? true : undefined,
+    unreadAt: unreadAt === undefined ? undefined : new Date(unreadAt).toISOString(),
     firstPrompt: s.firstPrompt,
     modified: s.modified.toISOString(),
     // Falls back to the mtime when the transcript holds no timestamped turn.
@@ -637,16 +639,19 @@ function projectSession(
   };
 }
 
-/** Pane ids: those with the monitor's ⚡, and those whose turn-end alert it holds. */
-async function attentionPanes(): Promise<{ unread: Set<string>; held: Set<string> }> {
+/** Pane ids: those with the monitor's ⚡, those whose turn-end alert it holds, and since when. */
+async function attentionPanes(): Promise<{ unread: Set<string>; held: Set<string>; since: Map<string, number> }> {
   const state = await loadState();
   const unread = new Set<string>();
   const held = new Set<string>();
+  const since = new Map<string, number>();
   for (const [paneId, st] of Object.entries(state.sessions)) {
     if (st.needsAttention) unread.add(paneId);
     if (st.held) held.add(paneId);
+    const at = st.held?.since ?? st.lastTransition;
+    if (at !== undefined) since.set(paneId, at);
   }
-  return { unread, held };
+  return { unread, held, since };
 }
 
 /**
@@ -1055,7 +1060,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   const { sessions } = await discover({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
   lastDiscovered = sessions;
   const approvalIds = new Set(listPendingApprovals().map((a) => a.sessionId));
-  const { unread, held } = await attentionPanes();
+  const { unread, held, since } = await attentionPanes();
   const tracked = sessions.filter((s) => s.id); // untracked panes (no id) are unaddressable
   // Parent session id → its live parked job's id. The job's hook state and scripts are recorded
   // under the job's id, while the phone lists the parent.
@@ -1129,6 +1134,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       dialogIds,
       !!(s.tmuxPane && unread.has(s.tmuxPane.paneId)),
       !!(s.tmuxPane && held.has(s.tmuxPane.paneId)),
+      s.tmuxPane && since.get(s.tmuxPane.paneId),
       restorableMap.get(s.id),
       scriptCounts.get(s.id),
       leads.get(s.id),

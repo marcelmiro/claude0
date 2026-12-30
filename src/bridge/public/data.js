@@ -937,7 +937,9 @@ export function cancelReadTimers() {
 export function markRead(id) {
   const s = sessions.value.find((x) => x.id === id);
   if (!s || !(s.unread || s.held) || readTimers.has(id) || selectedId.value !== id || !transcriptFresh.value) return;
-  if (!seenSince(Date.parse(activityAt(s)))) return; // `whenUsed` asks again
+  // The reply can also land after the flag, by a second or two.
+  const cameAt = Math.max(Date.parse(activityAt(s)), Date.parse(s.unreadAt ?? "") || 0);
+  if (!seenSince(cameAt)) return; // `whenUsed` asks again
   const seen = activityAt(s);
   readTimers.set(
     id,

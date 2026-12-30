@@ -312,6 +312,7 @@ scenario("on a desk a reply stays unread until something is done there, and on a
     await navigate(cdp, `${box.url}/?s=${s.id}`);
     await s.message(say(word)); // from elsewhere: nothing is done on this page
     await s.says(`assistant: ${word}`);
+    if (onDesk) await press(cdp, "ArrowDown"); // before the flag: a question waits unwritten, so its transcript is older too
     const state = join(box.paths.c0, "state.json");
     const entry = { status: "ready", needsAttention: true, attentionType: "turnComplete", tmuxPane: s.pane, lastTransition: Date.now() };
     writeFileSync(state, JSON.stringify({ sessions: { [s.pane]: entry } })); // the sandbox has no monitor to flag it

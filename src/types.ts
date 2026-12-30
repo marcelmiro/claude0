@@ -749,6 +749,8 @@ export interface SessionRow {
   pending: "question" | "approval" | "dialog" | null;
   /** The monitor's ⚡: a turn end or block not yet seen on the Mac or the phone. */
   unread: boolean;
+  /** ISO: when it became unread or held. An open question isn't in the transcript, so `lastTurn` misses it. */
+  unreadAt?: string;
   /** A turn end whose ⚡ is held while the session waits on its own script. The bridge omits it when false; the phone sets false when it clears one. */
   held?: boolean;
   firstPrompt: string;
