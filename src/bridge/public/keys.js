@@ -37,10 +37,9 @@ import { lightboxKey } from "./lightbox.js";
 import { openNewSession } from "./new-session.js";
 import { underBox } from "./reading-position.js";
 import { backgroundWork, hasWork } from "./agents.js";
-import { openLink } from "./links.js";
-import { listedPrs } from "./pr.js";
+import { showPrs } from "./pr.js";
 import { holdLit, menuKey, menuTakes } from "./press-menu.js";
-import { openMenuFrom, openMessageMenu } from "./session-menu.js";
+import { openMenuFrom, openMessageMenu, pressOn } from "./session-menu.js";
 
 /** @typedef {import("../../types").SessionRow} SessionRow */
 /** @typedef {"list" | "messages" | "box"} Place */
@@ -508,7 +507,7 @@ function pageKey(e) {
   const page = one('.main [data-page]:not([data-page="session"], [inert])');
   const scroller = page && all(".scroll", page)[0];
   if (!page || !scroller || (e.ctrlKey && !/^[jk]$/.test(e.key))) return false;
-  const rows = all(".changerow, .openprs a, button.workrow", page);
+  const rows = all(".changerow, .prrow, button.workrow", page);
   const at = rows.findIndex((r) => r === document.activeElement);
   const go = (/** @type {HTMLElement | undefined} */ row) => row && (stand(row), row.scrollIntoView({ block: "nearest" }));
   const roll = (/** @type {number} */ by) =>
@@ -642,7 +641,7 @@ function goForward() {
 function commandKey(e) {
   const key = e.key.toLowerCase();
   if (e.shiftKey) {
-    if (key === "g") return (showPrs(), true);
+    if (key === "g") return (pressOn(one(".detail :is(.prb, .morebtn)")), showPrs(), true);
     if (key !== "b") return false;
     hideRail(!railHidden.value);
     railPeek.value = false;
@@ -698,15 +697,6 @@ function openModel() {
   if (s.pending) return notify("Claude can switch model once it has your answer");
   if (!s.paneId) return notify("Claude isn’t running in this session");
   openMenuFrom(s, one(".detail .morebtn"), { page: "model" });
-}
-/** The open session's pull request, or the list to pick one from. */
-function showPrs() {
-  const s = openSession();
-  if (!s) return;
-  const [first, ...others] = listedPrs(s.id);
-  if (!first) notify("No pull request yet");
-  else if (others.length) openMenuFrom(s, one(".detail :is(.prb, .morebtn)"), { page: "prs" });
-  else openLink(first.url);
 }
 function toggleWork() {
   if (showAgents.value) return void (showAgents.value = false);

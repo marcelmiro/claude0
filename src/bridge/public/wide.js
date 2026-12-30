@@ -37,7 +37,7 @@ import { launchSession, NewSession, openNewSession, pickerField } from "./new-se
 import { SessionFailures } from "./send-failures.js";
 import { ConnPill } from "./waiting.js";
 import { Detail } from "./detail.js";
-import { OpenPrs } from "./pr.js";
+import { PrRows } from "./pr.js";
 import { enablePush, pushEligible } from "./push.js";
 import { CROSS, ListBar, Row } from "./rows.js";
 import "./keys.js";
@@ -193,7 +193,7 @@ export const Home = () => html`<div class="screen home"><${ListPane} /></div>`;
 
 /** What opens over a session, on every device. */
 export const sessionPages = () => [
-  filesView.value && { key: "files", view: html`<${FilesView} prs=${html`<${OpenPrs} />`} />`, back: () => (filesView.value = false) },
+  filesView.value && { key: "files", view: html`<${FilesView} prs=${html`<${PrRows} />`} />`, back: () => (filesView.value = false) },
   diffView.value && { key: "diff", view: html`<${DiffView} />`, back: () => (diffView.value = null) },
   showAgents.value && { key: "work", view: html`<${BackgroundWork} />`, back: () => (showAgents.value = false) },
   openSubagent.value && { key: "agent", view: html`<${SubagentView} />`, back: closeSubagent },

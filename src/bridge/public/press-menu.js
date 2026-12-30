@@ -18,7 +18,7 @@
  * @property {string} [was] what it waits on already
  * @property {Settings} [settings] opens the model and effort
  * @property {() => void} [run]
- * @typedef {{ id: string, title: string, repo: string, number: number, size?: { added: number, removed: number }, state: string, tone: string, run: () => void }} PullRequest
+ * @typedef {ReturnType<typeof import("./pr.js").prList>[number] & { run: () => void }} PullRequest
  * @typedef {object} Scene
  * @property {{ name: string, repo: string } | null} title whose menu it is, where the page doesn't say
  * @property {Action[]} actions the likeliest first
@@ -486,32 +486,26 @@ export function openPressMenu(scene, host) {
   }
   /** @param {PullRequest[]} prs */
   function prCard(prs) {
-    const several = new Set(prs.map((p) => p.repo)).size > 1; // else the header has already said it
     /** @type {Cell[]} */
     const cells = [];
     /** @type {Node[]} */
     const kids = [];
+    const span = (/** @type {string} */ cls, /** @type {(string | Node | false | undefined)[]} */ ...inner) => h("span", cls, ...inner);
+    const lines = (/** @type {number} */ n) => n.toLocaleString("en-US");
     prs.forEach((p, i) => {
       const key = i < 9 ? String(i + 1) : "";
-      const number = `${several ? `${p.repo} ` : ""}#${p.number}`;
-      if (p.tone === "merged") {
-        if (i > 0 && prs[i - 1]?.tone !== "merged") kids.push(h("p", "pm-name pm-merged", "Merged"));
-        const el = button("pm-row pm-landed", icon("pr"), h("span", "pm-label", p.title), h("span", "pm-value", number), h("kbd", "", key));
-        cells.push({ el, key, run: done(p.run) });
-        kids.push(el);
-        return;
-      }
-      const size =
-        p.size &&
-        h(
-          "span",
-          "",
-          h("span", "pm-added", `+${p.size.added.toLocaleString("en-US")}`),
-          " ",
-          h("span", "pm-removed", `−${p.size.removed.toLocaleString("en-US")}`),
-        );
-      const meta = h("span", "pm-meta", h("span", "", number), size, p.state && h("span", "", p.state));
-      const el = button("pm-row pm-pr", icon("pr"), h("span", "pm-label", h("span", "pm-title", p.title), meta), letter(key));
+      const merged = p.tone === "merged";
+      if (merged && i > 0 && prs[i - 1]?.tone !== "merged") kids.push(h("p", "pm-name pm-merged", "Merged"));
+      const size = p.size && span("", span("cadd", `+${lines(p.size.add)}`), " ", span("cdel", `−${lines(p.size.del)}`));
+      const inner = merged
+        ? [span("pm-label pr-line", p.title), span("pm-value", p.ref)]
+        : [span("pm-label", span("pr-title", p.title), span("pr-meta", span("", p.ref), size, !!p.state && span("", p.state)))];
+      const el = button(
+        `pm-row ${merged ? "pm-landed" : "pm-pr"} ${p.tone}`,
+        icon("pr"),
+        ...inner,
+        merged ? h("kbd", "", key) : letter(key),
+      );
       cells.push({ el, key, run: done(p.run) });
       kids.push(el);
     });

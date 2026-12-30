@@ -442,6 +442,9 @@ in them; `press-menu.js` draws them, for a finger, a mouse and a keyboard. What 
   for the other one. In the efforts E goes on to the next, round to the first, and only Enter picks: on the way there it
   would have switched Max and Ultra on. Peach stays on the one Claude runs on until then.
 - **A Mac has 32px rows** (`html.desk`), touch 44.
+- **The pull requests have one list** (`prList`, `pr.js`: open ones oldest first, then merged, and what is said of each).
+  The menu shows all of it. Changed files shows the open ones, and merged ones as one line ("20 merged") that opens that
+  menu, so the files stay near the top; a single merged one has its own line.
 
 What holds for all three:
 
@@ -951,7 +954,7 @@ letter does what the place it lands in says: the list, the messages or the messa
   else the open session, G (changed files), W (background work) and M (model and effort) to the open one. ⌘F opens the
   menu on Fork, for Enter to confirm: a hand looking for find would start a session. ⌘B is the one with another use, the
   list and back. ⌘D is dictation, which has no letter in the menu.
-- **⇧⌘G is its pull request**: it opens the only one, or the list of them (`listedPrs`: open, then merged).
+- **⇧⌘G is its pull request**: it opens the only one, or the list of them (`showPrs`, as a press on the header does).
 - **In an open menu ⌘ with one of its letters is that letter** (`menuTakes`).
 - **Which of macOS's and the browser's keys are ours to take.** The owner's Mac app is a Safari web app, where ⌘M reaches the
   page before the system's menu (seen on the owner's Mac, 2026-12-30). An installed Chrome app reserves none either

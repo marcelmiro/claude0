@@ -7,7 +7,7 @@ import { archiveSession, blockSession, configured, forkSession, rewind, setConfi
 import { backgroundWork, hasWork } from "./agents.js";
 import { copyText } from "./clipboard.js";
 import { openLink } from "./links.js";
-import { listedPrs, prSays } from "./pr.js";
+import { prList } from "./pr.js";
 import { openPressMenu } from "./press-menu.js";
 import { listTitle, losesWork } from "./session-format.js";
 import { configLabel, EFFORT_OPTS, SNOOZE_PRESETS } from "./sheets.js";
@@ -39,7 +39,7 @@ if (typeof document !== "undefined") {
   );
 }
 /** By keyboard, as if `el` had been pressed. @param {Element | null | undefined} el */
-function pressOn(el) {
+export function pressOn(el) {
   const r = el?.getBoundingClientRect();
   if (el && r) Object.assign(press, { x: r.left + r.width / 2, y: r.top + r.height / 2, on: el, down: false, by: "key", right: false });
 }
@@ -150,8 +150,8 @@ function openSessionMenu(s, closed) {
   const pressed = press.on?.closest(itsRow);
   const holdWhy = stopsWhat(s);
   if (page === "prs") {
-    const prs = listedPrs(s.id).map((p) => ({ ...prSays(p), run: () => openLink(p.url) }));
-    return openPressMenu({ title: null, actions: [], prs }, hostOf("words", onPage(":is(.navitem.pr, .prb)"), closed));
+    const prs = prList(s.id).map((p) => ({ ...p, run: () => openLink(p.url) }));
+    return openPressMenu({ title: null, actions: [], prs }, hostOf("words", onPage(":is(.navitem.pr, .prb, button.prrow)"), closed));
   }
   const here = !pressed && selectedId.value === s.id;
   const title = here ? null : { name: listTitle(s), repo: repoLabel(s.repo) };

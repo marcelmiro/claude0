@@ -34,6 +34,16 @@ const BOX = ".screen.detail textarea";
 const SEND = '[aria-label="Send"]:not([aria-disabled])'; // not while the message before is on its way
 const PROMPT = ".bubble.user";
 const REPLY = ".bubble.doc";
+/** The page's pull requests are `window.prs`, and what it opens on GitHub goes to `window.opened`. */
+const PULLS = `window.prs = []; window.opened = []; window.open = (u) => (window.opened.push(u), null); const real = window.fetch; window.fetch = async (u, o) => /[/]pr$/.test(String(u)) ? new Response(JSON.stringify({ repo: "o/r", branch: { state: "none" }, complete: true, prs: window.prs })) : real(u, o)`;
+const pull = (n: number, state: string) => ({
+  repo: "o/r",
+  number: n,
+  title: `feat: number ${n}`,
+  url: `https://pr.test/${n}`,
+  state,
+  changesRequested: false,
+});
 
 setDefaultTimeout(180_000); // a scenario waits for its lane inside it
 const scenario = lanes(8);
@@ -420,6 +430,33 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
       "the cursor to be back in the box",
       async () => !!(await p.run(`document.activeElement === document.querySelector("${BOX}")`)),
     );
+  });
+
+  scenario("over the changed files the pull requests that landed are one line, which opens the header's own list", async () => {
+    const s = await box.open();
+    const p = await openOn(s);
+    await p.sees(BOX);
+    await p.run(PULLS);
+    const prs = [pull(3, "open"), pull(2, "merged"), pull(1, "merged")];
+    await p.run(`window.prs = ${JSON.stringify(prs)}`);
+    await s.message(say("LANDED"));
+    await p.sees(".prb", "2 merged");
+    const words = ["Number 3", "Number 2", "Number 1"];
+    await p.tap(".prb");
+    await p.sees(".pm-landed", "Number 1");
+    const listed = await p.text(".pm-row :is(.pr-title, .pr-line)");
+    expect(listed.split("\n")).toEqual(words);
+    if (mac) await p.press("Escape");
+    else await p.tap(".pm-shade");
+    await p.gone(".pm-stage");
+    await p.run(`import("/state.js").then((s) => void (s.filesView.value = true))`);
+    await p.sees(".prrow", "2 merged");
+    expect((await p.text(".prrow :is(.pr-title, .pr-line)")).split("\n").map((t) => t.trim())).toEqual(["Number 3", "2 merged"]);
+    await p.tap(".prrow", "2 merged");
+    await p.sees(".pm-landed", "Number 1");
+    expect(await p.text(".pm-row :is(.pr-title, .pr-line)")).toBe(listed);
+    await p.tap(".pm-landed", "Number 2");
+    await p.is("it open on GitHub", `window.opened.join() === "https://pr.test/2"`);
   });
 
   scenario("the message box rides the on-screen keyboard, and the list stays where it is", async () => {
@@ -983,24 +1020,14 @@ describe("the keyboard, on a Mac", () => {
   scenario("⇧⌘G opens the only pull request, and lists them when there are more, merged ones too", async () => {
     const s = await box.open();
     const p = await screen(s);
-    const pr = (n: number, state: string) => ({
-      repo: "o/r",
-      number: n,
-      title: `feat: number ${n}`,
-      url: `https://pr.test/${n}`,
-      state,
-      changesRequested: false,
-    });
-    const now = (...prs: ReturnType<typeof pr>[]) => p.run(`window.prs = ${JSON.stringify(prs)}`);
-    await now(pr(1, "merged"));
-    await p.run(
-      `window.opened = []; window.open = (u) => (window.opened.push(u), null); const real = window.fetch; window.fetch = async (u, o) => /[/]pr$/.test(String(u)) ? new Response(JSON.stringify({ repo: "o/r", branch: { state: "none" }, complete: true, prs: window.prs })) : real(u, o)`,
-    );
+    const now = (...prs: ReturnType<typeof pull>[]) => p.run(`window.prs = ${JSON.stringify(prs)}`);
+    await p.run(PULLS);
+    await now(pull(1, "merged"));
     await s.message(say("LANDED"));
     await p.sees(".prb", "Number 1");
     await p.press("Meta+Shift+g");
     await p.is("the only one open on GitHub", `window.opened.join() === "https://pr.test/1"`);
-    await now(pr(2, "open"), pr(1, "merged"));
+    await now(pull(2, "open"), pull(1, "merged"));
     await s.message(say("OPENED"));
     await p.sees(".prb", "1 merged");
     await p.press("Meta+Shift+g");

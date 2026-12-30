@@ -1,10 +1,11 @@
-// PROTOTYPE (branch prototype/wide-screens): each session's open pull requests, and the header's links
-// to them with their size.
+// PROTOTYPE (branch prototype/wide-screens): each session's pull requests: the header's links to them, the list of them
+// (`prList`) wherever it is drawn, and what opens them (`showPrs`).
 import { useEffect, useState } from "preact/hooks";
 import { effect, signal } from "@preact/signals";
 import { connected, filesView, openMenu, openSession, redesign, selectedId, sessions } from "./state.js";
 import { landProps } from "./press.js";
 import { openLink } from "./links.js";
+import { notify } from "./feedback.js";
 import { homeSection } from "./session-format.js";
 import { linkDeadSince, slowTimeout } from "./net.js";
 import { bridgeJson, saveBody, savedBody } from "./bridge-json.js";
@@ -49,7 +50,7 @@ const prOf = (sid) => {
   return openPrs(sid)[0] ?? prs.find((p) => p.state === "merged" && "number" in branch && p.url === branch.url);
 };
 /** Every open PR, oldest first, then those that landed, the last first. @param {string} sid */
-export const listedPrs = (sid) => [...openPrs(sid), ...(prSets.value[sid]?.prs.filter((p) => p.state === "merged") ?? [])];
+const listedPrs = (sid) => [...openPrs(sid), ...(prSets.value[sid]?.prs.filter((p) => p.state === "merged") ?? [])];
 /**
  * The one the header shows. With only landed ones of other branches it is the last of them, unless its own branch has
  * changes, whose size stands there.
@@ -192,11 +193,19 @@ export function PrLink({ children }) {
   const answered = !!sid && !!prSets.value[sid];
   const several = !!sid && listedPrs(sid).length > 1;
   const link = p
-    ? html`<button class="navitem pr" aria-haspopup=${several && "menu"} aria-label=${several ? "Pull requests" : "Pull request"} ...${several ? landProps(showPrs) : { onClick: () => openLink(p.url) }}><${Mark} p=${p} more=${openPrs(sid).length - 1} /></button>`
+    ? html`<button class="navitem pr" aria-haspopup=${several && "menu"} aria-label=${several ? "Pull requests" : "Pull request"} ...${several ? landProps(showPrs) : { onClick: showPrs }}><${Mark} p=${p} more=${openPrs(sid).length - 1} /></button>`
     : answered && branch && html`<button class="navitem pr" aria-label="Changed files" onClick=${showFiles}>${size(branch)}</button>`;
   return html`${link}${(p || late || (answered && branch !== undefined)) && children}`;
 }
-const showPrs = () => openMenu(openSession(), { page: "prs" });
+/** The open session's only pull request, on GitHub, or the list of them. */
+export function showPrs() {
+  const s = openSession();
+  if (!s) return;
+  const [first, ...others] = listedPrs(s.id);
+  if (!first) notify("No pull request yet");
+  else if (others.length) openMenu(s, { page: "prs" });
+  else openLink(first.url);
+}
 
 /**
  * At the header's right, in two lines: the oldest open PR, and under it its size, what stands in its
@@ -222,35 +231,38 @@ export function PrBlock() {
     : html`<a class="prb" href=${p.url} target="_blank" rel="noreferrer">${body}</a>`;
 }
 
-/** Over the changed files, each opening on GitHub. */
-export function OpenPrs() {
-  const sid = selectedId.value;
-  const open = openPrs(sid);
-  const p = prOf(sid);
-  const shown = open.length ? open : p ? [p] : [];
-  return html`<div class="openprs">${shown.map((x) => html`<a href=${x.url} target="_blank" rel="noreferrer" key=${x.url}><${PrLine} p=${x} /></a>`)}</div>`;
+/** What a list of them says of each, in its order, whoever draws it. @param {string | null} sid */
+export function prList(sid) {
+  const prs = sid ? listedPrs(sid) : [];
+  const several = new Set(prs.map((p) => p.repo)).size > 1; // else the header has already said it
+  return prs.map((p) => {
+    const read = prReads.value[keyOf(p)];
+    return {
+      url: p.url,
+      title: subject(p.title),
+      ref: `${several ? `${p.repo.split("/")[1] ?? p.repo} ` : ""}#${p.number}`,
+      ...(read && { size: { add: read.add, del: read.del } }),
+      state: stateOf(p).toLowerCase(),
+      tone: toneOf(p),
+    };
+  });
 }
 
-/** The same in words. @param {SessionPr} p */
-export function prSays(p) {
-  const read = prReads.value[keyOf(p)];
-  return {
-    id: p.url,
-    title: subject(p.title),
-    repo: p.repo.split("/")[1] ?? p.repo,
-    number: p.number,
-    ...(read && { size: { added: read.add, removed: read.del } }),
-    state: stateOf(p).toLowerCase(),
-    tone: toneOf(p),
-  };
-}
-/** A PR in the menu's list: enough to tell it apart before opening it. @param {{ p: SessionPr }} props */
-export function PrLine({ p }) {
-  const read = prReads.value[keyOf(p)];
-  const state = stateOf(p);
-  return html`<span class=${`prrow ${toneOf(p)}`}>
-    ${ICON}
-    <span class="prrow-title">${subject(p.title)}</span>
-    <span class="prrow-sub">${p.repo.split("/")[1]} #${p.number}${size(read)}${state && html`<b>${state}</b>`}</span>
-  </span>`;
+/** Over the changed files: the open ones, else the last that landed, each opening on GitHub. More that landed are one line, which opens the list. */
+export function PrRows() {
+  const all = prList(selectedId.value);
+  const open = all.filter((p) => p.tone !== "merged").length;
+  const shown = open + 1 >= all.length ? all : all.slice(0, open || 1);
+  const rest = all.length - shown.length;
+  return html`<div class="prrows">
+    ${shown.map(
+      (p) =>
+        html`<a class=${`prrow ${p.tone}`} href=${p.url} target="_blank" rel="noreferrer" key=${p.url}>${ICON}${
+          p.tone === "merged"
+            ? html`<span class="pr-line">${p.title}</span><span class="pr-ref">${p.ref}</span>`
+            : html`<span><span class="pr-title">${p.title}</span><span class="pr-meta"><span>${p.ref}</span>${size(p.size)}${p.state && html`<span>${p.state}</span>`}</span></span>`
+        }</a>`,
+    )}
+    ${rest > 0 && html`<button class="prrow merged" aria-haspopup="menu" ...${landProps(showPrs)}>${ICON}<span class="pr-line">${rest} ${open ? "" : "more "}merged ${CHEVRON}</span></button>`}
+  </div>`;
 }
