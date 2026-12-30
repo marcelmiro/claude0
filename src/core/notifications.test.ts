@@ -149,6 +149,7 @@ const tickOf = (over: Partial<AlertTick> = {}): AlertTick => ({
   sessions: [paneSession],
   needsAttention: new Set(["%1"]),
   atTerminal: false,
+  terminalUsedAt: 0,
   ...over,
 });
 
@@ -240,10 +241,11 @@ describe("an alert ignored for five minutes on another device goes to the phone 
     expect(await passOn({ needsAttention: new Set() })).toEqual(["iphone"]);
   });
 
-  test("not once it is read, nor when anything was used since, nor while someone is at the terminal", async () => {
+  test("not once it is read, nor when anything was used since, the terminal included", async () => {
     alerted(6);
     expect(await passOn({ needsAttention: new Set() })).toEqual([]);
     expect(await passOn({ atTerminal: true })).toEqual([]);
+    expect(await passOn({ terminalUsedAt: Date.now() - 3 * MIN })).toEqual([]);
     deviceUsed("device-mac", Date.now() - 3 * MIN);
     expect(await passOn()).toEqual([]);
   });

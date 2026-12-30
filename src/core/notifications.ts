@@ -229,6 +229,8 @@ export interface AlertTick {
   needsAttention: Set<string>;
   /** Someone typed in a terminal inside the presence window. */
   atTerminal: boolean;
+  /** The last key in one, in epoch ms, 0 when none is attached. */
+  terminalUsedAt: number;
   nameCache?: NameCache;
 }
 
@@ -327,7 +329,7 @@ export async function dispatchHeldApprovalPushes(tick: AlertTick): Promise<void>
 const PASS_ON_MS = 5 * 60_000;
 
 /**
- * Passes an alert on to the phone when nothing has been used since it went to another device. Once each: what the
+ * Passes an alert on to the phone when nothing has been used since it went to another device, the terminal included. Once each: what the
  * phone was sent is on record like any alert, and using the phone makes it the device they go to.
  */
 export async function passOnAlerts(tick: AlertTick, attentionTypes: Map<string, "blocked" | "turnComplete">): Promise<void> {
@@ -335,14 +337,14 @@ export async function passOnAlerts(tick: AlertTick, attentionTypes: Map<string, 
   const to = from && phoneElsewhere();
   if (!to || to.phone === from) return;
   const now = Date.now();
+  const usedAt = Math.max(to.usedAt, tick.terminalUsedAt);
   const sent = sentPushes(from, now);
   const passedOn = sentPushes(to.phone, now);
   const waiting = waitingIds(tick);
   const approvals = new Set(listPendingApprovals().map((hold) => hold.sessionId));
   for (const session of tick.sessions) {
     const at = sent[session.id];
-    if (at === undefined || at < to.usedAt || now - at < PASS_ON_MS || (passedOn[session.id] ?? 0) >= at || !waiting.has(session.id))
-      continue;
+    if (at === undefined || at < usedAt || now - at < PASS_ON_MS || (passedOn[session.id] ?? 0) >= at || !waiting.has(session.id)) continue;
     const blocked = approvals.has(session.id) || attentionTypes.get(session.tmuxPane?.paneId ?? "") === "blocked";
     const event = stopEvent(session, blocked ? "blocked" : "turnComplete");
     await sendWebPush(to.phone, { ...pushPayloadFor(event, session, tick.nameCache), open: openAlerts(tick) });
