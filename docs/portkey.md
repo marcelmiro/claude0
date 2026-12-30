@@ -441,7 +441,9 @@ in them; `press-menu.js` draws them, for a finger, a mouse and a keyboard. What 
   opens and h goes back, Enter or Space runs. A setting picked by key closes the menu; by finger or mouse it stays,
   for the other one. In the efforts E goes on to the next, round to the first, and only Enter picks: on the way there it
   would have switched Max and Ultra on. Peach stays on the one Claude runs on until then.
-- **A Mac has 32px rows** (`html.desk`), touch 44.
+- **A Mac has 32px rows** (`html.desk`), touch 44. Every menu takes its row, card and highlight from the same `--menu-*`
+  values (`index.html`, a Mac's in `wide.css`): this one, the "/" menu and the message box's own, whose gesture is apart
+  (§ Composer button).
 - **The pull requests have one list** (`prList`, `pr.js`: open ones oldest first, then merged, and what is said of each).
   The menu shows all of it. Changed files shows the open ones, and merged ones as one line ("20 merged") that opens that
   menu, so the files stay near the top; a single merged one has its own line.

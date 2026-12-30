@@ -16,6 +16,16 @@ html.wide {
 html.wide.desk {
   --head: 46px;
 }
+html.desk {
+  --menu-row: 32px;
+  --menu-type: 14px;
+  --menu-icon: 17px;
+  --menu-gap: 10px;
+  --menu-pad: 10px;
+  --menu-inset: 5px;
+  --menu-edge: 12px;
+  --menu-round: 8px;
+}
 /* Safari keeps a 32px title bar of its own above an installed app and nothing can be drawn in it, so the
    header needs no air above its words. */
 @media (display-mode: standalone) {
@@ -463,10 +473,6 @@ html.redesign .smenu.repos {
   bottom: auto;
   width: 240px;
   max-height: calc(var(--visible, 100dvh) - var(--top) - 12px);
-  padding: 5px;
-  border: 1px solid var(--doc-rule);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   transform-origin: top right;
 }
 .smenu.repos .smenu-label {
@@ -476,7 +482,7 @@ html.redesign .smenu.repos {
 }
 html.redesign .smenu.repos .smenu-row:focus {
   outline: none;
-  background: #3b3b3b;
+  background: var(--menu-lit);
 }
 .flist {
   flex: 1;
@@ -1001,24 +1007,18 @@ html.wide:not(.norail) .toast {
   position: fixed;
   z-index: 61;
   overflow-y: auto;
+  width: 296px;
+  max-height: calc(100% - 16px);
+  padding: var(--menu-inset);
   background: var(--sheet-bg);
-  font-size: 14px;
+  border: 1px solid var(--sheet-line);
+  border-radius: var(--menu-edge);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  font-size: var(--menu-type);
   line-height: 20px;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-}
-.smenu {
-  width: 296px;
-  max-height: calc(100% - 16px);
-  padding: 5px;
-  border: 1px solid var(--doc-rule);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-}
-html:not(.wide) .smenu.repos {
-  font-size: 15px;
-  --smenu-row: 46px;
 }
 .smenu-row {
   position: relative;
@@ -1027,17 +1027,14 @@ html:not(.wide) .smenu.repos {
   gap: 8px;
   box-sizing: border-box;
   width: 100%;
-  min-height: var(--smenu-row, 40px);
-  padding: 0 10px;
+  min-height: var(--menu-row);
+  padding: 0 var(--menu-pad);
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--menu-round);
   color: var(--fg);
   font-size: inherit;
   text-align: left;
-}
-html.desk .smenu-row {
-  min-height: 30px;
 }
 .smenu-label {
   flex: 1;
@@ -1055,15 +1052,22 @@ html.desk .smenu-row {
   color: var(--peach);
 }
 html.desk button.smenu-row:hover {
-  background: #3b3b3b;
+  background: var(--menu-lit);
+}
+
+/* --- the "/" menu: a mouse reads a command and what it does in one line --- */
+html.desk .slash-item {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--menu-gap);
+}
+html.desk .slash-name {
+  flex: none;
 }
 
 /* --- the menus (press-menu.js) --- */
 .pm-stage {
-  --pm-row: 44px;
-  --pm-icon: 20px;
-  --pm-gap: 12px;
-  --pm-pad: 12px;
   position: fixed;
   inset: 0;
   z-index: 61;
@@ -1071,18 +1075,11 @@ html.desk button.smenu-row:hover {
   pointer-events: none;
   touch-action: none;
   color: var(--fg);
-  font: 15px/20px var(--sans);
+  font: var(--menu-type)/20px var(--sans);
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-}
-html.desk .pm-stage {
-  --pm-row: 32px;
-  --pm-icon: 17px;
-  --pm-gap: 10px;
-  --pm-pad: 10px;
-  font-size: 14px;
 }
 .pm-shade {
   position: absolute;
@@ -1125,10 +1122,10 @@ html.desk .pm-stage {
   width: max-content;
   min-width: 310px;
   max-width: calc(100% - 16px);
-  padding: 6px;
+  padding: var(--menu-inset);
   background: var(--sheet-bg);
   border: 1px solid var(--sheet-line);
-  border-radius: 18px;
+  border-radius: var(--menu-edge);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
   will-change: transform;
   transition: opacity 120ms ease-out;
@@ -1138,11 +1135,6 @@ html.desk .pm-stage {
 }
 html.desk .pm-card {
   min-width: 280px;
-  padding: 5px;
-  border-radius: 12px;
-}
-html.desk :is(.pm-glow, .pm-row, .pm-chip) {
-  border-radius: 8px;
 }
 .pm-models {
   min-width: 312px;
@@ -1175,8 +1167,8 @@ html.desk :is(.pm-glow, .pm-row, .pm-chip) {
   position: absolute;
   left: 0;
   top: 0;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.085);
+  border-radius: var(--menu-round);
+  background: var(--menu-lit);
   opacity: 0;
   transition:
     transform 95ms ease-out,
@@ -1202,7 +1194,7 @@ html.desk :is(.pm-glow, .pm-row, .pm-chip) {
   margin: 0;
   background: none;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--menu-round);
   outline: none;
   color: inherit;
   font: inherit;
@@ -1213,9 +1205,9 @@ html.desk :is(.pm-glow, .pm-row, .pm-chip) {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--pm-gap);
-  min-height: var(--pm-row);
-  padding: 0 var(--pm-pad);
+  gap: var(--menu-gap);
+  min-height: var(--menu-row);
+  padding: 0 var(--menu-pad);
   overflow: hidden;
   text-align: left;
 }
@@ -1225,8 +1217,8 @@ html.desk :is(.pm-glow, .pm-row, .pm-chip) {
 .pm-icon {
   position: relative;
   flex: none;
-  width: var(--pm-icon);
-  height: var(--pm-icon);
+  width: var(--menu-icon);
+  height: var(--menu-icon);
   color: var(--muted);
 }
 .pm-icon svg {
@@ -1349,7 +1341,7 @@ html.keys.wide .pm-named > .pm-why {
 }
 .pm-why {
   position: absolute;
-  inset: 0 10px 0 calc(var(--pm-pad) + var(--pm-icon) + var(--pm-gap));
+  inset: 0 10px 0 calc(var(--menu-pad) + var(--menu-icon) + var(--menu-gap));
   display: flex;
   align-items: center;
   opacity: 0;
@@ -1361,7 +1353,7 @@ html.keys.wide .pm-named > .pm-why {
 
 .pm-chips {
   position: absolute;
-  inset: 0 4px 0 calc(var(--pm-pad) + 58px); /* past "Snooze", which moves to the row's edge */
+  inset: 0 4px 0 calc(var(--menu-pad) + 58px); /* past "Snooze", which moves to the row's edge */
   display: flex;
   visibility: hidden;
   opacity: 0;
@@ -1383,7 +1375,7 @@ html.keys.wide .pm-named > .pm-why {
   opacity: 0;
 }
 .pm-open > .pm-label {
-  transform: translateX(calc(0px - var(--pm-icon) - var(--pm-gap)));
+  transform: translateX(calc(0px - var(--menu-icon) - var(--menu-gap)));
 }
 .pm-open > .pm-chips {
   visibility: visible;
@@ -1403,14 +1395,14 @@ html.keys.wide .pm-named > .pm-why {
 
 .pm-pr {
   align-items: flex-start;
-  padding: 11px var(--pm-pad);
+  padding: 11px var(--menu-pad);
 }
 /* its number, or the room of one */
 .pm-landed > kbd {
   min-width: 1ch;
 }
 .pm-name.pm-merged {
-  padding-left: var(--pm-pad);
+  padding-left: var(--menu-pad);
   color: var(--muted);
 }
 .pm-row:is(.draft, .merged) > .pm-icon {
@@ -1436,13 +1428,13 @@ html.keys.wide .pm-named > .pm-why {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--pm-gap);
+  gap: var(--menu-gap);
   position: relative;
   z-index: 1;
   padding: 5px;
 }
 html.keys.wide .pm-scale {
-  padding-right: var(--pm-pad);
+  padding-right: var(--menu-pad);
 }
 .pm-efforts {
   position: relative;
@@ -1485,7 +1477,7 @@ html.desk .pm-efforts {
   display: flex;
   align-items: center;
   gap: 7px;
-  min-height: var(--pm-row);
+  min-height: var(--menu-row);
   padding-right: 10px;
   font-size: 17px;
   line-height: 24px;
@@ -1495,7 +1487,7 @@ html.desk .pm-efforts {
 /* under the icons it came from */
 .pm-row.pm-back {
   justify-content: center;
-  width: calc(var(--pm-icon) + 2 * var(--pm-pad));
+  width: calc(var(--menu-icon) + 2 * var(--menu-pad));
   margin-right: -7px;
   padding: 0;
 }

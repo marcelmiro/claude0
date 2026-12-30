@@ -104,6 +104,12 @@ export function useSlashMenu(sid, box, insert) {
     else redraw();
     return true;
   }
+  /** A mouse that moved, not a list that came up under it. @param {PointerEvent} e @param {number} i */
+  function over(e, i) {
+    if (e.pointerType !== "mouse" || !(e.movementX || e.movementY) || menu.current.active === i) return;
+    menu.current.active = i;
+    redraw();
+  }
   /** Return picks the active row. False when no menu is open. */
   function pick() {
     const s = menu.current;
@@ -118,6 +124,7 @@ export function useSlashMenu(sid, box, insert) {
           (c, i) => html`<div
             class=${"slash-item" + (i === menu.current.active ? " active" : "")}
             key=${c.source + ":" + c.name}
+            onPointerMove=${(/** @type {PointerEvent} */ e) => over(e, i)}
             onClick=${() => select(c)}
           >
             <span class="slash-name">/${c.name}</span>

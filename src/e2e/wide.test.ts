@@ -1379,6 +1379,21 @@ describe("the keyboard, on a Mac", () => {
     await p.is("a border from the box", bordered);
   });
 
+  scenario("the / menu stands on the command under a mouse that moves, and Enter picks it", async () => {
+    const p = await screen(await box.open(), {
+      "/skills": ["one", "two", "three"].map((name) => ({ name, source: "user", description: `What ${name} does` })),
+    });
+    await p.press("Space", '"/');
+    await p.sees(".slash-item.active", "/one");
+    await p.hover(BOX);
+    await p.hover(".slash-item:nth-child(3)");
+    await p.sees(".slash-item.active", "/three");
+    await p.press("ArrowUp");
+    await p.sees(".slash-item.active", "/two");
+    await p.press("Enter");
+    await p.is("it in the box", `document.querySelector("${BOX}").value === "/two "`);
+  });
+
   scenario("a row's keys are its menu's: y copies its ID, b opens Block", async () => {
     const s = await box.open();
     await s.message(say("ROWKEYS"));

@@ -223,6 +223,16 @@
         /* translucent at 1px, not 0.5px solid: iOS rounds half-pixel borders away when the edge
            lands off the pixel grid */
         --sheet-line: rgba(255, 255, 255, 0.1);
+        /* what every menu shares: its rows, its card (--menu-inset, --menu-edge), and the row it stands on; wide.css has a Mac's */
+        --menu-row: 44px;
+        --menu-type: 15px;
+        --menu-icon: 20px;
+        --menu-gap: 12px;
+        --menu-pad: 12px;
+        --menu-inset: 6px;
+        --menu-edge: 18px;
+        --menu-round: 12px;
+        --menu-lit: rgba(255, 255, 255, 0.085);
         --dim-text: #767676; /* dimmest READABLE text (4.5:1 on --bg) — --dim is for rails/borders */
         --user-bubble: #2f2a24;
         --user-bubble-border: #3a3026;
@@ -946,22 +956,22 @@
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
-        background: var(--surface);
-        border: 1px solid var(--dim);
-        border-radius: 12px;
-        padding: 4px;
+        background: var(--sheet-bg);
+        border: 1px solid var(--sheet-line);
+        border-radius: var(--menu-edge);
+        padding: var(--menu-inset);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
       }
       .slash-item {
-        min-height: 44px;
-        padding: 6px 10px;
-        border-radius: 8px;
+        min-height: var(--menu-row);
+        padding: 4px var(--menu-pad);
+        border-radius: var(--menu-round);
         display: flex;
         flex-direction: column;
         justify-content: center;
         gap: 2px;
       }
-      .slash-item.active { background: var(--hover); }
+      .slash-item.active { background: var(--menu-lit); }
       .slash-name { color: var(--peach); font-family: var(--mono); font-size: 14px; }
       .slash-desc {
         color: var(--muted);
@@ -1152,10 +1162,10 @@
       .cbmenu {
         position: absolute;
         width: 200px;
-        padding: 5px;
+        padding: var(--menu-inset);
         background: var(--sheet-bg);
         border: 1px solid var(--sheet-line);
-        border-radius: 16px;
+        border-radius: var(--menu-edge);
         box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
         transform-origin: calc(100% - 26px) calc(100% + 30px);
         animation: cb-grow 0.26s cubic-bezier(0.32, 0.72, 0, 1);
@@ -1167,24 +1177,21 @@
       /* finger off the menu: lifting now cancels */
       .cbmenu.muted > * { opacity: 0.55; }
       .cbrow {
-        width: 100%; display: flex; align-items: center; gap: 12px; min-height: 46px;
-        padding: 6px 12px; border: none; background: none; border-radius: 11px;
-        color: var(--fg); font-size: 15px; text-align: left;
+        width: 100%; display: flex; align-items: center; gap: var(--menu-gap); min-height: var(--menu-row);
+        padding: 4px var(--menu-pad); border: none; background: none; border-radius: var(--menu-round);
+        color: var(--fg); font-size: var(--menu-type); text-align: left;
       }
       .cbrow .ic {
-        flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
-        background: #353535; color: var(--fg);
+        flex: none; width: var(--menu-icon); height: var(--menu-icon); display: grid; place-items: center;
+        color: var(--muted);
       }
-      .cbrow .ic svg { width: 17px; height: 17px; }
-      .cbrow.on { background: var(--peach-tint); }
-      .cbrow.on .ic { background: var(--peach); color: var(--bg); }
+      .cbrow .ic svg { width: 100%; height: 100%; stroke-width: 1.7; }
+      .cbrow.on { background: var(--menu-lit); }
+      .cbrow.on .ic { color: var(--fg); }
       .cbrow.skill .nm { color: var(--peach); font-family: var(--mono); font-size: 14px; }
       .cbrow.danger .nm, .cbrow.danger .ic { color: var(--red); }
-      .cbrow.danger.on { background: var(--red-tint); }
-      .cbrow.danger.on .ic { background: var(--red); color: var(--bg); }
       .cbrow.off { opacity: 0.35; }
-      .cbmenu.dense .cbrow { min-height: 40px; padding: 4px 12px; }
-      .cbmenu.dense .cbrow .ic { width: 26px; height: 26px; }
+      .cbmenu.dense .cbrow { min-height: min(40px, var(--menu-row)); }
       .cbsep { height: 1px; background: var(--sheet-line); margin: 4px 8px; }
       /* lifted on Attach: the one tap iOS needs before it shows a file picker */
       .cbarmed {
