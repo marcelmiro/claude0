@@ -6,6 +6,7 @@ import { historySession, openSubagent, selectedId, sessions, showAgents, subTran
 import { closeSubagent, openAgent } from "./data.js";
 import { listTitle, plural, waitName } from "./session-format.js";
 import { reviewFrom } from "./failed-sends.js";
+import { PageHead } from "./pages.js";
 import { Turn } from "./turn.js";
 import { Thread } from "./report.js";
 import { reportBounds } from "./reading-position.js";
@@ -226,10 +227,7 @@ export function BackgroundWork() {
     n > 0 && html`<section class=${`work-${name.toLowerCase()}`}><h3>${name} ${n}</h3>${rows}</section>`;
   const session = sessions.value.find((s) => s.id === selectedId.value) ?? historySession.value;
   return html`<div class="screen work-view">
-    <div class="subagent-head">
-      <button class="iconbtn" onClick=${() => (showAgents.value = false)} aria-label="Back to session">‹</button>
-      <span class="grow"><h2 class="name">Background work</h2>${session && html`<span class="sub">${listTitle(session)}</span>`}</span>
-    </div>
+    <${PageHead} title="Background work" sub=${session && listTitle(session)} back=${() => (showAgents.value = false)} />
     <div class="scroll">
       ${section("Running", live, [workflows.map(workflowRow), scripts.map(scriptRow), running.map(agentRow)])}
       ${section("Finished", finished.length, [
@@ -282,6 +280,8 @@ export function SubagentView() {
   useDialogKeys(!!o, titleRef, ".subagent-view", closeSubagent);
 
   if (!o) return null;
+  const title = o.description || o.agentType;
+  const sub = live ? `Running${since && ` · ${since}`}` : agent?.status === "stopped" ? "Stopped" : `Finished${since && ` · ${since} ago`}`;
   const sibs = o.siblings || [];
   const idx = sibs.findIndex((s) => s.agentId === o.agentId);
   const prev = idx > 0 ? sibs[idx - 1] : null;
@@ -290,14 +290,8 @@ export function SubagentView() {
   const sibling = (a, way) =>
     html`<button class=${`sibnav ${way}`} onClick=${() => openAgent(a, sibs)}><span class="chev" aria-hidden="true"></span><span>${a.description || a.agentType}</span></button>`;
   return html`
-    <div class="screen subagent-view" role="dialog" aria-modal="true" aria-labelledby="subagent-title">
-      <div class="subagent-head">
-        <button class="iconbtn" onClick=${closeSubagent} aria-label="Back to session">‹</button>
-        <span class="grow">
-          <h2 class="name" id="subagent-title" tabindex="-1" ref=${titleRef}>${o.description || o.agentType}</h2>
-          <span class=${`sub${live ? " run" : ""}`}>${live ? `Running${since && ` · ${since}`}` : agent?.status === "stopped" ? "Stopped" : `Finished${since && ` · ${since} ago`}`}</span>
-        </span>
-      </div>
+    <div class="screen subagent-view" role="dialog" aria-modal="true" aria-label=${title}>
+      <${PageHead} title=${title} sub=${sub} live=${live} back=${closeSubagent} titleRef=${titleRef} />
       <div class="scroll" ref=${scrollRef}>
         ${!data && html`<${ThreadSkeleton} />`}
         ${

@@ -60,6 +60,17 @@ function thin(page) {
   }
 }
 
+/**
+ * The bar of a page over a session, the same height and edges as the conversation's.
+ * @param {{ title: string, sub?: unknown, live?: boolean, back: () => void, to?: string, titleRef?: import("preact").Ref<HTMLHeadingElement>, children?: unknown }} props
+ *   `live`: `sub` says it is still running. `titleRef`: it takes the focus as the page opens
+ */
+export const PageHead = ({ title, sub, live, back, to = "session", titleRef, children }) =>
+  html`<div class="subagent-head">
+    <button class="iconbtn" onClick=${back} aria-label=${`Back to ${to}`}>‹</button>
+    <span class="grow"><h2 class="name" tabindex=${titleRef && "-1"} ref=${titleRef}>${title}</h2>${sub && html`<span class=${`sub${live ? " run" : ""}`}>${sub}</span>`}${children}</span>
+  </div>`;
+
 /** @param {{ id: string, left: Left[], children?: unknown }} props */
 function Page({ id, left, children }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));

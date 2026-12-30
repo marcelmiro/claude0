@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { parseDiffLines, narrowIndent } from "/diff-lines.js";
 import { html } from "./markup.js";
 import { connected, diffView, filesView, redesign, selectedId, transcript } from "./state.js";
+import { PageHead } from "./pages.js";
 import { slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
 import { boundedSet } from "./data.js";
@@ -253,14 +254,12 @@ export function DiffView() {
   const what = { A: "new", D: "deleted", R: "renamed" }[status ?? ""];
   return html`
     <div class="screen files-view diff-view">
-      <div class="subagent-head">
-        <button class="iconbtn" onClick=${() => (diffView.value = null)} aria-label="Back to changed files">‹</button>
-        <span class="grow"
-          ><span class="name">${base}</span
-          ><span class="sub">${[dir, what].filter(Boolean).join(" · ")}${add != null && html` <span class="cadd">+${add}</span> <span class="cdel">−${del}</span>`}</span
-          >${diff && diff.orig && html`<span class="sub dv-rename">renamed from ${diff.orig}</span>`}</span
-        >
-      </div>
+      <${PageHead}
+        title=${base}
+        sub=${html`${[dir, what].filter(Boolean).join(" · ")}${add != null && html` <span class="cadd">+${add}</span> <span class="cdel">−${del}</span>`}`}
+        back=${() => (diffView.value = null)}
+        to="changed files"
+      >${diff && diff.orig && html`<span class="sub dv-rename">renamed from ${diff.orig}</span>`}<//>
       <div class="scroll" style="padding:0">
         ${!data && html`<div class="sub waits" style="padding:12px">loading…</div>`}
         ${data && "offline" in data && html`<div class="guard">Couldn't reach the bridge — diff not loaded.</div>`}
@@ -451,20 +450,14 @@ export function FilesView({ prs }) {
   </div>`;
   return html`
     <div class="screen files-view">
-      <div class="subagent-head">
-        <button class="iconbtn" onClick=${() => (filesView.value = false)} aria-label="Back to session">‹</button>
-        <!-- Grouped: the baseline alone. Summing the tiers would DOUBLE-COUNT a file that was
-             pushed and then edited again — it legitimately appears in two groups — and the
-             group headers already carry the honest per-range counts. -->
-        <span class="grow"
-          ><span class="name">Changed files</span>${
-            changes &&
-            html`<span class="sub"
-            >${prs ? lines && html`<span class="cadd">+${lines.add.toLocaleString("en-US")}</span> <span class="cdel">−${lines.del.toLocaleString("en-US")}</span>` : grouped ? baseline(changes) : `${files.length}${baseline(changes) ? ` · ${baseline(changes)}` : ""}`}</span
-          >`
-          }</span
-        >
-      </div>
+      <!-- Grouped: the baseline alone. Summing the tiers would DOUBLE-COUNT a file that was
+           pushed and then edited again — it legitimately appears in two groups — and the
+           group headers already carry the honest per-range counts. -->
+      <${PageHead}
+        title="Changed files"
+        sub=${changes && (prs ? lines && html`<span class="cadd">+${lines.add.toLocaleString("en-US")}</span> <span class="cdel">−${lines.del.toLocaleString("en-US")}</span>` : grouped ? baseline(changes) : `${files.length}${baseline(changes) ? ` · ${baseline(changes)}` : ""}`)}
+        back=${() => (filesView.value = false)}
+      />
       <div class="scroll">
         ${prs ?? html`<${ListPrs} sid=${sid} />`}
         ${!data && html`<div class="sub waits" style="padding:8px">loading…</div>`}
