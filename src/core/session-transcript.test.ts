@@ -1,5 +1,5 @@
 import { expect, setSystemTime, test } from "bun:test";
-import { appendFileSync, copyFileSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PATHS } from "./config";
 import { getTranscript, getTranscriptTail, transcriptRevAt, usageReader } from "./session-transcript";
@@ -106,6 +106,15 @@ test("a session that moves to another project dir carries on in its new file", a
   setSystemTime(Date.now() + 5000); // past the memory of where its files are
   expect((await getTranscript("moved-session")).turns).toHaveLength(2);
   setSystemTime();
+});
+
+test("a session whose file is moved as it resumes keeps its conversation", async () => {
+  const at = (dir: string) => join(PATHS.transcripts, dir, "resumed-session.jsonl");
+  for (const dir of ["-repo-worktree", "-repo"]) mkdirSync(join(PATHS.transcripts, dir), { recursive: true });
+  writeFileSync(at("-repo-worktree"), said("user", "u1", null, "one") + said("assistant", "a1", "u1", "two"));
+  expect((await getTranscript("resumed-session")).turns).toHaveLength(2);
+  renameSync(at("-repo-worktree"), at("-repo"));
+  expect((await getTranscript("resumed-session")).turns).toHaveLength(2);
 });
 
 test("the end of a long transcript, read alone, is the end of the whole one, and nothing a rewind left behind", async () => {

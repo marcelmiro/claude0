@@ -6,6 +6,7 @@
  */
 
 import { Glob } from "bun";
+import { existsSync } from "node:fs";
 import type { TranscriptRecord } from "../types";
 import { humanInput, maybeInput } from "./human-input";
 import { linesNewestFirst } from "./jsonl-reader";
@@ -21,8 +22,9 @@ const inputCache: Memo = new Map();
 
 /**
  * One discovery cycle resolves every session, and each glob walks every project dir. The TTL
- * also bounds how long a session's move to another project dir goes unnoticed. Misses aren't
- * cached, so a brand-new session's file is found the moment it exists.
+ * also bounds how long a new file in another project dir goes unnoticed. Misses aren't cached, so a
+ * brand-new session's file is found the moment it exists; nor is a hit kept once its file is gone, since
+ * Claude Code can move the file as it resumes a session, and the thread would read as empty.
  */
 const RESOLVE_TTL = 3000;
 const resolveCache = new Map<string, { ts: number; paths: string[] }>();
@@ -42,7 +44,7 @@ export async function resolveTranscriptPaths(sessionId: string, projectsDir?: st
   const dir = projectsDir ?? PATHS.transcripts;
   if (!projectsDir) {
     const hit = resolveCache.get(sessionId);
-    if (hit && Date.now() - hit.ts < RESOLVE_TTL) return hit.paths;
+    if (hit && Date.now() - hit.ts < RESOLVE_TTL && hit.paths.every((p) => existsSync(p))) return hit.paths;
   }
   try {
     const found: { path: string; mtime: number }[] = [];
