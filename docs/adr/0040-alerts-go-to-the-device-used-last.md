@@ -1,7 +1,8 @@
 # 40. Alerts go to the device used last
 
 Date: 2026-12-30
-Status: accepted (reverses ADR 24's routing by who drove the turn, and its Mac takeover)
+Status: accepted (reverses ADR 24's routing by who drove the turn, and its Mac takeover); amended 2026-12-30 (an
+alert ignored for 5 minutes also goes to the phone)
 
 ## Context
 
@@ -18,12 +19,12 @@ connected in an empty room, so it held its alerts back and marked its open conve
 
 - **Any session that needs its owner alerts**, whoever started the turn. The exception is someone at the
   terminal (ADR 19), where the alert waits.
-- **One device gets it: the one used last.** A touch, key, scroll or pointer move is a use; a page that
+- **One device gets it at first: the one used last.** A touch, key, scroll or pointer move is a use; a page that
   connects by itself is not, and says when it was last used.
 - **Someone is there for 2 minutes after a use.** Until then the alert waits, and the monitor offers it again
   every tick.
 - **An alert ignored for 5 minutes is passed on to the phone.** Ignored means nothing was used since it went
-  out: its owner has left that device behind, and the phone is the one they carry.
+  out, the terminal included: its owner has left that device behind, and the phone is the one they carry.
 - **On a desk, a reply is read once something is done after it arrived.** A phone that is on has someone looking.
 - **Each push names the sessions still waiting**, and the device closes the notifications of all others. Only
   a push can do that: iOS wakes the worker for nothing else.
