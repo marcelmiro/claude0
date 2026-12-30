@@ -30,6 +30,13 @@ test("a push past the TTL is never handed back, and the next write drops it from
   expect(JSON.parse(readFileSync(`${PUSHED_DIR}/${DEV}.json`, "utf8"))).toEqual({ new: NOW });
 });
 
+test("a push that closes the others' notifications takes them off the list, or they would read as taps", () => {
+  recordSentPush(DEV, "handled", NOW - 2_000);
+  recordSentPush(DEV, "waiting", NOW - 1_000);
+  recordSentPush(DEV, "new", NOW, ["waiting", "new"]);
+  expect(takeRecentPushes(DEV, NOW)).toEqual({ waiting: NOW - 1_000, new: NOW });
+});
+
 test("a crafted device id never reaches the filesystem", () => {
   recordSentPush("../escaped", "s1", NOW);
   expect(existsSync(`${PUSHED_DIR}/../escaped.json`)).toBe(false);

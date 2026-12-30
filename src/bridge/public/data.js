@@ -33,6 +33,7 @@ import {
 } from "./state.js";
 import { bangKey, dialogSig, sendLanded } from "./transcript.js";
 import { reviewFrom, stageFiles, takeFiles, withoutUrls } from "./failed-sends.js";
+import { seenSince, whenUsed } from "./in-use.js";
 import {
   API_TIMEOUT_MS,
   apiInFlight,
@@ -648,10 +649,8 @@ export const refreshTranscriptSoon = coalesce(refreshTranscript);
 // so parallel POSTs from a quick A→B switch could land out of order and leave it pushing A.
 /** @type {Promise<unknown>} */
 let openSubChain = Promise.resolve();
-// `handover`: the user opened this thread, so this device takes the session's push notifications
-// (handOverSource). Reconnects and rebases aren't a look.
-const postSubscription = (/** @type {string | null} */ sessionId, /** @type {string | null} */ rev = null, handover = false) =>
-  post("/stream/open", { sessionId, rev, handover: handover ? true : undefined }); // a failure is harmless: the fallback GET keeps the thread alive
+const postSubscription = (/** @type {string | null} */ sessionId, /** @type {string | null} */ rev = null) =>
+  post("/stream/open", { sessionId, rev }); // a failure is harmless: the fallback GET keeps the thread alive
 function closeSubscription() {
   openSubChain = openSubChain.then(() => postSubscription(null));
 }
@@ -660,15 +659,15 @@ function closeSubscription() {
 // offer that copy's rev.
 /**
  * @param {string} id
- * @param {{ handover?: boolean, saved?: Promise<boolean> | null }} [opts]
+ * @param {{ saved?: Promise<boolean> | null }} [opts]
  */
-export function subscribeFresh(id, { handover = false, saved = null } = {}) {
+export function subscribeFresh(id, { saved = null } = {}) {
   openSubChain = openSubChain.then(async () => {
     await saved;
     if (selectedId.value !== id) return;
     await refreshTranscript();
     if (selectedId.value !== id) return;
-    await postSubscription(id, (transcript.value && transcript.value.rev) || null, handover);
+    await postSubscription(id, (transcript.value && transcript.value.rev) || null);
   });
 }
 
@@ -764,10 +763,7 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
   void saved?.then((found) => {
     if (!found && id === selectedId.value) void fetchTailPaint(id);
   });
-  // A device with notifications revoked keeps its server-side subscription until a push fails, so it
-  // must not take the push.
-  const canReceive = typeof Notification !== "undefined" && Notification.permission === "granted";
-  subscribeFresh(id, { handover: !restored && canReceive, saved });
+  subscribeFresh(id, { saved });
   markRead(id);
 }
 
@@ -941,6 +937,7 @@ export function cancelReadTimers() {
 export function markRead(id) {
   const s = sessions.value.find((x) => x.id === id);
   if (!s || !(s.unread || s.held) || readTimers.has(id) || selectedId.value !== id || !transcriptFresh.value) return;
+  if (!seenSince(Date.parse(activityAt(s)))) return; // `whenUsed` asks again
   const seen = activityAt(s);
   readTimers.set(
     id,
@@ -961,6 +958,8 @@ export function markRead(id) {
     }, 2000),
   );
 }
+
+whenUsed(() => selectedId.value && markRead(selectedId.value));
 
 export function back() {
   endWait("open", "left");

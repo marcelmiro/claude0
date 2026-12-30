@@ -97,6 +97,8 @@ const SHELL_PATHS = [
   "/models.js",
   "/diff-lines.js",
   "/tap-target.js",
+  "/in-use-ms.js",
+  "/in-use.js",
   "/wake-format.js",
   "/wake-abs.js",
   "/sync.js",
@@ -190,10 +192,13 @@ self.addEventListener("fetch", (event) => {
  */
 function pushPayload(v) {
   if (!v || typeof v !== "object") return { title: "", body: "", sessionId: "" };
+  /** @type {unknown[] | undefined} */
+  const open = "open" in v && Array.isArray(v.open) ? v.open : undefined;
   return {
     title: "title" in v && typeof v.title === "string" ? v.title : "",
     body: "body" in v && typeof v.body === "string" ? v.body : "",
     sessionId: "sessionId" in v && typeof v.sessionId === "string" ? v.sessionId : "",
+    open: open?.flatMap((id) => (typeof id === "string" ? [id] : [])),
   };
 }
 
@@ -224,6 +229,9 @@ self.addEventListener("push", (event) => {
       try {
         const prefix = tag.slice(0, tag.indexOf("|") + 1);
         for (const n of await self.registration.getNotifications()) {
+          // Dealt with on another device. Only a push can say so: iOS wakes the worker for nothing else.
+          const its = pushPayload(n.data).sessionId;
+          if (its && p.open && !p.open.includes(its)) n.close();
           // Strictly older only: two same-session cleanups that interleave would close each
           // other's and empty the shade, which the page reads as a tap.
           if ((n.tag || "").startsWith(prefix) && Number((n.tag || "").slice(prefix.length)) < ts) n.close();

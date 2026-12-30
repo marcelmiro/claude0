@@ -3,6 +3,8 @@
  * `claude0 daemon`, not the status-right monitor: tmux evaluates the status line only while a
  * client is attached, so a midnight wake with no terminal open would not fire from there.
  */
+import { lastDevice } from "./last-device";
+import { sendWebPush } from "./web-push";
 import type { ClaudeProcess, PaneInfo } from "../types";
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { loadConfig } from "./config";
@@ -24,7 +26,7 @@ import { errorText } from "../shared/error-text.js";
 interface DueWake {
   sessionId: string;
   snoozedAt: number;
-  /** The portkey device that set the snooze, where the wake push goes; null = set on the Mac. */
+  /** The portkey device that set the snooze; null = set at the terminal. */
   deviceId: string | null;
 }
 
@@ -68,9 +70,9 @@ export function sessionsRunning(panes: PaneInfo[], processes: ClaudeProcess[], p
  * ⚡ in the window name alone loses to the monitor's rename within seconds. Waits for `ready`,
  * because the monitor clears attention on running panes and Claude's boot spinner reads as
  * running. Returns whether the session came up, not whether the stamp was saved: a failed save
- * must not silence an alarm the user set.
+ * must not silence an alarm the user set. `phonePushed`: the wake sends its own push, so the monitor sends none.
  */
-async function stampWakeAttention(paneId: string): Promise<boolean> {
+async function stampWakeAttention(paneId: string, phonePushed: boolean): Promise<boolean> {
   let ready = false;
   for (let i = 0; i < 30; i++) {
     try {
@@ -93,6 +95,7 @@ async function stampWakeAttention(paneId: string): Promise<boolean> {
       ...(prev ?? { status: "ready" }),
       needsAttention: true,
       attentionType: "turnComplete",
+      phonePushed: phonePushed || undefined,
       tmuxPane: paneId,
       lastTransition: Date.now(),
     };
@@ -127,24 +130,16 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       const home = process.env.HOME ?? "/";
       const dir = (await resolveRestoreTarget(w.sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
       const win = await openWakeWindow(w.sessionId, dir, row.repo ?? "wake", wakeBanner(w.snoozedAt, now));
-      const stamped = await stampWakeAttention(win.paneId);
+      // `notifications.native` gates every medium on purpose: it means "alert me on wake". A Mac host alerts
+      // through its banner, and through the phone too when the snooze was set there.
+      const phone = config.notifications.native && (w.deviceId || process.platform !== "darwin") ? lastDevice() : null;
+      const stamped = await stampWakeAttention(win.paneId, phone !== null);
       // Alert only once the session is ready: a resume that never boots must not announce itself.
-      // A snooze set from a phone pushes to that device on either platform. With no such device, or
-      // no push subscription on it, darwin has alerted through its banner, and a host, which has
-      // no banner, pushes to every device.
-      // `notifications.native` gates all of it on purpose: it means "alert me on wake", whatever
-      // the medium.
       if (stamped && config.notifications.native) {
         const title = `⏰ Woke — ${row.name ?? row.repo ?? w.sessionId.slice(0, 8)}`;
         const body = `snoozed ${snoozeSpan(w.snoozedAt, now)} ago — due now`;
         if (process.platform === "darwin") sendNativeNotification(title, body, win, config.notifications.terminalBundleId);
-        try {
-          const { getSubscription, listDeviceIds, sendWebPush } = await import("./web-push");
-          const targets = w.deviceId && getSubscription(w.deviceId) ? [w.deviceId] : process.platform === "darwin" ? [] : listDeviceIds();
-          await Promise.all(targets.map((id) => sendWebPush(id, { title, body, sessionId: w.sessionId })));
-        } catch (err) {
-          traceCatch(err);
-        }
+        if (phone) await sendWebPush(phone, { title, body, sessionId: w.sessionId });
       }
     } catch (err) {
       traceCatch(err);

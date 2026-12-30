@@ -142,8 +142,8 @@ async function loadWorker(opts: { fetch?: (req: unknown) => Promise<Response> } 
   return h;
 }
 
-const push = (sessionId: string, title = "✅ repo · Name") => ({
-  data: { json: () => ({ title, body: "", sessionId }) },
+const push = (sessionId: string, title = "✅ repo · Name", open?: string[]) => ({
+  data: { json: () => ({ title, body: "", sessionId, open }) },
 });
 
 const click = (sessionId: string) => ({
@@ -166,6 +166,14 @@ test("a push shows one notification per session, the newest", async () => {
   // Unique, since iOS shows a same-tag replacement silently; prefixed, so the page can
   // attribute taps.
   expect(h.shown[1]!.tag).toMatch(/^s1\|\d+$/);
+});
+
+test("a push closes the notifications of sessions already dealt with elsewhere", async () => {
+  const h = await loadWorker();
+  await h.dispatch("push", push("handled"));
+  await h.dispatch("push", push("waiting"));
+  await h.dispatch("push", push("new", "✅ new", ["waiting", "new"]));
+  expect(h.shown.map((n) => n.tag.split("|")[0])).toEqual(["waiting", "new"]);
 });
 
 test("cleanup never closes a newer same-session notification", async () => {
