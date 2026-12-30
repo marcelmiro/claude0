@@ -77,7 +77,8 @@ import { firstLine, repeatsNote } from "../shared/error-text.js";
 import { NET_TRACE_CAP } from "../shared/net-trace.js";
 import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
-import { handOverSource, markPortkeySource } from "../core/input-source";
+import { deviceUsed } from "../core/last-device";
+import { IN_USE_MS } from "../shared/in-use-ms.js";
 import { CONSUMERS_DIR, isValidDeviceId, getVapidPublicKey, saveSubscription, getSubscription, takeRecentPushes } from "../core/web-push";
 import { watchEvents } from "../core/watch";
 import { EVENTS_DIR, compactionInFlight, pendingToolCall, sessionPendingToolCall } from "../core/hook-events";
@@ -133,6 +134,7 @@ import type {
   DictateRefusal,
   DictateResponse,
   DictatedText,
+  DeviceUseRequest,
   DictationForgetRequest,
   DictationOutcomeRequest,
   GuardRefusal,
@@ -259,6 +261,8 @@ const STATIC: Record<string, string> = {
   "/models.js": "../../shared/models.js",
   "/diff-lines.js": "../../shared/diff-lines.js",
   "/tap-target.js": "../../shared/tap-target.js",
+  "/in-use-ms.js": "../../shared/in-use-ms.js",
+  "/in-use.js": "in-use.js",
   "/wake-format.js": "../../shared/wake-format.js",
   "/wake-abs.js": "../../shared/wake-abs.js",
   "/sync.js": "../../shared/sync.js",
@@ -590,6 +594,7 @@ function projectSession(
   dialogIds: Set<string>,
   unread: boolean,
   held: boolean,
+  unreadAt: number | undefined,
   restorable?: RestoreState,
   pendingScriptCount?: number,
   background?: BackgroundLead,
@@ -617,6 +622,7 @@ function projectSession(
     // A turn end whose ⚡ the monitor holds while the session waits on its own script
     // (core/turn-hold.ts); reading it on the phone drops it.
     held: held ? true : undefined,
+    unreadAt: unreadAt === undefined ? undefined : new Date(unreadAt).toISOString(),
     firstPrompt: s.firstPrompt,
     modified: s.modified.toISOString(),
     // Falls back to the mtime when the transcript holds no timestamped turn.
@@ -633,16 +639,19 @@ function projectSession(
   };
 }
 
-/** Pane ids: those with the monitor's ⚡, and those whose turn-end alert it holds. */
-async function attentionPanes(): Promise<{ unread: Set<string>; held: Set<string> }> {
+/** Pane ids: those with the monitor's ⚡, those whose turn-end alert it holds, and since when. */
+async function attentionPanes(): Promise<{ unread: Set<string>; held: Set<string>; since: Map<string, number> }> {
   const state = await loadState();
   const unread = new Set<string>();
   const held = new Set<string>();
+  const since = new Map<string, number>();
   for (const [paneId, st] of Object.entries(state.sessions)) {
     if (st.needsAttention) unread.add(paneId);
     if (st.held) held.add(paneId);
+    const at = st.held?.since ?? st.lastTransition;
+    if (at !== undefined) since.set(paneId, at);
   }
-  return { unread, held };
+  return { unread, held, since };
 }
 
 /**
@@ -1051,7 +1060,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   const { sessions } = await discover({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
   lastDiscovered = sessions;
   const approvalIds = new Set(listPendingApprovals().map((a) => a.sessionId));
-  const { unread, held } = await attentionPanes();
+  const { unread, held, since } = await attentionPanes();
   const tracked = sessions.filter((s) => s.id); // untracked panes (no id) are unaddressable
   // Parent session id → its live parked job's id. The job's hook state and scripts are recorded
   // under the job's id, while the phone lists the parent.
@@ -1125,6 +1134,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       dialogIds,
       !!(s.tmuxPane && unread.has(s.tmuxPane.paneId)),
       !!(s.tmuxPane && held.has(s.tmuxPane.paneId)),
+      s.tmuxPane && since.get(s.tmuxPane.paneId),
       restorableMap.get(s.id),
       scriptCounts.get(s.id),
       leads.get(s.id),
@@ -1278,8 +1288,12 @@ function clearMarker(path: string): void {
 
 // consumers/<deviceId>: what push suppression reads. The PreToolUse holds read the aggregate
 // PATHS.bridgeConsumer instead.
-function touchDeviceConsumer(deviceId: string): void {
+/** When each device was last used, as its page says. Forgotten in a restart, which the page answers by saying it again. */
+const usedAt = new Map<string, number>();
+/** Connected isn't enough: an app left open on a desk stays connected with nobody there. */
+function markDevice(deviceId: string): void {
   if (!OWNS_HOME) return;
+  if (Date.now() - (usedAt.get(deviceId) ?? 0) >= IN_USE_MS) return clearDeviceConsumer(deviceId);
   try {
     mkdirSync(CONSUMERS_DIR, { recursive: true });
   } catch (err) {
@@ -1469,7 +1483,6 @@ function streamResponse(deviceId?: string): Response {
       self = controller;
       stream.addClient(controller, deviceId);
       touchMarker(PATHS.bridgeConsumer);
-      if (deviceId) touchDeviceConsumer(deviceId);
       controller.enqueue(new TextEncoder().encode(": connected\n\n"));
       // No transcript here: the client re-declares its subscription on every open, carrying the rev
       // it holds.
@@ -1720,10 +1733,19 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     const deviceId = deviceOf(req);
     if (!deviceId) return json({ ok: false, reason: "no-device" } satisfies Refusal, 400);
     stream.subscribe(deviceId, sid, typeof body.rev === "string" ? body.rev : null);
-    if (PRIMARY && sid && body.handover === true) handOverSource(sid, deviceId);
     void watchSubscription(deviceId, sid);
     if (sid) void pushTranscriptNow(sid);
     return json({ ok: true });
+  },
+  "POST /device/use": async ({ req }) => {
+    const { ago } = await jsonBody<DeviceUseRequest>(req);
+    const deviceId = deviceOf(req);
+    if (!deviceId || typeof ago !== "number" || !(ago >= 0)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    const at = Date.now() - ago;
+    usedAt.set(deviceId, Math.max(at, usedAt.get(deviceId) ?? 0));
+    markDevice(deviceId);
+    if (PRIMARY) deviceUsed(deviceId, at);
+    return json({ ok: true } satisfies ActionReply);
   },
   // Dictation: ADR 37, docs/portkey.md § Dictation.
   "GET /dictation": () => json({ available: !!openaiKey() } satisfies DictationAvailability),
@@ -1971,7 +1993,6 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     const { decision, toolUseId } = body; // the card's tool
     const txId = await shownSessionId(id);
     const r = await inOrder(id, () => decideSessionApproval(id, txId, decision, { reason, toolUseId }));
-    if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) });
     return sendResult(r);
   },
   // `label` pins the option, in case the dialog changed underneath.
@@ -1993,7 +2014,6 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     }
     const { upCount, text, mode } = body;
     const r = await inOrder(id, () => rewindSession(id, upCount, text, mode));
-    if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text: body.text }); // rewind re-sends text → attributes by text-match
     return sendResult(r);
   },
   "POST message": async (id, { req }) => {
@@ -2019,7 +2039,6 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
       const used = form.get("usedDraft");
       const r = await sendTracked(id, () => sendMessage(id, message, saved.paths, typeof used === "string" ? used : undefined), null);
       // No text (images only) can't text-match: fall back to the turn's prompt_id anchor.
-      if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text: message.trim() ? message : undefined });
       return sendResult(r);
     }
     const body = await jsonBody<SessionVerbBodies["message"]>(req);
@@ -2027,7 +2046,6 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     if (typeof text !== "string") return json({ ok: false, reason: "bad-text" } satisfies Refusal, 400);
     const used = typeof body.usedDraft === "string" ? body.usedDraft : undefined;
     const r = await sendTracked(id, () => sendMessage(id, text, [], used), text);
-    if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text });
     return sendResult(r);
   },
   "POST answer": async (id, { req }) => {
@@ -2050,7 +2068,6 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     // parent.
     const txId = await shownSessionId(id);
     const r = await inOrder(id, () => answerSessionQuestion(txId, sels, toolUseId));
-    if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text: anchors the current turn's prompt_id
     return sendResult(r);
   },
   // "Chat about this": declines the question so the agent waits for the user's next message. Works
@@ -2062,7 +2079,6 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     const { toolUseId } = body;
     const txId = await shownSessionId(id);
     const r = await inOrder(id, () => clarifySessionQuestion(txId, toolUseId));
-    if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text: anchors the current turn's prompt_id
     return sendResult(r);
   },
   "POST read": async (id) => {
@@ -2286,9 +2302,16 @@ async function route(req: Request): Promise<Response> {
     const shared =
       (method === "GET" && path === "/stream") ||
       (method === "POST" &&
-        ["/stream/open", "/push/goodbye", "/net/trace", "/client/errors", "/client/caught", "/dictation/trace", "/viewport/trace"].includes(
-          path,
-        ));
+        [
+          "/stream/open",
+          "/device/use",
+          "/push/goodbye",
+          "/net/trace",
+          "/client/errors",
+          "/client/caught",
+          "/dictation/trace",
+          "/viewport/trace",
+        ].includes(path));
     if (!shared) return json({ ok: false, reason: "no-fixture" } satisfies Refusal, 404);
   }
   if (!PRIMARY && path.startsWith("/push/") && path !== "/push/goodbye")
@@ -2457,7 +2480,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   if (!FIXTURES) watchLiveState();
   setInterval(() => {
     if (stream.clientCount() > 0) touchMarker(PATHS.bridgeConsumer);
-    for (const deviceId of stream.connectedDeviceIds()) touchDeviceConsumer(deviceId);
+    for (const deviceId of stream.connectedDeviceIds()) markDevice(deviceId);
     // A named event, not a `:` comment, which JS can't see: the client measures stream silence by
     // it and rebuilds a zombie socket that still claims OPEN. Every 15s, since iOS drops an idle
     // background socket after ~30s.

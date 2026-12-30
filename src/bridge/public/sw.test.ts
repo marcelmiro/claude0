@@ -142,8 +142,8 @@ async function loadWorker(opts: { fetch?: (req: unknown) => Promise<Response> } 
   return h;
 }
 
-const push = (sessionId: string, title = "✅ repo · Name") => ({
-  data: { json: () => ({ title, body: "", sessionId }) },
+const push = (sessionId: string, title = "✅ repo · Name", open?: string[], sentAt?: number) => ({
+  data: { json: () => ({ title, body: "", sessionId, open, sentAt }) },
 });
 
 const click = (sessionId: string) => ({
@@ -166,6 +166,17 @@ test("a push shows one notification per session, the newest", async () => {
   // Unique, since iOS shows a same-tag replacement silently; prefixed, so the page can
   // attribute taps.
   expect(h.shown[1]!.tag).toMatch(/^s1\|\d+$/);
+});
+
+test("a push closes the notifications of sessions already dealt with elsewhere", async () => {
+  const h = await loadWorker();
+  await h.dispatch("push", push("handled"));
+  await h.dispatch("push", push("waiting"));
+  await h.dispatch("push", push("new", "✅ new", ["waiting", "new"], 60_000));
+  // Sent before that one and handled after it, or right after it: neither knew of its session yet.
+  await h.dispatch("push", push("waiting", "✅ late", ["waiting"], 50_000));
+  await h.dispatch("push", push("waiting", "✅ next", ["waiting"], 61_000));
+  expect(h.shown.map((n) => n.tag.split("|")[0]).sort()).toEqual(["new", "waiting"]);
 });
 
 test("cleanup never closes a newer same-session notification", async () => {
@@ -316,6 +327,12 @@ async function staticPaths(): Promise<string[]> {
   const server = await Bun.file(`${import.meta.dir}/../server.ts`).text();
   return [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map((m) => m[1]!);
 }
+
+// An alert the device still shows must stay on record, or a tap on it can't find its session.
+test("the worker keeps an alert as long as the record of what was sent does", async () => {
+  const lag = async (file: string) => (await Bun.file(`${import.meta.dir}/${file}`).text()).match(/const OPEN_LAG_MS = ([\d_]+);/)?.[1];
+  expect(await lag("sw.js")).toBe((await lag("../../core/web-push.ts")) ?? "missing");
+});
 
 // A classic worker can't import the server's STATIC map, so this test keeps the two in sync: a
 // path missing from SHELL_PATHS silently has no offline shell, and one the bridge no longer serves

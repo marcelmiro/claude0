@@ -10,11 +10,12 @@ import {
   dispatchHeldApprovalPushes,
   dispatchAttentionPushes,
   windowFlags,
+  type AlertTick,
 } from "./notifications";
-import { CONSUMERS_DIR, saveSubscription } from "./web-push";
+import { CONSUMERS_DIR, getSubscription, saveSubscription } from "./web-push";
 import { PATHS } from "./config";
 import { PENDING_DIR } from "./approval";
-import { markPortkeySource, SOURCE_DIR } from "./input-source";
+import { deviceUsed, LAST_DEVICE } from "./last-device";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
 import type { HookEvent, Session, SessionNotificationState } from "../types";
 
@@ -22,13 +23,15 @@ import type { HookEvent, Session, SessionNotificationState } from "../types";
 const realFetch = globalThis.fetch;
 let pushStatus = 201;
 let pushPosts = 0;
+let pushedTo: string[] = [];
 
 beforeEach(() => {
-  for (const dir of [EVENTS_DIR, CONSUMERS_DIR, PENDING_DIR, SOURCE_DIR]) {
+  for (const dir of [EVENTS_DIR, CONSUMERS_DIR, PENDING_DIR]) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
   }
   rmSync(`${PATHS.dir}/push-subscriptions.json`, { force: true });
+  rmSync(LAST_DEVICE, { force: true });
   saveSubscription("dev-1", {
     endpoint: "https://web.push.apple.com/test",
     keys: {
@@ -38,9 +41,11 @@ beforeEach(() => {
   });
   pushStatus = 201;
   pushPosts = 0;
+  pushedTo = [];
   globalThis.fetch = Object.assign(
-    async () => {
+    async (to: string | URL | Request) => {
       pushPosts++;
+      pushedTo.push(to instanceof Request ? to.url : String(to));
       return new Response(null, { status: pushStatus });
     },
     { preconnect: realFetch.preconnect },
@@ -137,23 +142,21 @@ function writeHold(sessionId: string, toolUseId: string, ts = Date.now()): void 
   );
 }
 
-function driveFromPhone(sessionId: string, deviceId: string): void {
-  writeFileSync(
-    eventLogPath(sessionId),
-    JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: sessionId, prompt: "do it" }) + "\n",
-  );
-  markPortkeySource(sessionId, { deviceId, text: "do it" });
-}
-
 const paneSession = mkSession({ tmuxPane: { sessionName: "main", windowIndex: 1, paneId: "%1", windowName: "claude0" } });
 
-test("each held approval is pushed once to the phone that drove the turn", async () => {
-  driveFromPhone("sess-1", "dev-1");
+const tickOf = (over: Partial<AlertTick> = {}): AlertTick => ({
+  sessions: [paneSession],
+  needsAttention: new Set(["%1"]),
+  atTerminal: false,
+  ...over,
+});
+
+test("each held approval is pushed once", async () => {
   const pushesFor = async (toolUseId: string, ts: number) => {
     writeHold("sess-1", toolUseId, ts);
     const before = pushPosts;
-    await dispatchHeldApprovalPushes([paneSession]);
-    await dispatchHeldApprovalPushes([paneSession]);
+    await dispatchHeldApprovalPushes(tickOf());
+    await dispatchHeldApprovalPushes(tickOf());
     return pushPosts - before;
   };
   const now = Date.now();
@@ -165,12 +168,11 @@ test("each held approval is pushed once to the phone that drove the turn", async
 });
 
 /** One monitor tick, given what the last one marked as pushed. */
-const attentionTick = (pushed: Set<string> = new Set(), needsAttention = new Set(["%1"])) =>
-  dispatchAttentionPushes([paneSession], needsAttention, new Map([["%1", "turnComplete"]]), (key) => pushed.has(key));
+const attentionTick = (pushed: Set<string> = new Set(), over: Partial<AlertTick> = {}) =>
+  dispatchAttentionPushes(tickOf(over), new Map([["%1", "turnComplete"]]), (key) => pushed.has(key));
 
 test("a pane that needs attention is pushed once per episode", async () => {
-  driveFromPhone("sess-1", "dev-1");
-  expect([...(await attentionTick(new Set(), new Set()))]).toEqual([]);
+  expect([...(await attentionTick(new Set(), { needsAttention: new Set() }))]).toEqual([]);
   const pushed = await attentionTick();
   expect([...pushed]).toEqual(["%1"]);
   expect([...(await attentionTick(pushed))]).toEqual([]);
@@ -180,17 +182,16 @@ test("a pane that needs attention is pushed once per episode", async () => {
 describe("a push held back goes out on a later tick, an approval's and a turn's alike", () => {
   const tick = async () => {
     const before = pushPosts;
-    await dispatchHeldApprovalPushes([paneSession]);
+    await dispatchHeldApprovalPushes(tickOf());
     const approval = pushPosts - before;
     return { approval, turn: (await attentionTick()).size };
   };
   beforeEach(() => {
     writeHold("sess-1", "tu_1");
-    driveFromPhone("sess-1", "dev-1");
   });
 
-  test("because the device was watching", async () => {
-    writeFileSync(`${CONSUMERS_DIR}/dev-1`, ""); // fresh SSE marker
+  test("because someone was at the device", async () => {
+    writeFileSync(`${CONSUMERS_DIR}/dev-1`, ""); // the bridge's marker
     expect(await tick()).toEqual({ approval: 0, turn: 0 });
     rmSync(`${CONSUMERS_DIR}/dev-1`);
     expect(await tick()).toEqual({ approval: 1, turn: 1 });
@@ -207,19 +208,31 @@ describe("a push held back goes out on a later tick, an approval's and a turn's 
 
 test("a held approval that also raised attention is pushed once", async () => {
   writeHold("sess-1", "tu_1");
-  driveFromPhone("sess-1", "dev-1");
-  await dispatchAttentionPushes([paneSession], new Set(["%1"]), new Map([["%1", "blocked"]]), () => false);
-  await dispatchHeldApprovalPushes([paneSession]);
+  await dispatchAttentionPushes(tickOf(), new Map([["%1", "blocked"]]), () => false);
+  await dispatchHeldApprovalPushes(tickOf());
   expect(pushPosts).toBe(1);
 });
 
-test("nothing is pushed for a turn driven at the desk, or a hold whose session is unknown", async () => {
+test("nothing is pushed while someone is at the terminal, or for a hold whose session is unknown", async () => {
   writeHold("sess-1", "tu_1");
+  await dispatchHeldApprovalPushes(tickOf({ atTerminal: true }));
+  expect([...(await attentionTick(new Set(), { atTerminal: true }))]).toEqual([]);
+  rmSync(`${PENDING_DIR}/sess-1.json`);
   writeHold("sess-gone", "tu_9");
-  driveFromPhone("sess-gone", "dev-1");
-  await dispatchHeldApprovalPushes([paneSession]);
-  expect([...(await attentionTick())]).toEqual([]);
+  await dispatchHeldApprovalPushes(tickOf());
   expect(pushPosts).toBe(0);
+});
+
+test("an alert goes to the device used last, whichever one started the turn", async () => {
+  const keys = getSubscription("dev-1")!.keys;
+  saveSubscription("dev-2", { endpoint: "https://web.push.apple.com/two", keys });
+  const now = Date.now();
+  deviceUsed("dev-2", now - 600_000);
+  deviceUsed("dev-1", now - 300_000);
+  await attentionTick();
+  deviceUsed("dev-2", now - 200_000);
+  await attentionTick();
+  expect(pushedTo).toEqual(["https://web.push.apple.com/test", "https://web.push.apple.com/two"]);
 });
 
 test("windowFlags: a read pane's own ⚡ goes, another pane's stays, and 🔄 counts every pane", () => {

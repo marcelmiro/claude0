@@ -10,7 +10,7 @@ import { PATHS } from "../core/config";
 import { DICTATION_LOG_PATH, OPENAI_KEY_PATH } from "../core/dictation";
 import { EVENTS_DIR } from "../core/hook-events";
 import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
-import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
+import { lastDevice } from "../core/last-device";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
 import { buildSearch } from "../core/search-rank";
 import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
@@ -281,23 +281,19 @@ test(
   COLD_SESSIONS_MS,
 );
 
-test("/stream/open hands the push over only on an explicit open, never a reconnect", async () => {
-  saveSubscription("handover-ipad", { endpoint: "https://push.example/x", keys: { p256dh: "k", auth: "a" } });
-  markPortkeySource("handover-sess", { deviceId: "handover-iphone" });
-  const target = () => {
-    const marker = parseJson(readFileSync(`${SOURCE_DIR}/handover-sess.json`, "utf8"));
-    return isRecord(marker) ? marker.deviceId : undefined;
-  };
-  const open = (body: object) =>
-    fetch(`${base}/stream/open`, {
-      method: "POST",
-      headers: { "x-claude0-device": "handover-ipad" },
-      body: JSON.stringify({ sessionId: "handover-sess", ...body }),
-    });
-  await open({}); // a reconnect or rebase re-declaring the subscription
-  expect(target()).toBe("handover-iphone");
-  await open({ handover: true });
-  expect(target()).toBe("handover-ipad");
+test("a device in use takes the alerts and counts as watched, and one left open does neither", async () => {
+  for (const id of ["device-mac", "device-iphone"])
+    saveSubscription(id, { endpoint: `https://push.example/${id}`, keys: { p256dh: "k", auth: "a" } });
+  const use = (device: string, ago: unknown) =>
+    fetch(`${base}/device/use`, { method: "POST", headers: { "x-claude0-device": device }, body: JSON.stringify({ ago }) });
+  const watched = (device: string) => existsSync(`${CONSUMERS_DIR}/${device}`);
+  await use("device-mac", 0);
+  expect([lastDevice(), watched("device-mac")]).toEqual(["device-mac", true]);
+  await use("device-iphone", 10 * 60_000); // open, untouched for ten minutes, as its page says on connecting
+  expect([lastDevice(), watched("device-iphone")]).toEqual(["device-mac", false]);
+  await use("device-iphone", 0);
+  expect(lastDevice()).toBe("device-iphone");
+  for (const bad of ["1", -5, null]) expect((await use("device-mac", bad)).status).toBe(400);
 });
 
 test("a session id that could glob or climb out of the projects dir is refused, and so is a stream without a device", async () => {

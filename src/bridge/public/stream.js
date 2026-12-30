@@ -17,6 +17,7 @@ import {
   refreshTranscript,
   subscribeFresh,
 } from "./data.js";
+import { tellUse } from "./in-use.js";
 import { followNotificationTap, initPush, IS_STANDALONE } from "./push.js";
 
 /**
@@ -94,6 +95,7 @@ export function connectStream() {
     if (selectedId.value) subscribeFresh(selectedId.value);
     if (openSubagent.value) void refreshSubagent();
     refreshComposerConfig();
+    tellUse();
   };
   // The server's 15s heartbeat. Named events bypass onmessage.
   es.addEventListener("ping", (/** @type {MessageEvent<string>} */ e) => {

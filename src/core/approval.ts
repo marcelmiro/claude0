@@ -8,7 +8,6 @@
 import { readFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { eventsNewestFirst, EVENTS_DIR } from "./hook-events";
-import { SOURCE_DIR } from "./input-source";
 import type { PendingApproval, PendingHold, PendingQuestion, ToolInput, Written } from "../types";
 import { has, isRecord, num, parseJson, recordOf, str } from "./parse";
 import { traceCatch } from "./debug";
@@ -203,7 +202,7 @@ export function reapDeadSessionFiles(liveSessionIds: Set<string>): void {
   // Empty is what a failed probe looks like (`listPanes` and `findClaudeProcesses` return [] on an
   // error), and reaping on it would delete every live session's hook log and held approvals.
   if (liveSessionIds.size === 0) return;
-  for (const dir of [EVENTS_DIR, PENDING_DIR, DECISIONS_DIR, SOURCE_DIR]) {
+  for (const dir of [EVENTS_DIR, PENDING_DIR, DECISIONS_DIR]) {
     let files: string[];
     try {
       files = readdirSync(dir);

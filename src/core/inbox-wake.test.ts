@@ -1,3 +1,4 @@
+import "../../test/helpers/home";
 import { describe, expect, test } from "bun:test";
 import {
   checkCwd,
@@ -7,16 +8,28 @@ import {
   liveSessions,
   dueWakes,
   sendToAny,
+  stampWakeAttention,
   sessionsRunning,
   type CheckDeps,
 } from "./inbox-wake";
 import { isTeammateDelivery } from "./transcript";
 import { InboxStore } from "./inbox-store";
+import { loadState } from "./state";
 import type { PaneInfo } from "../types";
 import type { SocketSend } from "./session-socket";
 import type { DispositionFields, DispositionRow } from "./inbox-store";
 
 const NOW = 1_000_000;
+
+test("a wake whose push failed is left for the monitor to alert, one that went out isn't alerted twice", async () => {
+  stampWakeAttention("%7", false);
+  stampWakeAttention("%8", true);
+  const { sessions } = await loadState();
+  expect([sessions["%7"], sessions["%8"]]).toMatchObject([
+    { needsAttention: true, phonePushed: undefined },
+    { needsAttention: true, phonePushed: true },
+  ]);
+});
 
 function snoozed(id: string, until: number, over: Partial<DispositionFields> = {}): [string, DispositionRow] {
   return [id, { sessionId: id, kind: "snoozed", until, note: null, createdAt: NOW - 5_000, autoResumed: false, deviceId: null, ...over }];

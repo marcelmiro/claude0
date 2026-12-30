@@ -36,7 +36,6 @@ import {
   buildBaseName,
   abbreviateRepo,
 } from "./core/notifications";
-import { clearSource } from "./core/input-source";
 import { classifyActivity } from "./core/presence";
 import { loadViewing, nextViewing, READ_DWELL_MS, saveViewing } from "./core/viewing";
 import { liveScriptTasks, waitKind, type ScriptWait, type ScriptWaitEntry } from "./core/script-wait";
@@ -344,13 +343,6 @@ async function main(): Promise<void> {
     needsAttention.delete(viewedPaneId);
     attentionTypes.delete(viewedPaneId);
   }
-  if (activePaneId && terminalFocused) {
-    // The user is at this pane, so the session is theirs at the desk now: drop its portkey source,
-    // or later transitions push to a phone. The id comes from paneSessionMap because a session
-    // object's own id can lag it.
-    const takenOver = paneSessionMap[activePaneId];
-    if (takenOver) clearSource(takenOver);
-  }
 
   const notableWithAttention = [...notable, ...released].filter((e) => needsAttention.has(e.sessionKey));
   if (notableWithAttention.length > 0) {
@@ -366,18 +358,13 @@ async function main(): Promise<void> {
     );
   }
 
-  // Pushes run off the attention set, not the transition edge, so one held back while the driving
-  // device still seemed to be watching retries on later ticks: backgrounding a phone does not
-  // reliably clear its consumer marker.
+  const alerts = { sessions, needsAttention, atTerminal: terminalFocused, nameCache };
   const phonePushedKeys = await dispatchAttentionPushes(
-    sessions,
-    needsAttention,
+    alerts,
     attentionTypes,
     (key) => state.sessions[key]?.phonePushed === true && state.sessions[key]?.needsAttention === true,
-    nameCache,
   );
-
-  await dispatchHeldApprovalPushes(sessions, nameCache);
+  await dispatchHeldApprovalPushes(alerts);
 
   const windowMap = new Map<
     string,

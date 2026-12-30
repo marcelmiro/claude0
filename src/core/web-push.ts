@@ -18,9 +18,8 @@ const VAPID_PATH = `${PATHS.dir}/push-vapid.json`;
 const SUBS_PATH = `${PATHS.dir}/push-subscriptions.json`;
 
 /**
- * `consumers/<deviceId>`: the bridge touches it on connect and on every heartbeat, and unlinks it
- * on the goodbye beacon. The monitor takes one under 40s old as "this device is watching live,
- * don't push".
+ * `consumers/<deviceId>`: the bridge touches it on every heartbeat while the device is in use, and
+ * unlinks it on the goodbye beacon. The monitor takes one under 40s old as "someone is there, don't push".
  */
 export const CONSUMERS_DIR = `${PATHS.dir}/consumers`;
 
@@ -110,11 +109,20 @@ function recentPushes(text: string | null, now: number): Record<string, number> 
   return Object.fromEntries(Object.entries(all).filter(([, at]) => now - at <= PUSHED_TTL_MS));
 }
 
-export function recordSentPush(deviceId: string, sessionId: string, now = Date.now()): void {
+/** As long as a device keeps an alert that `open` doesn't name (sw.js, OPEN_LAG_MS): it can still be tapped. */
+const OPEN_LAG_MS = 10_000;
+
+/** `open`: the sessions whose alerts stay. The device closes the others, which must not read as taps. */
+export function recordSentPush(deviceId: string, sessionId: string, now = Date.now(), open?: string[]): void {
   if (!isValidDeviceId(deviceId) || !sessionId) return;
   try {
     updateFile(pushedPath(deviceId), (text) => ({
-      save: JSON.stringify({ ...recentPushes(text, now), [sessionId]: now }),
+      save: JSON.stringify({
+        ...Object.fromEntries(
+          Object.entries(recentPushes(text, now)).filter(([id, at]) => !open || open.includes(id) || at >= now - OPEN_LAG_MS),
+        ),
+        [sessionId]: now,
+      }),
       result: undefined,
     }));
   } catch (err) {
@@ -264,7 +272,7 @@ export async function sendWebPush(deviceId: string, payload: PushPayload): Promi
     if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) return false;
 
     const body = await encryptPayload(
-      new TextEncoder().encode(JSON.stringify(payload)),
+      new TextEncoder().encode(JSON.stringify({ ...payload, sentAt: Date.now() } satisfies PushPayload)),
       fromB64url(sub.keys.p256dh),
       fromB64url(sub.keys.auth),
     );
@@ -286,7 +294,7 @@ export async function sendWebPush(deviceId: string, payload: PushPayload): Promi
         signal: controller.signal,
       });
       if ([401, 403, 404, 410].includes(res.status)) removeSubscription(deviceId);
-      else if (res.ok && payload.sessionId) recordSentPush(deviceId, payload.sessionId);
+      else if (res.ok && payload.sessionId) recordSentPush(deviceId, payload.sessionId, Date.now(), payload.open);
       return res.ok;
     } finally {
       clearTimeout(timer);
