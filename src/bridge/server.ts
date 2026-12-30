@@ -154,6 +154,7 @@ import type {
   PendingApproval,
   PullRequestInfo,
   PushRecent,
+  PushShown,
   PushSubscribeRequest,
   PushSubscribed,
   PushVapidKey,
@@ -1842,6 +1843,14 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     logSentPushes(); // before they go
     const d = url.searchParams.get("device");
     return json({ pushes: isValidDeviceId(d) ? takeRecentPushes(d) : {} } satisfies PushRecent);
+  },
+  // A push its service took can still not show: the worker reports what is on the lock screen right after one, the page
+  // what is left there when it opens.
+  "POST /push/shown": async ({ req }) => {
+    const { session, shown, error } = await jsonBody<PushShown>(req);
+    const by = session === "" ? (deviceOf(req) ?? "?") : "worker";
+    console.log(`push-shown: ${JSON.stringify({ by, session, shown: Array.isArray(shown) ? shown.slice(0, 20) : null, error })}`);
+    return json({ ok: true });
   },
   // The sendBeacon target when the app is hidden. The client closes its EventSource first, so no
   // heartbeat re-touches the marker. The body is text/plain: sendBeacon can't set headers.

@@ -4,6 +4,7 @@
 /**
  * @typedef {import("../../types").PushPayload} PushPayload
  * @typedef {import("../../types").CaughtErrorRequest} CaughtErrorRequest
+ * @typedef {import("../../types").PushShown} PushShown
  */
 
 // A classic worker can't import trace.js, so this posts each caught error to the bridge itself
@@ -227,6 +228,15 @@ function pushPayload(v) {
  */
 const OPEN_LAG_MS = 10_000;
 
+/** What iOS says it shows right after a push: only the device can tell (docs/notifications.md § Delivery). @param {PushShown} shown */
+async function reportShown(shown) {
+  try {
+    await fetch("/push/shown", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(shown) });
+  } catch (err) {
+    traceCatch(err);
+  }
+}
+
 self.addEventListener("push", (event) => {
   // iOS drops the subscription if a push shows nothing, so show even on a malformed payload.
   /** @type {unknown} */
@@ -247,11 +257,16 @@ self.addEventListener("push", (event) => {
       // `renotify`). It starts with the session id, which the page reads to attribute a tap.
       const ts = Date.now();
       const tag = `${sessionId || "claude0"}|${ts}`;
-      await self.registration.showNotification(p.title || "portkey", {
-        body: p.body || "",
-        tag,
-        data: { sessionId, sentAt: p.sentAt },
-      });
+      try {
+        await self.registration.showNotification(p.title || "portkey", {
+          body: p.body || "",
+          tag,
+          data: { sessionId, sentAt: p.sentAt },
+        });
+      } catch (err) {
+        event.waitUntil(reportShown({ session: sessionId, shown: [], error: String(err) }));
+        throw err;
+      }
       // Then close the session's older ones. The badge counts sessions, not pushes.
       try {
         const prefix = tag.slice(0, tag.indexOf("|") + 1);
@@ -264,6 +279,7 @@ self.addEventListener("push", (event) => {
           if ((n.tag || "").startsWith(prefix) && Number((n.tag || "").slice(prefix.length)) < ts) n.close();
         }
         const left = await self.registration.getNotifications();
+        event.waitUntil(reportShown({ session: sessionId, shown: left.map((n) => n.tag || "?") }));
         await navigator.setAppBadge(new Set(left.map((n) => (n.tag || "").split("|")[0])).size);
       } catch (err) {
         traceCatch(err);

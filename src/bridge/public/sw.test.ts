@@ -203,7 +203,7 @@ test("a push brings its thread along: saved as a page saves one, and handed to a
   h.setWindows(["/"]);
   await h.dispatch("push", push("s1"));
   expect(h.shown).toHaveLength(1);
-  expect(asked).toEqual(["/sessions/s1/transcript?preload=1"]);
+  expect(asked).toEqual(["/sessions/s1/transcript?preload=1", "/push/shown"]);
   expect(JSON.parse(h.cacheFor("claude0-transcripts").get("/saved-thread/s1")!)).toEqual({ build: "b7", body: { turns: [], rev: "r1" } });
   expect(h.posted).toMatchObject([{ type: "thread", sessionId: "s1", body: thread }]);
 });
@@ -219,10 +219,10 @@ test("a push shows while its thread still downloads, and with no way to reach th
 });
 
 test("a push about no session downloads nothing", async () => {
-  let asked = 0;
-  const h = await loadWorker({ fetch: async () => (asked++, new Response("{}")) });
+  const asked: unknown[] = [];
+  const h = await loadWorker({ fetch: async (req) => (asked.push(req), new Response("{}")) });
   await h.dispatch("push", push(""));
-  expect({ asked, shown: h.shown.length }).toEqual({ asked: 0, shown: 1 });
+  expect({ asked, shown: h.shown.length }).toEqual({ asked: ["/push/shown"], shown: 1 });
 });
 
 test("a malformed payload still shows something — iOS drops silent subscriptions", async () => {

@@ -144,6 +144,8 @@ nothing. iOS decides how long the worker may run; cut short, the open downloads 
   on that reply, because a page reads only what its own build saved.
 - **Handed over** by `postMessage` (`takePreloaded`, `data.js`) to a page still in memory: waking, it can read
   an old snapshot of the cache (§ Taps). A copy it holds from after the worker asked stays.
+- `push-shown:` is what the device itself has on its lock screen: from the worker right after a push, and from the
+  page as it opens (`POST /push/shown`).
 - In the log, `push-sent:` is a push its service took, seen within 15s in the monitor's ledger (`logSentPushes`,
   `server.ts`), `push-preload:` the worker asking, and `preloaded` on an `open` or `resume` wait that what it
   showed first came with one.

@@ -1103,6 +1103,14 @@ export interface PushSubscribed {
   subscribed: boolean;
 }
 
+/** What a device has on its lock screen: from the worker right after a push for `session`, from a page (`""`) as it opens. */
+export interface PushShown {
+  session: string;
+  /** Each notification's tag, `<session id>|<when shown>`. */
+  shown: string[];
+  error?: string;
+}
+
 /** Session id → when the bridge pushed it to this device (ms). Reading it deletes it. */
 export interface PushRecent {
   pushes: Record<string, number>;
@@ -1434,6 +1442,7 @@ export interface BridgePosts {
   "/stream/open": { body: StreamOpenRequest; reply: ActionReply };
   "/device/use": { body: DeviceUseRequest; reply: ActionReply };
   "/push/subscribe": { body: PushSubscribeRequest; reply: ActionReply };
+  "/push/shown": { body: PushShown; reply: ActionReply };
   "/dictation/outcome": { body: DictationOutcomeRequest; reply: DictationOutcome | Refusal };
   "/dictation/forget": { body: DictationForgetRequest; reply: ActionReply };
   "/dictation/clean": { body: DictationCleanRequest; reply: DictationCleanup | Refusal };
