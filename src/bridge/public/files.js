@@ -130,6 +130,7 @@ function useChanges() {
 /**
  * What they add up to: undefined until it is known, null when it changes nothing. Nor on the default branch: a checkout several
  * sessions share, whose uncommitted lines may be anyone's.
+ * Not the sum of the tiers: a file pushed and then edited again is in two of them.
  */
 const sizeOf = (/** @type {BranchChanges | null} */ data) => {
   if (!data) return undefined;
@@ -377,35 +378,8 @@ export function PrCard() {
   </div>`;
 }
 
-/** @param {{ sid: string | null }} props */
-function ListPrs({ sid }) {
-  const d = useSessionPrs(sid);
-  if (!d) return null;
-  const b = d.branch;
-  return html`
-    ${
-      b.state === "local-only" &&
-      // Without this row it would read as "no PR exists" when the work has never left the machine.
-      html`<div class="pr-row pr-inert">
-      <span class="pr-chip pr-closed">local</span>
-      <span class="pr-text">${b.branch} isn't pushed yet</span>
-    </div>`
-    }
-    ${
-      b.state === "no-pr" &&
-      html`<a class="pr-row" href=${b.compareUrl} target="_blank" rel="noreferrer">
-      <span class="pr-chip pr-draft">no pr</span>
-      <span class="pr-text">Open a pull request for ${b.branch}</span>
-      <span class="pr-out">↗</span>
-    </a>`
-    }
-    ${d.prs.length > 0 && html`<div class="pr-list">${d.prs.map((p) => html`<${PrLine} p=${p} showRepo=${repoShown(d.prs, d.repo)} key=${p.url} />`)}</div>`}
-  `;
-}
-
-/** @param {{ prs?: import("./markup.js").Markup }} props `prs`: the session's pull requests, as the header draws them */
+/** @param {{ prs: import("./markup.js").Markup }} props `prs`: the session's pull requests (`PrRows`) */
 export function FilesView({ prs }) {
-  const sid = selectedId.value;
   const { data, failed } = useChanges();
   if (!filesView.value) return null;
   const changes = failed === "error" ? null : data;
@@ -425,16 +399,13 @@ export function FilesView({ prs }) {
   </div>`;
   return html`
     <div class="screen files-view">
-      <!-- Grouped: the baseline alone. Summing the tiers would DOUBLE-COUNT a file that was
-           pushed and then edited again — it legitimately appears in two groups — and the
-           group headers already carry the honest per-range counts. -->
       <${PageHead}
         title="Changed files"
-        sub=${changes && (prs ? lines && html`<span class="cadd">+${lines.add.toLocaleString("en-US")}</span> <span class="cdel">−${lines.del.toLocaleString("en-US")}</span>` : grouped ? baseline(changes) : `${files.length}${baseline(changes) ? ` · ${baseline(changes)}` : ""}`)}
+        sub=${lines && html`<span class="cadd">+${lines.add.toLocaleString("en-US")}</span> <span class="cdel">−${lines.del.toLocaleString("en-US")}</span>`}
         back=${() => (filesView.value = false)}
       />
       <div class="scroll">
-        ${prs ?? html`<${ListPrs} sid=${sid} />`}
+        ${prs}
         ${!data && !failed && html`<div class="sub waits" style="padding:8px">loading…</div>`}
         ${!data && failed === "offline" && html`<div class="guard">Couldn't reach the bridge — list not loaded.</div>`}
         ${failed === "error" && html`<div class="guard">No live repo for this session.</div>`}

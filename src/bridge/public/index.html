@@ -1658,13 +1658,6 @@
       .db-a { background: var(--addgut); }
       .db-d { background: var(--delgut); }
       .db-o { background: var(--dim); }
-      .pr-row { display: flex; align-items: center; gap: 9px; padding: 11px 12px; border-bottom: 1px solid var(--border); background: var(--surface); color: var(--fg); text-decoration: none; }
-      .pr-inert { opacity: 0.6; }
-      .pr-text { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .pr-out { flex: none; color: var(--peach); font-size: 15px; }
-      .pr-chip { flex: none; font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 999px; padding: 2px 7px; }
-      .pr-closed { color: var(--delgut); background: rgba(255, 128, 128, 0.12); }
-      .pr-draft { color: var(--muted); background: rgba(160, 160, 160, 0.12); }
       /* Colour is spent on what needs attention: the number carries the state, and a status word is
          red only when it's on you. */
       .pr-card { flex: none; box-sizing: border-box; width: 100%; align-self: stretch; margin: 12px 0 4px; padding: 3px 0; border: 1px solid var(--border); border-radius: 12px; }
@@ -1681,8 +1674,6 @@
       .prl-merged { color: #c8a2ff; }
       .prl-dim { color: var(--dim-text); }
       .prl-bad { color: var(--red); }
-      .pr-list { padding: 4px 0; border-bottom: 1px solid var(--border); background: var(--surface); }
-      .pr-list .prl { padding: 8px 12px; }
 
       .fl-badge { flex: none; width: 14px; text-align: center; font-family: var(--mono); font-size: 11px; font-weight: 600; }
       .fl-badge.st-a { color: var(--addgut); }
