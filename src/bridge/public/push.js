@@ -170,7 +170,7 @@ export async function followNotificationTap() {
     const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
     if (reg) {
       const shown = await reg.getNotifications();
-      if (Object.keys(pushed).length) void post("/push/shown", { session: "", shown: shown.map((n) => n.tag || "?") });
+      void post("/push/shown", { session: "", shown: shown.map((n) => n.tag || "?") });
       tapped = tapTarget(
         pushed,
         // Tags are `${sessionId}|${ts}` (sw.js); the ledger is keyed by session id.
