@@ -1979,17 +1979,6 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     );
     return json({ ok: true });
   },
-  // Temporary viewport diagnostics for the layout-clipping bug (the trail script in index.html).
-  "POST /viewport/trace": async ({ req }) => {
-    const text = (
-      await req.text().catch((err: unknown) => {
-        traceCatch(err);
-        return "";
-      })
-    ).slice(0, 8000);
-    console.error(`viewport-trace: ${JSON.stringify({ device: deviceOf(req), text })}`);
-    return json({ ok: true });
-  },
   "POST /dictation/outcome": async ({ req }) => {
     const b = await jsonBody<DictationOutcomeRequest>(req);
     const items: unknown[] = Array.isArray(b.dictations) ? b.dictations : [];
@@ -2404,9 +2393,7 @@ async function route(req: Request): Promise<Response> {
     const shared =
       (method === "GET" && path === "/stream") ||
       (method === "POST" &&
-        ["/stream/open", "/push/goodbye", "/net/trace", "/client/errors", "/client/caught", "/dictation/trace", "/viewport/trace"].includes(
-          path,
-        ));
+        ["/stream/open", "/push/goodbye", "/net/trace", "/client/errors", "/client/caught", "/dictation/trace"].includes(path));
     if (!shared) return json({ ok: false, reason: "no-fixture" } satisfies Refusal, 404);
   }
   if (!PRIMARY && !LIVE && path.startsWith("/push/") && path !== "/push/goodbye")

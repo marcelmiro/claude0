@@ -834,8 +834,7 @@ journalctl --user -u claude0-bridge -o cat --since -3d | sed -n 's/^wait-trace: 
 
 Only the installed bridge's app has the caching worker (`initPush` registers it when the page reads
 as installed); a browser tab always loads live code. A dev link does too, however it is opened: a
-link tapped inside the home-screen app also reads as installed (`standalone=true` in its
-`viewport-trace:` lines), so dev bridges serve `sw-dev.js` as `/sw.js`, which removes any worker and
+link tapped inside the home-screen app also reads as installed, so dev bridges serve `sw-dev.js` as `/sw.js`, which removes any worker and
 its cached builds. A `--live` one serves `sw.js` with no build id instead: it takes pushes and caches
 nothing. A stopped dev link therefore fails to load instead of showing an old copy as "offline". In the
 installed app:
@@ -872,8 +871,8 @@ sampling rule) with `apple-mobile-web-app-status-bar-style=default`.
 `--app-top-clearance` is just the safe-area inset. On the iPhone PWA (`.iphone-pwa`, set
 before first paint) each page clears it itself.
 
-On the iPad the page starts below the status bar instead: iPadOS keeps the top 32px (`viewport-trace`:
-992 of 1024) and the safe-area inset is 0. No installed web app gets that strip back: Safari ignores the
+On the iPad the page starts below the status bar instead: iPadOS keeps the top 32px (the
+page gets 992 of 1024) and the safe-area inset is 0. No installed web app gets that strip back: Safari ignores the
 manifest's `fullscreen`. So the header there is 42px with its words near its top (`--head`, `--lift` in
 `wide.css`), and the strip above serves as its air.
 
@@ -980,7 +979,7 @@ changed section. Nothing moves because an answer was slow. What keeps it so:
 
 iOS shortens only the visual viewport, in one `resize` as the keyboard starts to rise. The page keeps its
 height (`dvh` stays 992 on the iPad), and iOS pans all of it up to keep the focused field in view: 498px
-there and 396 on the iPhone (`viewport-trace` lines). That took the header and the top of the list off the
+there and 396 on the iPhone. That took the header and the top of the list off the
 screen, and moved the list along with the keyboard. `keyboard.js` avoids both:
 
 - **No pan.** WebKit skips it for a field focused with `focus({ preventScroll: true })`
@@ -1003,7 +1002,7 @@ screen, and moved the list along with the keyboard. `keyboard.js` avoids both:
   the iPad and -59 or 0 on the iPhone whenever the keyboard is down, for hours, and pan the page up by as
   much as 960px for it. Taken as a
   keyboard, it laid the app out in 42px and left the rest black, until a tap took the focus out of the box.
-  A real keyboard left 101px or more in every `viewport-trace` line of 20–29 December 2026.
+  A real keyboard left 101px or more every time in ten days of the owner's use (20–29 December 2026).
 - `html.kb` is the keyboard being up, from the first moment; `html.kbfit` is the app laid out for it.
 
 ## iOS bottom safe area (installed PWA)

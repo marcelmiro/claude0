@@ -13,7 +13,7 @@ import { until } from "./sandbox";
 import { atScenarioEnd } from "./scenario-end";
 import { whenGone } from "./when-gone";
 
-// As the bridge's `viewport-trace:` lines report them for the installed home-screen app. Its page
+// As the owner's devices reported them for the installed home-screen app. Its page
 // starts below the status bar, so `height` is the page's, not the screen's.
 export const DEVICES = {
   iphone: {

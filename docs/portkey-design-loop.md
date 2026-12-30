@@ -72,11 +72,10 @@ Pick by what changed. Many changes need no link at all.
 `inspect-ui`'s `shot`, `act` and `sweep` in this repo: they draw a Linux desktop Chrome.
 Each shot is the installed home-screen app on the owner's device:
 
-- **Device sizes** come from the bridge's `viewport-trace:` lines for the owner's devices
-  (`journalctl --user -u claude0-bridge | grep viewport-trace`): iPhone 393×793 @3x with a
-  34px bottom inset, iPad 1366×992 landscape or 1024×1334 portrait @2x with 25px. The page
-  starts below the status bar, so compare with a device screenshot from the app's content
-  down. Re-measure there when a device changes.
+- **Device sizes** were read on the owner's devices (`innerWidth`, `innerHeight` and the safe-area
+  insets in the installed app): iPhone 393×793 @3x with a 34px bottom inset, iPad 1366×992
+  landscape or 1024×1334 portrait @2x with 25px. The page starts below the status bar, so compare
+  with a device screenshot from the app's content down. Re-measure when a device changes.
 - **Fonts:** `bun run shoot setup` installs Apple's SF Pro and SF Mono and writes
   `~/.config/fontconfig/conf.d/60-portkey-ios.conf`; every run checks it. Without them a
   Linux Chrome drew the body in plain monospace, 7–13% narrow. `fc-match` reads a `-` as

@@ -1478,56 +1478,5 @@
       if (id === null) await import("/app.js");
       else (await import("/report-document.js")).openReport(id);
     </script>
-    <!-- Temporary: delete once a trail explains the bug where, mostly on iPad, the keyboard's layout
-         shift leaves the app offset with an edge clipped. New trail lines go to the bridge log
-         (`viewport-trace:` in journalctl), marked BAD when #app doesn't line up with the visual
-         viewport. Two transients just before `hide` are not the bug: iPadOS resizing the window to
-         portrait (app=0..1334), and the swipe-home gesture shrinking it (app=-54..938). -->
-    <script>
-      (() => {
-        if (new URLSearchParams(location.search).has("r") || !(navigator.maxTouchPoints > 0) || !window.visualViewport) return;
-        const probe = document.createElement("div");
-        probe.style.cssText = "position:fixed;left:-10px;top:0;width:1px;height:100dvh;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);box-sizing:content-box";
-        let last = "", unsent = [];
-        const flush = () => {
-          if (!unsent.length) return;
-          const body = unsent.join("\n");
-          unsent = [];
-          fetch("/viewport/trace", { method: "POST", body, keepalive: true }).catch(() => {});
-        };
-        const sample = (why) => {
-          const vv = visualViewport, app = document.getElementById("app");
-          if (!app) return;
-          const r = app.getBoundingClientRect(), a = document.activeElement;
-          const fr = a && a !== document.body ? a.getBoundingClientRect() : null;
-          const docks = document.querySelectorAll(".dock"), dk = docks.length ? docks[docks.length - 1].getBoundingClientRect() : null;
-          const ps = getComputedStyle(probe);
-          // pageTop - scrollY puts the visible area in getBoundingClientRect's frame: iOS
-          // reports offsetTop equal to the page scroll while the keyboard pans the page.
-          const vTop = vv.pageTop - scrollY, vBot = vTop + vv.height;
-          // The frame should start at or above the visible top and end at the visible bottom.
-          const bad = vv.scale < 1.01 && (r.top > vTop + 4 || Math.abs(r.bottom - vBot) > 40);
-          const line = `${new Date().toISOString().slice(11, 23)} ${why}${bad ? " BAD" : ""} inner=${innerWidth}x${innerHeight} vv=${Math.round(vv.width)}x${Math.round(vv.height)}@${Math.round(vv.offsetLeft)},${Math.round(vTop)} scroll=${scrollX},${scrollY} dvh=${probe.offsetHeight - parseFloat(ps.paddingTop) - parseFloat(ps.paddingBottom)} app=${Math.round(r.top)}..${Math.round(r.bottom)} h=${app.offsetHeight} st=${app.scrollTop} focus=${a && a.tagName}${fr ? `@${Math.round(fr.top)}..${Math.round(fr.bottom)}` : ""} pageTop=${Math.round(vv.pageTop)} dock=${dk ? `${Math.round(dk.top)}..${Math.round(dk.bottom)}` : "-"} html=${Math.round(document.documentElement.getBoundingClientRect().top)} safe=${parseFloat(ps.paddingTop)},${parseFloat(ps.paddingBottom)} pin=${document.documentElement.style.getPropertyValue("--safe-bottom") || "-"} screen=${screen.width}x${screen.height}`;
-          const key = line.slice(13);
-          if (key !== last) {
-            last = key;
-            unsent.push(line);
-          }
-        };
-        addEventListener("DOMContentLoaded", () => {
-          document.body.append(probe);
-          unsent.push(`load build=${document.querySelector('meta[name="claude0-build"]')?.getAttribute("content")} ${navigator.userAgent} standalone=${matchMedia("(display-mode: standalone)").matches} cls=${document.documentElement.className}`);
-          setInterval(flush, 3000);
-          addEventListener("visibilitychange", () => document.hidden && (sample("hide"), flush()));
-          visualViewport.addEventListener("resize", () => sample("vvR"));
-          visualViewport.addEventListener("scroll", () => sample("vvS"));
-          addEventListener("scroll", () => sample("win"));
-          addEventListener("focusin", () => sample("in"));
-          addEventListener("focusout", () => sample("out"));
-          addEventListener("resize", () => sample("winR"));
-          setInterval(() => sample("t"), 400);
-        });
-      })();
-    </script>
   </body>
 </html>
