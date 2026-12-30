@@ -10,19 +10,22 @@ dialogs. See [pane-input.md](pane-input.md) for the framed-row and digit hazards
 `Detail` puts the active question, approval or terminal dialog after the report in the same scroll region.
 The changes and PR cards sit above the live row during a decision so the agent’s explanation
 stays immediately above the choices.
-`QuestionCard`, `ApprovalCard` and `DialogCard` in `bridge/public/cards.js` share one heading, and
+`QuestionCard`, `ApprovalCard`, `DialogCard` and `HandoffCard` in `bridge/public/cards.js` have one shape: whose move it
+is, in peach; the question; a grey line; rows with a line over each, whose first 28px hold what marks them (a number,
+a box to tick, the pencil); the command, when there is one, in a dark block; the buttons last, the one that goes on in white. An approval's question is what
+the tool would do (`mayI`: "Slack: send message?"), and an app's tool lists every argument whole.
 `QuestionCard` and `ApprovalCard` keep selections and command
 expansion local to that tool call. Changing question steps or expanding a command asks
-`showDecision` to bring the heading back into view. Commands show up to four lines and
-160 characters, skipping leading blank lines when clipped. The warning checks the whole command and expanding
-the preview reveals the original, selectable text.
+`showDecision` to bring the heading back into view. A command shows one line, the
+one that makes it dangerous when there is one, and opens to the whole. Above the command, in red, stands what it can
+break and which files (`risksOf`, `risks.js`, over the whole command): "Overwrites /srv/gen.ts". Writing over a file under `/tmp` is no risk. The model-switch confirm is one sentence and two
+buttons (`DialogCard`), so `y` and `n` answer it.
 
 The dock keeps its navigation and shows `PendingComposer` in place of the editor. It reads
-the session's saved draft and has no input handlers. “Chat about this” declines the whole
+the session's saved draft and has no input handlers. “Answer in your own words…” (the picker's "Chat about this") declines the whole
 question, including any unsubmitted choices. It opens the editor with the caret after
 the restored draft. Answering or deciding also restores the editor, without focusing it.
-A dialog's card lists the pane's lines under its title and Dismiss (Esc) in the place of
-“Chat about this”; the dock says “Dialog pending”.
+A dialog's card lists the pane's lines under its title and Dismiss (Esc) as its last row; the dock says “Dialog pending”.
 
 ## Which prompt a session gets
 
@@ -35,7 +38,8 @@ The bridge checks these in order, so each blocked session gets exactly one kind
    call's full logged input (`loggedToolInput`): a command or file path, else the tool's
    arguments (an MCP call's, a Slack send's message). A `snooze-self` call shows its wake
    time and prompt in place of the command, so `snoozeSelfRequest` parses only a fully
-   literal command; anything that would expand on Allow shows raw.
+   literal command; anything that would expand on Allow shows raw. Allowing it leaves the session as a
+   snooze from the menu does (`allowSnooze`); the toast and its Undo wait for the command to have done it.
 3. **Dialog:** neither of the above, and `liveDialog` accepts what `parseDialog` reads off
    the pane (`resolveDialog`). A subagent's permission prompt always lands here: the
    approval hook and the event log skip subagents' tools, so the card can only show what
@@ -60,6 +64,7 @@ dialog still on the pane comes back.
 | The question hold is its own matcher-scoped hook with a 4h window, so a hung approval stays killable at ~10 min                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/cli.ts` (question intercept script, hook registration), `QUESTION_HOLD_MS`      |
 | Hold release when the user is back at the pane, and why its failure polarity is the opposite of the intercept gate's                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `atDeskFocus` (`core/tmux.ts`)                                                       |
 | Un-held clarify: the picker's own "Chat about this" digit, pre-flighted, falling back to Escape                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `clarifyQuestion`, `chatRowKey` (`core/tmux.ts`)                                     |
+| The phone shows a question from the hook log, some 0.5s before the hook that holds it has started: until then there is neither a hold nor a picker to take an answer, so an early one waits up to 3s for whichever comes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `onceAsked` (`core/answers.ts`)                                                      |
 | Un-held answer/clarify scroll a fullscreen pane to its bottom first: a picker that arrives while the user is scrolled up is off-screen, so the pre-flight would refuse it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `scrollToBottom` (`core/tmux.ts`)                                                    |
 | Dialog parse: border, options, cursor; an empty region (caught mid-paint) is no dialog. A permission prompt's text runs from its header through the command framed in dashed rules; one taller than the pane keeps its visible `│` gutter rows and is marked `clipped`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `parseDialog` (`core/dialogs.ts`)                                                    |
 | A permission prompt is the pending tool's only when its header names no subagent and every framed command row is part of the pending command (a clipped prompt over a tool with no command can't be matched); otherwise the approval card would show one tool while Enter approves another, so `/decision` refuses it as `stale-approval`                                                                                                                                                                                                                                                                                                                                                                                                                                    | `promptIsFor` (`core/dialogs.ts`), `decideAttachedApproval`                          |

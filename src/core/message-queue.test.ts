@@ -31,6 +31,14 @@ test.each<[string, string[], ReturnType<typeof parseQueuedPending>]>([
     ["mine"],
   ],
   [
+    "nor is Claude Code's notice about one",
+    enqueue(
+      '[Cross-session idle notice] "Arena", which you asked to be notified about, is idle now — it finished a turn at 09:57.',
+      "mine",
+    ),
+    ["mine"],
+  ],
+  [
     "a torn line and an unknown operation are skipped",
     [...enqueue("kept"), '{"type":"queue-operation","operation":"enq', op("compact", "x")],
     ["kept"],

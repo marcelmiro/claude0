@@ -7,7 +7,7 @@ import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 import type { EditScan } from "./edit-dir";
 
 type Disposition =
-  | { kind: "snoozed"; until: number; at: number } // until: epoch ms
+  | { kind: "snoozed"; until: number; at: number; prompt?: string } // until: epoch ms; prompt: what it is sent then
   | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
 
 // Colors go by link order, so re-sorting the rows doesn't change them. Hues stay clear of the
@@ -145,44 +145,12 @@ export function parseInboxSession(text: string): SnapshotRow | null {
   return row;
 }
 
-// Local, not UTC: with ISO dates a one-day `t` snooze pressed at 00:30 CEST (still yesterday in
-// UTC) wakes at 8AM the same morning.
-function localYMD(t: number): string {
-  const dt = new Date(t);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-}
-
-/** By calendar day, never 24h multiples: a clock-change day is 23 or 25 hours long. */
-function addDays(now: number, days: number): string {
-  const dt = new Date(now);
-  dt.setDate(dt.getDate() + days);
-  return localYMD(dt.getTime());
-}
-
-/**
- * `h` and `d` are exact offsets (1d = 24h from now); `t` is 8AM local, n calendar days on, so a
- * snooze for days ends in the morning. Built from calendar parts, not midnight + 8h, so a
- * clock change in between still gives 8AM.
- */
-export function wakeAt(now: number, n: number, unit: "h" | "d" | "t"): number {
-  if (unit === "h") return now + n * 3_600_000;
-  if (unit === "d") return now + n * 86_400_000;
-  const [y, m, d] = addDays(now, n).split("-").map(Number);
-  return new Date(y!, m! - 1, d, 8).getTime();
-}
-
 const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const satisfies readonly WakePreset[];
 // Not dead code: a WakePreset left out above fails to compile here.
 const _WAKE_PRESETS_COMPLETE: Exclude<WakePreset, (typeof WAKE_PRESETS)[number]> extends never ? true : false = true;
 
 export function isWakePreset(x: string): x is WakePreset {
   return WAKE_PRESETS.some((p) => p === x);
-}
-
-export function presetWakeAt(now: number, preset: WakePreset): number {
-  if (preset === "1h") return wakeAt(now, 1, "h");
-  if (preset === "4h") return wakeAt(now, 4, "h");
-  return wakeAt(now, preset === "tomorrow" ? 1 : preset === "3d" ? 3 : 7, "t");
 }
 
 export function snoozeSpan(snoozedAt: number, now: number): string {
@@ -308,7 +276,7 @@ export function composeSessions(store: InboxStore): InboxSession[] {
     if (!s) continue;
     s.disposition =
       d.kind === "snoozed"
-        ? { kind: "snoozed", until: d.until, at: d.createdAt }
+        ? { kind: "snoozed", until: d.until, at: d.createdAt, ...(d.note && { prompt: d.note }) }
         : { kind: "blocked", note: d.note ?? "", at: d.createdAt };
   }
   for (const [id, at] of store.archivedAt()) {

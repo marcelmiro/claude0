@@ -11,7 +11,7 @@ import { projectDirName, projectDirNames } from "./project-dir";
 import { nativeFilePending } from "./session-state";
 import { readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { clip, humanInput, inputIntent, maybeInput, oneLine, openingTitle } from "./human-input";
-import { jsonlLines, linesNewestFirst } from "./jsonl-reader";
+import { completeLines, jsonlLines, linesNewestFirst } from "./jsonl-reader";
 import { parseRecord } from "./claude-formats";
 import { assistantText } from "./transcript";
 import { traceCatch } from "./debug";
@@ -535,7 +535,7 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
   try {
     const prompts: string[] = [];
     const branchCounts = new Map<string, number>();
-    for await (const line of jsonlLines(jsonlPath)) {
+    for await (const { line } of completeLines(jsonlPath)) {
       if (!line.includes('"type":"user"') && !maybeInput(line)) continue;
       try {
         const parsed = parseRecord(line);

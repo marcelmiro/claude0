@@ -4,13 +4,12 @@ import {
   isWakePreset,
   isWoken,
   overlayAttention,
-  presetWakeAt,
   sectionOf,
   showsWokeMark,
-  wakeAt,
   wakeBanner,
   type InboxSession,
 } from "./inbox-model";
+import { presetWakeAt, wakeAt } from "../shared/wake-abs";
 import type { Section } from "../types";
 
 const M = 60_000;

@@ -1,13 +1,25 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatWakeAbs } from "/wake-abs.js";
-import { editedPath } from "/tool-label.js";
-import { html } from "./markup.js";
-import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
+import { editedPath, inWords, mayI, relPath } from "/tool-label.js";
+import { html, md } from "./markup.js";
+import {
+  clarifying,
+  composerPrefill,
+  deciding,
+  decidingDialog,
+  decidingQuestion,
+  redesign,
+  selectedId,
+  sessions,
+  transcript,
+} from "./state.js";
 import { dialogSig } from "./transcript.js";
 import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { postVerb } from "./request.js";
-import { action } from "./actions.js";
+import { action, allowSnooze } from "./actions.js";
+import { keyHoldProps } from "./hold.js";
+import { risksOf } from "./risks.js";
 
 /**
  * @typedef {import("../../types").PendingQuestion} PendingQuestion
@@ -58,10 +70,10 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       decidingQuestion.value = null;
       clearStatusOverlay(id);
       if (reply.code === "stale-question") {
-        flashError("✗ question changed — refreshing");
+        flashError("question changed — refreshing");
         void refreshTranscript();
       } else {
-        flashError(`✗ ${reply.code === "not-presented" ? "couldn't reach the prompt — check the Mac" : reply.reason}`);
+        flashError(`${reply.code === "not-presented" ? "couldn't reach the prompt — check the Mac" : reply.reason}`);
       }
       return;
     }
@@ -73,7 +85,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       void refreshTranscript().then(() => {
         if (!active()) return; // the refetch cleared it: the answer landed
         decidingQuestion.value = null;
-        flashError("✗ answer may not have landed — try again");
+        flashError("answer may not have landed — try again");
       });
     }, 8000);
   };
@@ -87,7 +99,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
     const reply = await postVerb(id, "clarify", { toolUseId });
     if (!reply.ok) {
       // not-presented: the picker is off screen, a permission prompt is up, or someone is typing in it.
-      flashError(`✗ ${reply.code === "not-presented" ? "question is busy on the desk — try again" : reply.reason}`);
+      flashError(`${reply.code === "not-presented" ? "question is busy on the desk — try again" : reply.reason}`);
       if (clarifying.value === id) clarifying.value = null;
       return;
     }
@@ -100,7 +112,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       void refreshTranscript().then(() => {
         if (clarifying.value !== id) return;
         clarifying.value = null;
-        flashError("✗ chat about this may not have landed — try again");
+        flashError("that may not have landed — try again");
       });
     }, 8000);
   };
@@ -132,10 +144,11 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
     const selections = picks.map((p) => (p instanceof Set ? [...p].sort((a, b) => a - b) : p));
     if (selections.every((s) => s != null)) void post(selections); // always true once `ready`; this narrows out the nulls
   };
-  const hint = q.multiSelect ? (wizard ? "Choose any" : "Choose one or more") : "Choose one";
+  const hint = q.multiSelect ? (wizard ? "Choose any" : "Choose one or more") : redesign.value ? "" : "Choose one";
+  const step1 = wizard && `${step + 1} of ${questions.length}`;
   return html`
-    <section class="decision question">
-      <${DecisionHeading} label="Answer needed" hint=${wizard ? `${step + 1} of ${questions.length} · ${hint}` : hint} title=${q.question} />
+    <section class=${`decision question${q.multiSelect ? " many" : ""}`}>
+      <${DecisionHeading} label="Answer needed" hint=${[step1, hint].filter(Boolean).join(" · ")} title=${q.question} />
       ${q.options.map((o, i) => {
         const selected = pick instanceof Set ? pick.has(i) : pick === i;
         return html`
@@ -149,24 +162,29 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
           </button>
         `;
       })}
+      <button class="chat-about" onClick=${chat}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" /></svg>Answer in your own words…</button>
       ${
         (wizard || q.multiSelect) &&
         html`<div class="qnav">
           ${wizard && html`<button disabled=${step === 0} onClick=${() => setStep(step - 1)}>Back</button>`}
           ${
             last
-              ? html`<button class="opt-submit" disabled=${!ready} onClick=${submit}>Submit${!wizard && pick instanceof Set && pick.size ? ` (${pick.size})` : ""}</button>`
+              ? html`<button class="opt-submit" disabled=${!ready} onClick=${submit}>Submit</button>`
               : html`<button class="opt-submit" disabled=${pick == null} onClick=${() => setStep(step + 1)}>Next</button>`
           }
         </div>`
       }
-      <button class="chat-about" onClick=${chat}>Chat about this</button>
     </section>
   `;
 }
 
-const DESTRUCTIVE =
-  /\b(rm\s+-[a-z]*[rf]|rmdir|git\s+(push|reset|clean)|sudo|dd\b|mkfs|chmod\s+-R|chown\s+-R|truncate|shutdown|reboot|kill(all)?)\b|>\s*\/|:\(\)\s*\{/;
+/** What it can break, and which files, in red over the names. @param {{ risks: import("./risks.js").Risk[], hold: string }} props `hold`: what to say once a key was let go too soon */
+const Warning = ({ risks, hold }) =>
+  html`<div class="warning">
+    ${risks.map((r) => html`<div key=${r.does}>${r.does} ${r.to.length > 0 && html`<code>${r.to.slice(0, NAMED).join(", ")}</code>`}${r.to.length > NAMED && ` and ${r.to.length - NAMED} more`}</div>`)}
+    ${hold && html`<div>${hold}</div>`}
+  </div>`;
+const NAMED = 3;
 
 // Every token stays text, so a selection copies the exact command. Only the first line is coloured:
 // a heredoc may hold any language.
@@ -182,38 +200,33 @@ function shellLine(line) {
   });
 }
 
-/** @param {{ command: string, onResize: () => void }} props */
-function Command({ command, onResize }) {
+/**
+ * One line of the command until it is opened: the one that makes it dangerous, else its first.
+ * @param {{ command: string, onResize: () => void }} props
+ */
+function FoldedCommand({ command, onResize }) {
   const [open, setOpen] = useState(false);
+  const [fits, setFits] = useState(false);
+  const line = useRef(/** @type {HTMLPreElement | null} */ (null));
   useDecisionResize(open, onResize);
-  const lines = command.split("\n");
-  const long = lines.length > 4 || command.length > 160;
-  const start =
-    long && !open
-      ? Math.max(
-          0,
-          lines.findIndex((line) => line.trim()),
-        )
-      : 0;
-  const preview = long && !open ? lines.slice(start, start + 4).join("\n") : command;
-  const shown = !open && preview.length > 160 ? preview.slice(0, 160) + "…" : preview;
-  const first = shown.split("\n", 1)[0] ?? "";
-  const label = lines.length > 4 ? `Show all ${lines.length} lines` : "Show full command";
-  const toggle = () =>
-    long &&
-    html`<button class="disclose" aria-expanded=${open} onClick=${() => setOpen(!open)}>
-      ${open ? "Collapse command" : label}
-    </button>`;
-  return html`
-    <div class="snippet">
-      ${open && toggle()}
-      <div class="listing">
-        <span aria-hidden="true">$</span>
-        <pre><code>${shellLine(first)}${shown.slice(first.length)}</code></pre>
-      </div>
-      ${toggle()}
-    </div>
-  `;
+  const lines = command.trim().split("\n");
+  const first = (lines.find((l) => risksOf(l).length) ?? lines[0] ?? "").trim();
+  useLayoutEffect(() => {
+    if (line.current) setFits(lines.length === 1 && line.current.scrollWidth <= line.current.clientWidth);
+  }, [command, open]);
+  const whole = open || fits;
+  return html`<div class=${`snippet${whole ? " open" : ""}`}>
+    ${
+      whole
+        ? html`<div class="listing">
+          <pre ref=${open ? null : line}><code>${shellLine(lines[0] ?? "")}${command.trim().slice(lines[0]?.length ?? 0)}</code></pre>
+          ${open && html`<button class="unfold up" aria-expanded="true" aria-label="Show one line of it" onClick=${() => setOpen(false)}></button>`}
+        </div>`
+        : html`<button class="listing" aria-expanded="false" aria-label="Show the whole command" onClick=${() => setOpen(true)}>
+          <pre ref=${line}><code>${shellLine(first)}</code></pre><span class="unfold"></span>
+        </button>`
+    }
+  </div>`;
 }
 
 /** @param {{ approval: import("../../types").ApprovalCard, onResize: () => void }} props */
@@ -222,52 +235,56 @@ export function ApprovalCard({ approval, onResize }) {
   // Set for a snooze-self call: the bridge parses the command.
   const snooze = approval.snooze;
   const command = !snooze && typeof input.command === "string" ? input.command : "";
-  const detail = snooze ? "" : command || editedPath(input);
-  // Any other tool (MCP mostly) shows its arguments. `message` is Slack mrkdwn, not GFM, so it
-  // stays raw: markdown would strike through `~7k … ~5k`. Nested values print as JSON: dropping
-  // them would hide what a write sends.
-  const message = !detail && !snooze && typeof input.message === "string" ? input.message : "";
+  const path = snooze ? "" : relPath(editedPath(input), transcript.value?.cwd);
+  const plan = typeof input.plan === "string" ? input.plan : "";
+  // Any other tool shows what it was given, whole: leaving some out would hide what a write sends. Text
+  // stays as it is: a `message` is Slack's markdown, not ours.
   const args =
-    detail || snooze
-      ? ""
-      : Object.entries(input)
-          .filter(([k, v]) => !(k === "message" && message) && k !== "description" && v != null)
-          .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v, null, 2) : v}`)
-          .join("\n");
-  const risky = typeof input.command === "string" && DESTRUCTIVE.test(input.command);
+    command || path || plan || snooze
+      ? []
+      : Object.entries(input).flatMap(([k, v]) => (v == null ? [] : [[k, typeof v === "string" ? v : JSON.stringify(v, null, 2)]]));
+  const risks = typeof input.command === "string" ? risksOf(input.command) : [];
+  const risky = risks.length > 0;
+  const [said, setSaid] = useState(false);
   // Unlocks the editor at once; the timer below brings the card back if the prompt is still up.
   /** @param {"allow" | "deny"} decision */
   function decide(decision) {
     const id = selectedId.value;
     if (!id) return;
-    deciding.value = id;
+    const mine = { id, toolUseId: approval.tool_use_id };
+    deciding.value = mine;
     // Deny resumes the turn too: Claude goes on with the refusal.
     setUnblockOverlay(id);
+    const row = sessions.value.find((s) => s.id === id);
+    if (snooze && decision === "allow" && row) return void allowSnooze(row, approval.tool_use_id);
     // The tool this card shows: the bridge refuses if another one is waiting now.
     void action(id, "decision", { decision, toolUseId: approval.tool_use_id }).then((ok) => {
       if (!ok) {
         clearStatusOverlay(id);
-        if (deciding.value === id) deciding.value = null;
+        if (deciding.value === mine) deciding.value = null;
         void refreshTranscript(); // a refused card is stale or gone: show what is up now
       }
     });
     setTimeout(() => {
-      if (deciding.value === id) deciding.value = null;
+      if (deciding.value === mine) deciding.value = null;
     }, 5000);
   }
-  const description = (typeof input.description === "string" && input.description) || (command ? "Run this command?" : "");
-  const title = command && !/[.!?]$/.test(description) ? `${description}?` : description;
+  const title = snooze ? `Snooze until ${formatWakeAbs(snooze.until, Date.now())}?` : mayI(approval.tool, input);
   return html`
     <section class="decision approval">
-      <${DecisionHeading} label="Approval needed" hint=${title && approval.tool} title=${title || approval.tool} />
-      ${command ? html`<${Command} command=${command} onResize=${onResize} />` : detail && html`<pre><code>${detail}</code></pre>`}
-      ${snooze && html`<div class="approve-snooze">Snooze until ${formatWakeAbs(snooze.until, Date.now())}</div><pre>${snooze.reason}</pre>`}
-      ${args && html`<pre><code>${args}</code></pre>`}
-      ${message && html`<div class="approve-msg">${message}</div>`}
-      ${risky && html`<div class="warning">Potentially destructive. Review the command.</div>`}
+      <${DecisionHeading} label="Approval needed" title=${title} />
+      ${(snooze || path) && html`<div class="dialog-text">${snooze ? snooze.reason : path}</div>`}
+      ${risky && html`<${Warning} risks=${risks} hold=${said && "Hold Y until it fills."} />`}
+      ${command && html`<${FoldedCommand} key=${command} command=${command} onResize=${onResize} />`}
+      ${plan && html`<div class="approve-plan md" dangerouslySetInnerHTML=${{ __html: md(plan) }}></div>`}
+      ${args.map(([k = "", v = ""]) => html`<div class=${`given${v.length > 48 || v.includes("\n") ? " long" : ""}`} key=${k}><span>${inWords(k)}</span><div>${v}</div></div>`)}
       <div class="approve-btns">
-        <button class="btn-deny" onClick=${() => decide("deny")}>Deny</button>
-        <button class="btn-allow" onClick=${() => decide("allow")}>Allow</button>
+        <button class="btn-deny" onClick=${() => decide("deny")}>Deny<kbd>N</kbd></button>
+        <button class="btn-allow" ...${keyHoldProps(
+          risky,
+          () => decide("allow"),
+          () => setSaid(true),
+        )}>Allow<kbd>Y</kbd></button>
       </div>
     </section>
   `;
@@ -303,14 +320,12 @@ export function HandoffCard({ current, sessionId }) {
       report(result.sessionId ? "Handoff started in a linked session" : "Handoff declined");
     }
   };
-  return html`<section class="card alert handoff">
-    <div class="who">Linked handoff</div>
-    <strong>${offer.task}</strong>
-    <div class="approve-desc">${offer.repo}</div>
-    <div class="approve-desc">${offer.handback ? "Completion message requested here." : "No completion message requested."}</div>
+  return html`<section class="handoff">
+    <${DecisionHeading} label="Approval needed" title=${`Start a session for “${offer.task}”?`} />
+    <div class="dialog-text">In ${offer.repo}. ${offer.handback ? "It reports back here when it is done." : "It doesn’t report back here."}</div>
     <div class="approve-btns">
-      <button class="btn-deny" disabled=${!!busy} onClick=${() => decide("decline")}>${busy === "decline" ? "Declining…" : "Decline"}</button>
-      <button class="btn-allow" disabled=${!!busy} onClick=${() => decide("approve")}>${busy === "approve" ? "Starting…" : "Approve & start"}</button>
+      <button class="btn-deny" disabled=${!!busy} onClick=${() => decide("decline")}>${busy === "decline" ? "Declining…" : "Decline"}<kbd>N</kbd></button>
+      <button class="btn-allow" disabled=${!!busy} onClick=${() => decide("approve")}>${busy === "approve" ? "Starting…" : "Start"}<kbd>Y</kbd></button>
     </div>
   </section>`;
 }
@@ -338,21 +353,40 @@ export function DialogCard({ dialog }) {
   // A prompt taller than the pane has its header (the title) off screen.
   const [title, ...rest] = dialog.clipped ? ["… its top is off the terminal screen", ...dialog.text] : dialog.text;
   // A permission prompt raised by a subagent lands here with its command among the lines.
-  const risky = rest.some((line) => DESTRUCTIVE.test(line));
+  const risks = risksOf(rest.join("\n"));
+  const risky = risks.length > 0;
+  const [said, setSaid] = useState(false);
+  // Claude Code explains its cache; what it comes to is one line.
+  const model = dialog.options.length === 2 && /^Yes, switch to (.+?)(?: \(default\))?$/.exec(dialog.options[0] ?? "")?.[1];
+  if (model)
+    return html`
+      <section class="decision dialog">
+        <${DecisionHeading} label="Answer needed" title=${`Switch to ${model}?`} />
+        <div class="dialog-text">Claude reads the whole conversation again, so its next reply is slower and uses more of your limit.</div>
+        <div class="approve-btns">
+          <button class="btn-deny" onClick=${() => post({ option: 1, label: dialog.options[1] ?? "" })}>Don’t switch<kbd>N</kbd></button>
+          <button class="btn-allow" onClick=${() => post({ option: 0, label: dialog.options[0] ?? "" })}>Switch<kbd>Y</kbd></button>
+        </div>
+      </section>
+    `;
   return html`
     <section class="decision dialog">
-      <${DecisionHeading} label="Dialog on the terminal" title=${title ?? ""} />
+      <${DecisionHeading} label=${redesign.value ? "Answer needed" : "Dialog on the terminal"} title=${title ?? ""} />
       ${rest.length > 0 && html`<div class="dialog-text">${rest.map((line) => html`<div>${line}</div>`)}</div>`}
-      ${risky && html`<div class="warning">Potentially destructive. Review the command.</div>`}
+      ${risky && html`<${Warning} risks=${risks} hold=${said && "Hold its number until it fills."} />`}
       ${dialog.options.map(
         (label, i) => html`
-          <button class="opt" key=${i} onClick=${() => post({ option: i, label })}>
+          <button class="opt" key=${i} ...${keyHoldProps(
+            risky && !/^no\b/i.test(label),
+            () => post({ option: i, label }),
+            () => setSaid(true),
+          )}>
             <span class="opt-key" aria-hidden="true">${i + 1}</span>
             <span class="opt-copy"><span class="opt-label">${label}</span></span>
           </button>
         `,
       )}
-      <button class="chat-about" onClick=${() => post({ dismiss: true })}>Dismiss (Esc)</button>
+      ${!(redesign.value && dialog.options.some((label) => /^no\b/i.test(label))) && html`<button class="chat-about" onClick=${() => post({ dismiss: true })}>Dismiss</button>`}
     </section>
   `;
 }

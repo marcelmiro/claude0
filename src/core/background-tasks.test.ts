@@ -486,7 +486,7 @@ describe("scanAgentScripts", () => {
   const agentFile = (name: string, lines: string[], mtimeS: number, proj = "repo") => {
     const subs = join(PROJECTS, proj, "sess", "subagents");
     mkdirSync(subs, { recursive: true });
-    writeFileSync(join(subs, name), lines.join("\n"));
+    writeFileSync(join(subs, name), lines.join("\n") + "\n");
     utimesSync(join(subs, name), mtimeS, mtimeS);
   };
   const ids = (scan: Awaited<ReturnType<typeof scanAgentScripts>>) =>
@@ -522,7 +522,7 @@ describe("scanAgentScripts", () => {
     agentFile("agent-a2.jsonl", bashLaunch("toolu_2", "bother"), 1000, "repo");
     writeFileSync(join(PROJECTS, "repo", "other.jsonl"), ""); // another session's dir is not swept in
     mkdirSync(join(PROJECTS, "repo", "other", "subagents"), { recursive: true });
-    writeFileSync(join(PROJECTS, "repo", "other", "subagents", "agent-a3.jsonl"), bashLaunch("toolu_3", "bforeign").join("\n"));
+    writeFileSync(join(PROJECTS, "repo", "other", "subagents", "agent-a3.jsonl"), bashLaunch("toolu_3", "bforeign").join("\n") + "\n");
     expect(ids(await scanAgentScripts(SESSION))).toEqual(["repo--worktrees-x:agent-a1.jsonl:bworktree", "repo:agent-a2.jsonl:bother"]);
   });
 
@@ -549,13 +549,13 @@ describe("Portkey Home task cache", () => {
     const first = `{"note":"⚡"}\n${use}\n`;
     writeFileSync(path, first);
     expect(await pendingScriptsAt(path)).toEqual([]);
-    const reads = spyOn(reader, "jsonlLines");
+    const reads = spyOn(reader, "completeLines");
     try {
       appendFileSync(path, result + "\n");
       const [held, concurrent] = await Promise.all([pendingScriptsAt(path), pendingScriptsAt(path)]);
       expect(held[0]?.taskId).toBe("wone");
       expect(concurrent).toEqual(held);
-      expect(reads.mock.calls.map(([, start]) => start)).toEqual([Buffer.byteLength(first)]);
+      expect(reads.mock.calls.map(([, opts]) => opts?.from)).toEqual([Buffer.byteLength(first)]);
       appendFileSync(path, done + "\n");
       expect(await pendingScriptsAt(path)).toEqual([]);
       expect(held[0]?.status).toBe("pending");
@@ -564,14 +564,16 @@ describe("Portkey Home task cache", () => {
     }
   });
 
-  test("an unterminated record is visible when valid and reparsed after a split UTF-8 write", async () => {
+  test("a half-written record waits for the rest of its line, wherever the write was cut", async () => {
     const bytes = Buffer.from(launch.replace("judge-vigil", "judge-⚡").trimEnd());
     const split = bytes.indexOf("⚡") + 1;
     writeFileSync(path, bytes.subarray(0, split));
     expect(await pendingScriptsAt(path)).toEqual([]);
     appendFileSync(path, bytes.subarray(split));
+    expect(await pendingScriptsAt(path)).toEqual([]);
+    appendFileSync(path, "\n");
     expect((await pendingScriptsAt(path))[0]?.label).toBe("judge-⚡");
-    appendFileSync(path, "\n" + done);
+    appendFileSync(path, done + "\n");
     expect(await pendingScriptsAt(path)).toEqual([]);
   });
 
@@ -593,8 +595,8 @@ describe("Portkey Home task cache", () => {
     writeFileSync(path, launch);
     expect((await pendingScriptsAt(path))[0]?.taskId).toBe("wone");
     appendFileSync(path, "{}\n");
-    const reads = spyOn(reader, "jsonlLines").mockImplementationOnce(async function* () {
-      yield done;
+    const reads = spyOn(reader, "completeLines").mockImplementationOnce(async function* () {
+      yield { line: done, end: launch.length + 3 };
       throw new Error("interrupted read");
     });
     try {
@@ -639,19 +641,18 @@ describe("workflowProgress", () => {
     return task!.progress;
   };
 
-  test("counts finished agents, names the newest agent's phase, and dates the last finish", async () => {
+  test("counts finished agents and names the newest agent's phase", async () => {
     fresh();
     agent("a1", "Review", true, 1_000_000);
     agent("a2", "Review", false, 2_000_000);
     agent("a3", "Verify", false, 3_000_000);
-    utimesSync(join(RUN, "agent-a1.jsonl"), 1_500, 1_500);
-    expect(await progressOf()).toEqual({ phase: "Verify", done: 1, lastAt: 1_500_000 });
+    expect(await progressOf()).toEqual({ phase: "Verify", done: 1 });
   });
 
-  test("until an agent finishes, quiet is measured from the launch; a phaseless run has no phase", async () => {
+  test("a phaseless run has no phase, and none done until an agent finishes", async () => {
     fresh();
     agent("a1", null, false, 1_000_000);
-    expect(await progressOf()).toEqual({ done: 0, lastAt: Date.parse("2026-11-16T20:41:37.603Z") });
+    expect(await progressOf()).toEqual({ done: 0 });
   });
 
   test("a missing run dir leaves the task bare", async () => {
@@ -687,18 +688,6 @@ describe("backgroundLead", () => {
     });
     expect(await backgroundLead([])).toBeUndefined();
   });
-  test("a stalled workflow leads over a newer healthy one", async () => {
-    const run = join(CONFIG_DIR, "wf-lead-stalled");
-    rmSync(run, { recursive: true, force: true });
-    mkdirSync(run, { recursive: true });
-    writeFileSync(join(run, "agent-a1.meta.json"), "{}");
-    writeFileSync(join(run, "agent-a1.jsonl"), line({ type: "assistant", message: { content: [{ type: "text", text: "done" }] } }) + "\n");
-    const hourAgo = (Date.now() - 60 * 60_000) / 1000;
-    utimesSync(join(run, "agent-a1.jsonl"), hourAgo, hourAgo);
-    const stalled = { ...parseBackgroundTasks(workflowLaunch("toolu_s", "wstall", run))[0]!, label: "stalled-run" };
-    const healthy = { ...parseBackgroundTasks(workflowLaunch("toolu_h", "whealthy", "/nonexistent/run"))[0]!, label: "healthy-run" };
-    expect(await backgroundLead([stalled, healthy])).toMatchObject({ kind: "workflow", label: "stalled-run", progress: { done: 1 } });
-  });
 });
 
 describe("screenTotal", () => {
@@ -718,8 +707,8 @@ describe("screenTotal", () => {
     ["a narrow row with no total", ["  ◯ judge-vigil  ▰▰▰▱  12m03s · ↓ 1.2M tokens"], "judge-vigil", 91, undefined],
     ["a total below what is done", [footer("judge-vigil", 91, 165)], "judge-vigil", 200, undefined],
   ])("%s", (_name, rows, label, done, total) => {
-    const wf = { toolUseId: "t", kind: "workflow", label, status: "pending", progress: { done, lastAt: 1 } } as const;
-    expect(withScreenTotals([wf], screen(...rows))).toEqual([{ ...wf, progress: { done, lastAt: 1, ...(total && { total }) } }]);
-    expect(wf.progress).toEqual({ done, lastAt: 1 }); // a copy: tasks are cached
+    const wf = { toolUseId: "t", kind: "workflow", label, status: "pending", progress: { done } } as const;
+    expect(withScreenTotals([wf], screen(...rows))).toEqual([{ ...wf, progress: { done, ...(total && { total }) } }]);
+    expect(wf.progress).toEqual({ done }); // a copy: tasks are cached
   });
 });

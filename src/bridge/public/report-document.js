@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { html, md } from "./markup.js";
 import { alignNumbers, chartTap } from "./charts.js";
 import { FigureCaption, Lightbox } from "./lightbox.js";
-import { lightbox } from "./state.js";
+import { lightbox, transcript } from "./state.js";
 import { REPORT_ID, reportParts } from "./report-parts.js";
 import { bridgeJson } from "./bridge-json.js";
 import { noteTraceHeader, sendCaughtWith, traceCatch } from "./trace.js";
@@ -22,9 +22,12 @@ function Prose({ text, width, onTap }) {
     dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }
 
+/** Shown before, so in the browser's cache: drawn again with the page, not after it. @type {Set<string>} */
+const seen = new Set();
 /** @param {{ src: string, number: number, image: import("../../types").ReportImage | undefined, caption: string }} props */
 function Figure({ src, number, image, caption }) {
-  const [state, setState] = useState(/** @type {"loading" | "ready" | "failed"} */ ("loading"));
+  const [state, setState] = useState(/** @returns {"loading" | "ready" | "failed"} */ () => (seen.has(src) ? "ready" : "loading"));
+  const [known] = useState(state === "ready");
   return html`<figure>
     ${
       !image
@@ -33,8 +36,8 @@ function Figure({ src, number, image, caption }) {
           ? html`<span class="imgmark">Image unavailable</span>`
           : html`
       <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${() => (lightbox.value = { src, figure: { number, caption } })}>
-        <img loading="lazy" src=${src} width=${image.width} height=${image.height}
-          alt=${caption || `Figure ${number}`} onLoad=${() => setState("ready")} onError=${() => setState("failed")} />
+        <img loading=${known ? "eager" : "lazy"} decoding=${known ? "sync" : "auto"} src=${src} width=${image.width} height=${image.height}
+          alt=${caption || `Figure ${number}`} onLoad=${() => (seen.add(src), setState("ready"))} onError=${() => setState("failed")} />
       </button>`
     }
     <${FigureCaption} number=${number} caption=${caption}/>
@@ -50,19 +53,26 @@ async function fetchReport(path) {
 }
 /** @param {string} id @returns {Promise<import("../../types").ReportResponse>} */
 const loadReport = async (id) => bridgeJson(await fetchReport(`/reports/${id}`));
-/** @param {string} id @returns {Promise<import("../../types").ReportImages>} */
-const loadReportImages = async (id) => bridgeJson(await fetchReport(`/reports/${id}?images`));
+/** Kept, so a conversation opened again has its figures at their size from the first frame. @type {Map<string, import("../../types").ReportImage[]>} */
+const knownImages = new Map();
+/** @param {string} id */
+async function loadReportImages(id) {
+  /** @type {import("../../types").ReportImages} */
+  const { images } = await bridgeJson(await fetchReport(`/reports/${id}?images`));
+  knownImages.set(id, images);
+  return images;
+}
 
 /**
  * @param {{ id: string, parts: import("./report-parts.js").ReportPart[], images?: import("../../types").ReportImage[],
  *   width: number, onTap?: OnTap }} props
  */
 function Illustrated({ id, parts, images, width, onTap }) {
-  const [loaded, setLoaded] = useState(images);
+  const [loaded, setLoaded] = useState(images ?? transcript.value?.reports?.[id] ?? knownImages.get(id));
   useEffect(() => {
-    if (!images)
+    if (!loaded)
       loadReportImages(id)
-        .then((r) => setLoaded(r.images))
+        .then(setLoaded)
         .catch((err) => {
           traceCatch(err);
           return setLoaded([]);

@@ -60,6 +60,17 @@ test.each<[string, TranscriptRecord[], TranscriptTurn[]]>([
     ],
   ],
   [
+    "the words Claude ends a turn with close it; what it says before a tool doesn't",
+    [
+      { type: "assistant", message: { content: [{ type: "text", text: "Looking." }], stop_reason: "tool_use" } },
+      { type: "assistant", message: { content: [{ type: "text", text: "Done." }], stop_reason: "end_turn" } },
+    ],
+    [
+      { role: "assistant", content: [text("Looking.")] },
+      { role: "assistant", content: [text("Done.")], closing: true },
+    ],
+  ],
+  [
     "a refused tool's result is an error",
     [user([{ type: "tool_result", tool_use_id: "x", is_error: true, content: "rejected" }])],
     [{ role: "user", content: [{ type: "tool_result", tool_use_id: "x", is_error: true, content: "rejected" }] }],

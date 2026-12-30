@@ -114,12 +114,7 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
   });
 });
 
-const found = (
-  slug: string,
-  number: number,
-  state: "open" | "draft" | "merged" | "closed",
-  extra: Partial<{ failing: boolean; reviewDecision: string }> = {},
-) =>
+const found = (slug: string, number: number, state: "open" | "draft" | "merged" | "closed", extra: { reviewDecision?: string } = {}) =>
   ({
     state,
     branch: `b${number}`,
@@ -128,7 +123,6 @@ const found = (
     url: `https://github.com/${slug}/pull/${number}`,
     add: 0,
     del: 0,
-    failing: false,
     ...extra,
   }) as const;
 
@@ -160,7 +154,7 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
   const lookup: PrLookups = {
     slugOf: async () => "acme/web",
     byBranch: async (d): Promise<PullRequestInfo> =>
-      d === "/root" ? found("acme/web", 1818, "open") : d === wt ? found("acme/api", 1438, "open", { failing: true }) : { state: "none" },
+      d === "/root" ? found("acme/web", 1818, "open") : d === wt ? found("acme/api", 1438, "open") : { state: "none" },
     byNumber: async (slug, n): Promise<PullRequestInfo> => {
       byNumber.push(`${slug}#${n}`);
       return n === 1416
@@ -178,7 +172,6 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
     "acme/api#1417:merged",
     "acme/api#1416:merged",
   ]);
-  expect(r.prs[1]!.failing).toBe(true);
   expect(r.prs[2]!.changesRequested).toBe(true);
   expect(scan.refs["acme/api#1438"]).toBe(3); // pinned from its worktree
   expect(scan.refs["acme/web#1818"]).toBeUndefined(); // cwd alone: the session never worked in /root

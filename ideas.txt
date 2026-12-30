@@ -13,12 +13,16 @@ Claude0 Ideas Backlog
 ## Mobile bridge (portkey)
 
 ### Other ideas
+- Diagrams drawn for Portkey, once every device uses it: Claude writes mermaid (or something better) and Portkey draws it to fit the screen, with no plain-text version for Claude Code's terminal. Today a diagram is typed out in line characters and gets cut off on the iPhone.
 - Let me step through Needs you in inbox order, including sessions I’ve already read. Reply, snooze or archive to advance. Skip leaves the session in Needs you. Keep one row per session on Home and reserve ⚡ for unread sessions.
 - Keep Stop reachable while drafting a correction. Preserve the draft and warn me if interrupting will submit a queued message.
 - Let me type a custom answer to one question in a multi-question prompt without losing my other selections.
 - Ask from anywhere. Dictate a request from the iPhone Action button or Portkey and start a new session with it as the first message. Use the repo the request names, or the chat repo when it names none. Show which repo it chose, with one tap to relaunch in another.
 - Always show the session list on iPad, as a sidebar beside the open session, so I can switch sessions without going back to Home.
+- A terminal in each session, on ⌘J. It opens in that session's folder and stays with the session, so I can run commands beside the conversation without leaving Portkey. It replaces the one-shot Shell page (ADR 30).
 - Home and Lock Screen widget on iPhone and iPad listing ready and running sessions, like the Mac's SketchyBar item. Tap a session to open it in Portkey. A PWA can't ship widgets, so this needs a native WidgetKit app (or Scriptable) reading the bridge.
+
+- Keep a half-written message in step across my devices: start it on the Mac, finish it on the iPhone. The bridge would hold each session's draft, newest edit wins. It replaces the old row that showed the text left in Claude's terminal.
 
 ## Connected sessions and inbox
 - Let me open a linked session directly from another member of its group in Portkey.
@@ -39,7 +43,7 @@ Claude0 Ideas Backlog
 - A lint check that every "`function` (`file.ts`)" pointer in the docs names the file the function lives in. Splitting files left wrong pointers twice, and only reviewers caught them.
 
 ## Investigate
-- Work on the Mac through a PWA like Portkey too, not only Ghostty + tmux + the sidebar. Driving sessions from a web app pushes toward headless Claude (`claude -p`, stream-json in and out) instead of parsing the TUI pane and sending keys. But then claude0 has to own what tmux gives for free today: keeping sessions alive, restoring them after a reboot, and a terminal to fall back to. Cuts against ADR 6 (wrapping Claude Code) and ADR 34 (the sidebar is the only desk surface).
+- Work on the Mac through a PWA like Portkey too, not only Ghostty + tmux + the sidebar. Driving sessions from a web app pushes toward headless Claude (`claude -p`, stream-json in and out) instead of parsing the TUI pane and sending keys. Rewind, stop and drafts would become plain requests instead of keys pressed in Claude's menus. But then claude0 has to own what tmux gives for free today: keeping sessions alive, restoring them after a reboot, and a terminal to fall back to. Cuts against ADR 6 (wrapping Claude Code) and ADR 34 (the sidebar is the only desk surface).
 - Replace the parsed `Running:` / `Needs you` line with a structured "still working vs waiting on you" signal at turn end: a claude0 tool call or a hook (e.g. Stop). A tool call still relies on the model picking the right state, so it must beat the line's ~84% (30 days of typed turns ending on `Running:`: 222 resumed by their task, 43 by the user).
 - When Claude exits but its tmux pane stays open, does the session disappear from the inbox? Distinguish a real exit from a temporary loss of the pane mapping.
 - Does restoring a long-idle session trigger a false completion alert? Check the ⚡ marker and phone push separately when reopening from the sidebar, search or Portkey.

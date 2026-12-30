@@ -1,7 +1,8 @@
 /** What each key does, by what is open in the sidebar (docs/inbox.md, "Interaction grammar"). */
 import { traceCatch } from "../core/debug";
 import { getBaseRepoPath } from "../core/git";
-import { wakeAt, type InboxSession } from "../core/inbox-model";
+import type { InboxSession } from "../core/inbox-model";
+import { wakeAt } from "../shared/wake-abs";
 import { openFork } from "../core/launch-session";
 import type { Section } from "../types";
 import { fmtWakeAbs } from "./ansi";

@@ -156,7 +156,7 @@ function transcript(sessionId: string, taskId: string, description?: string, fil
           ],
         },
       }),
-    ].join("\n"),
+    ].join("\n") + "\n",
   );
 }
 

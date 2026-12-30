@@ -68,7 +68,7 @@ export async function startSandbox() {
   await tmux("set-option", "-g", "focus-events", "on"); // else Claude's footer nags about it
 
   /** One of claude0's own processes, inside the sandbox: `<command>.log` holds what it writes to stderr. */
-  function claude0(command: "bridge" | "daemon") {
+  function claude0(command: "bridge" | "daemon", port = "0") {
     const logFile = join(dir, `${command}.log`);
     const child = Bun.spawn([process.execPath, join(REPO, "bin/claude0.ts"), command], {
       env: {
@@ -78,7 +78,7 @@ export async function startSandbox() {
         TMUX: `${paths.socket},0,0`,
         CLAUDE0_DEV: "1",
         CLAUDE0_SANDBOX: "1",
-        CLAUDE0_BRIDGE_PORT: "0",
+        CLAUDE0_BRIDGE_PORT: port,
       },
       stdout: "ignore",
       stderr: Bun.file(logFile),
@@ -86,8 +86,18 @@ export async function startSandbox() {
     whenGone(dir, ["tmux", "-S", paths.socket, "kill-server"], ["kill", String(child.pid)]);
     return { child, log: () => (existsSync(logFile) ? readFileSync(logFile, "utf8") : "") };
   }
-  const { child: bridge, log } = claude0("bridge");
-  const url = await until("the bridge", () => log().match(/listening on (\S+)/)?.[1], log);
+  const { child, log } = claude0("bridge");
+  let bridge = child;
+  const listening = () => until("the bridge", () => log().match(/listening on (\S+)/)?.[1], log);
+  const url = await listening();
+  /** The bridge stopped, and back on its port after `down` ms. */
+  async function restartBridge(down = 0) {
+    bridge.kill();
+    await bridge.exited;
+    await Bun.sleep(down);
+    bridge = claude0("bridge", new URL(url).port).child; // its log starts over
+    await listening();
+  }
 
   async function post<V extends SessionVerb>(
     id: string,
@@ -176,6 +186,7 @@ export async function startSandbox() {
     tmux,
     claude0,
     open,
+    restartBridge,
     watch,
     log,
     files: (path: string) => (existsSync(path) ? readdirSync(path) : []),

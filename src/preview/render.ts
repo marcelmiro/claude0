@@ -19,7 +19,7 @@ interface Span {
   strike?: boolean;
 }
 
-export interface Line {
+interface Line {
   spans: Span[];
   /** Full-width background (the prompt band, a code block). */
   band?: string;

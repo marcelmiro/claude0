@@ -1,4 +1,3 @@
-import { menuText } from "./state.js";
 import { flashCopied, flashError } from "./feedback.js";
 import { traceCatch } from "./trace.js";
 
@@ -20,14 +19,32 @@ export async function copyText(text) {
   }
   if (!ok) ok = legacyCopy(text);
   if (ok) flashCopied();
-  else flashError("✗ copy failed");
+  else flashError("copy failed");
   return ok;
 }
 
-/** @param {string} text */
-export async function copyMessage(text) {
-  await copyText(text);
-  menuText.value = null;
+/** The picture itself, as PNG: the one image format every app pastes. @param {string} src */
+export async function copyImage(src) {
+  const png = async () => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.getContext("2d")?.drawImage(img, 0, 0);
+    const blob = await new Promise((/** @type {(b: Blob | null) => void} */ done) => canvas.toBlob(done, "image/png"));
+    if (!blob) throw new Error("no image data");
+    return blob;
+  };
+  try {
+    // Handed over as a promise: Safari takes it only within the key press itself.
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png() })]);
+    flashCopied();
+  } catch (err) {
+    traceCatch(err);
+    flashError("copy failed");
+  }
 }
 
 // The only path on plain http, where navigator.clipboard is undefined. The iOS recipe (per clipboard.js): a

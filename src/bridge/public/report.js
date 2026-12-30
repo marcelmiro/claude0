@@ -6,10 +6,10 @@ import { html } from "./markup.js";
 import { Doc } from "./report-document.js";
 import {
   buildSteps,
-  countFailed,
   dur,
   exchanges,
-  foldEarlier,
+  noteOf,
+  replyRuns,
   isHarnessCall,
   plainText,
   reportKey,
@@ -22,11 +22,23 @@ import {
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
+import { underBox } from "./reading-position.js";
 import { plural } from "./session-format.js";
-import { anchorFold, bubbleWidth, selectedId, transcript } from "./state.js";
+import {
+  anchorFold,
+  bubbleWidth,
+  docWidth,
+  endInView,
+  foldAnchor,
+  readingWidth,
+  redesign,
+  selectedId,
+  transcript,
+  transcriptFresh,
+} from "./state.js";
 import { fmtGap } from "/time-ago.js";
-import { toolLabel } from "/tool-label.js";
-import { fmtElapsed, isIdlePing, senderName, StepRows, Turn, useTick } from "./turn.js";
+import { workWords } from "/tool-label.js";
+import { fmtElapsed, isIdlePing, LiveHead, senderName, StepRows, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
 /** @typedef {import("./exchanges.js").Exchange} Exchange */
@@ -103,11 +115,12 @@ function useOpen(/** @type {string} */ key, /** @type {Hit} */ reveal) {
 // only, so it holds still while they run.
 /** @param {{ ex: Exchange, k: string, ms: number, spans: [number, number][], waiting: number, searchHit: Hit }} props */
 function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
-  const [open, setOpen] = useOpen(k, searchHit);
+  const [opened, setOpen] = useOpen(k, searchHit);
   const steps = buildSteps(
     ex.segs.map((sg) => ({ items: sg.work, end: sg.end })),
     spans,
   );
+  const open = opened && steps.length > 0;
   const head = waiting ? [`Waiting on ${plural(waiting, "background task")}`, dur(ms)] : [dur(ms) && `Worked ${dur(ms)}`];
   const bits = [...head, steps.length && plural(steps.length, "step")].filter(Boolean);
   if (!ex.work.length && !waiting) return null;
@@ -117,8 +130,8 @@ function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
     setOpen(!open);
   };
   return html`<div class=${`wfold-wrap${open ? " open" : ""}`}>
-    <div class="wfold" onClick=${toggle}>
-      <span>${bits.join(" · ")}</span><span class=${`chev${open ? " open" : ""}`}></span>
+    <div class=${`wfold${steps.length ? "" : " still"}`} onClick=${steps.length ? toggle : undefined}>
+      <span>${bits.join(" · ")}</span>${steps.length > 0 && html`<span class=${`chev${open ? " open" : ""}`}></span>`}
     </div>
     ${open && html`<div class="wfold-body"><${Steps} steps=${steps} k=${k} searchHit=${searchHit} /></div>`}
   </div>`;
@@ -127,12 +140,20 @@ function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
 // Where each header was on screen before it opened: closing puts it back there.
 /** @type {Map<string, number>} */
 const preOpen = new Map();
+// A newer reply mustn't fold the one being read: read with the thread's end out of view, it stays until you
+// leave the session. A copy not yet confirmed can be several replies behind, and nobody has read far in it.
+/** @type {Map<string, string>} */
+const newestShown = new Map(); // by exchange
+/** @type {Set<string>} */
+const stayed = new Set();
 // Keyed on the selected session, not on Thread unmounting: Detail remounts Thread
 // mid-session (a search jump's split thread rejoining), which must not fold anything.
 effect(() => {
   void selectedId.value;
   openByKey.clear();
   preOpen.clear();
+  newestShown.clear();
+  stayed.clear();
 });
 // `tapped`: where the tap landed, for closing what opened by itself (nothing recorded).
 function anchorToggle(
@@ -143,6 +164,19 @@ function anchorToggle(
 ) {
   if (opening) preOpen.set(key, el.getBoundingClientRect().top);
   anchorFold(el, opening ? undefined : (preOpen.get(key) ?? tapped));
+  if (opening) requestAnimationFrame(() => requestAnimationFrame(() => reveal(el)));
+}
+/** What just opened under `el` starts below the screen when the thread is at its end: scroll it in, with `el` still in view. @param {HTMLElement} el */
+function reveal(el) {
+  const root = el.closest(".scroll");
+  if (!root || !el.isConnected) return;
+  const view = root.getBoundingClientRect();
+  const head = el.getBoundingClientRect();
+  const body = el.parentElement?.getBoundingClientRect() ?? head;
+  const by = Math.min(body.bottom - view.bottom + underBox(root) + 12, (head.top - view.top) * 0.75);
+  if (by < 1 || view.bottom - head.bottom > view.height / 3) return;
+  foldAnchor.el = null; // it held the header where it was
+  root.scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
 }
 
 /** @param {{ steps: StepData[], k: string, searchHit: Hit, live?: boolean }} props */
@@ -154,7 +188,7 @@ function Steps({ steps, k, searchHit, live = false }) {
     const at = st.items[0]?.i ?? -1;
     if (!st.note && !toolUses(st.items).length)
       return html`<div class="step event" key=${at}><${Plain} items=${st.items} searchHit=${hit} /></div>`;
-    return html`<${Step} key=${at} st=${st} k=${`${k}:${at}`} searchHit=${hit} running=${live && last} start=${steps.length <= 3 || (live && last)} />`;
+    return html`<${Step} key=${at} st=${st} k=${`${k}:${at}`} searchHit=${hit} running=${live && last} />`;
   });
 }
 
@@ -167,16 +201,15 @@ const callsOnly = (/** @type {Item[]} */ items) =>
             ...it,
             turn: {
               ...it.turn,
-              content: (it.turn.content || []).filter((b) => b.type !== "text" && !isHarnessCall(b)),
+              content: (it.turn.content || []).filter((b) => b.type !== "text" && b.type !== "thinking" && !isHarnessCall(b)),
             },
           }
         : it,
     )
     .filter((it) => it.turn.role !== "assistant" || it.turn.content.length);
 
-// A step of calls before any note is titled by a tally of its tools ("Bash ×3 · Read"), so no one
-// call is singled out.
-function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
+/** @param {{ note: string, items: Item[] }} st */
+function stepLabel(st) {
   // A note of only a code block or table previews as nothing: show its first source line.
   if (st.note)
     return (
@@ -186,24 +219,20 @@ function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
         .split("\n")
         .find((l) => l.trim() && !l.trim().startsWith("```"))
     );
-  /** @type {Map<string, number>} */
-  const counts = new Map();
-  for (const b of toolUses(callsOnly(st.items))) counts.set(b.name, (counts.get(b.name) || 0) + 1);
-  return [...counts].map(([name, c], i) => html`${i ? " · " : ""}<span class="call-name">${name}</span>${c > 1 ? ` ×${c}` : ""}`);
+  return workWords(toolUses(callsOnly(st.items)));
 }
 
-// An open step's one-line bar pins under the fold header only once the step's own head has
-// scrolled away.
-/** @param {{ st: StepData, k: string, searchHit: Hit, running: boolean, start: boolean }} props */
-function Step({ st, k, searchHit, running, start }) {
+// An open step's one-line bar takes over from the note's first line, the moment that would slide under the
+// fold's header: a long note is what needs its toggle in reach.
+/** @param {{ st: StepData, k: string, searchHit: Hit, running: boolean }} props */
+function Step({ st, k, searchHit, running }) {
   const [override, set] = useState(/** @type {boolean | null} */ (null));
   // Settled when the step first draws: a later step arriving never closes one under the reader,
   // nor does the live row turning into its Worked row.
-  const [startOpen] = useState(() => openByKey.get(k) ?? start);
+  const [startOpen] = useState(() => openByKey.get(k) ?? false);
   const open = override ?? (!!searchHit || startOpen);
   openByKey.set(k, open);
   const calls = callsOnly(st.items);
-  const failed = countFailed(calls);
   const noteHit = searchHit && searchHit.index === st.items[0]?.i && searchHit;
   const head = useRef(/** @type {HTMLDivElement | null} */ (null));
   const pin = useRef(/** @type {HTMLDivElement | null} */ (null));
@@ -216,11 +245,7 @@ function Step({ st, k, searchHit, running, start }) {
     if (!open || !el || !root) return setStuck(false);
     const check = () => {
       const p = pin.current;
-      if (p)
-        setStuck(
-          el.getBoundingClientRect().bottom - 8 < p.getBoundingClientRect().bottom &&
-            p.getBoundingClientRect().top > el.getBoundingClientRect().top,
-        );
+      if (p) setStuck(p.getBoundingClientRect().top - el.getBoundingClientRect().top > 0.5);
     };
     check();
     root.addEventListener("scroll", check, { passive: true });
@@ -242,41 +267,53 @@ function Step({ st, k, searchHit, running, start }) {
     const el = note.current;
     if (el) setCut(el.scrollHeight > el.clientHeight + 1);
   });
-  // The two-line preview drops code blocks and tables: a note with one always opens.
+  // The preview drops code blocks and tables: a note with one always opens.
   const opens = n > 0 || cut || /^\s*(```|\|)/m.test(st.note) || (open && !!st.note);
-  const meta = html`<span class="step-meta">${running ? html`<span class="ldot"></span>` : ""}${
-    st.ms >= 60_000 ? html`<span class="step-time">${dur(st.ms)}</span>` : ""
-  }${
-    n && st.note
-      ? html`<span class="step-badge">${plural(n, "call")}${failed ? html`<span class="bad"> · ${failed} failed</span>` : ""}</span>`
-      : failed
-        ? html`<span class="step-fail">${failed} failed</span>`
-        : ""
-  }</span><span class=${`chev${open ? " open" : ""}${opens ? "" : " ghost"}`}></span>`;
-  const right = html`<span class="step-right">${meta}</span>`;
+  const doing = running ? calls.findLast((it) => toolUses([it]).some((b) => !b.result)) : undefined;
+  useTick(!!doing);
+  const since = doing ? Date.parse(doing.turn.at ?? "") : NaN;
+  const lasting = (Date.now() - since) / 1000 >= 5 ? fmtElapsed(Math.floor((Date.now() - since) / 1000)) : "";
+  const said = [
+    doing ? workWords(toolUses([doing]).filter((b) => !b.result)) : st.note && workWords(toolUses(calls)),
+    doing ? lasting : st.ms >= 60_000 && dur(st.ms),
+  ].filter(Boolean);
+  const did = said.length > 0 && html`<span class=${`step-did${doing ? " now" : ""}`}>${said.join(" · ")}</span>`;
+  const chev = opens && html`<span class=${`chev${open ? " open" : ""}`}></span>`;
   const label = stepLabel(st);
-  return html`<div class=${`step${open ? " open" : ""}${running ? " running" : ""}${failed ? " failed" : ""}${st.note ? "" : " bare"}${opens ? "" : " still"}`}>
-    ${open && html`<div ref=${pin} class=${`step-pin${stuck ? " on" : ""}`} onClick=${toggle}><span class="step-note">${label}</span>${right}</div>`}
+  const only = !st.note && n === 1;
+  return html`<div class=${`step${open ? " open" : ""}${running ? " running" : ""}${st.note ? "" : " bare"}${opens ? "" : " still"}`}>
+    ${open && html`<div ref=${pin} class=${`step-pin${stuck ? " on" : ""}`} onClick=${toggle}><span class="step-note">${label}</span>${chev}</div>`}
     <div class="step-head" ref=${head} onClick=${opens ? toggle : undefined}>
-      ${
-        open && st.note
-          ? html`<div class="step-doc">${right}${withMatch(html`<${Doc} onTap=${assistantTap} text=${st.note} width=${bubbleWidth.value} />`, noteHit, "note")}</div>`
-          : html`<span class="step-note" ref=${note}>${label}</span>${right}`
-      }
+      <div class="step-words">
+        ${
+          st.note && (open || running)
+            ? html`<div class="step-doc">${withMatch(html`<${Doc} onTap=${assistantTap} text=${st.note} width=${bubbleWidth.value} />`, noteHit, "note")}</div>`
+            : html`<span class="step-note" ref=${note}>${label}</span>`
+        }${did}
+      </div>
+      ${chev}
     </div>
     ${
       open &&
       n > 0 &&
-      html`<div class="step-body"><div class="step-calls"><${StepRows.Provider} value=${true}><${Plain} items=${calls} searchHit=${noteHit ? null : searchHit} /></${StepRows.Provider}></div></div>`
+      html`<div class="step-body"><div class=${`step-calls${only ? " only" : ""}`}><${StepRows.Provider} value=${only ? "only" : "row"}><${Plain} items=${calls} searchHit=${noteHit ? null : searchHit} /></${StepRows.Provider}></div></div>`
     }
   </div>`;
 }
 
-// Waiting on you, the latest note shows whole: it's what you decide on.
-/** @param {{ ex: Exchange, k: string, needsYou: boolean, width: number, searchHit: Hit }} props */
-function LiveWork({ ex, k, needsYou, width, searchHit }) {
-  const [open, setOpen] = useOpen(k, searchHit);
-  const t = transcript.value;
+/** What Claude is running, or ran last: it stays while Claude thinks, so the row doesn't blink. @param {Item[]} items */
+function latestWork(items) {
+  const calls = toolUses(callsOnly(items).slice(-1));
+  const pending = calls.filter((b) => !b.result);
+  return workWords(pending.length ? pending : calls);
+}
+
+// Its latest note shows whole under the row, where the reply will stand: when the turn ends the row says Worked and
+// nothing moves. The row says what Claude is running.
+/** @param {{ ex: Exchange, k: string, needsYou: boolean, width: number, searchHit: Hit, agent: boolean }} props */
+function LiveWork({ ex, k, needsYou, width, searchHit, agent }) {
+  const [opened, setOpen] = useOpen(k, searchHit);
+  const t = agent ? null : transcript.value; // its pending call and last prompt are the session's
   const segs = ex.segs;
   const now0 = segs.at(-1);
   const fallback = t && t.lastPromptAt ? Date.parse(t.lastPromptAt) : NaN;
@@ -295,7 +332,8 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   );
   const before = segs.length > 1 ? workedMs({ ...ex, segs: segs.slice(0, -1) }, spans) : 0;
   const running = now - start - waitedWithin(spans, start, now);
-  const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor(((Number.isNaN(before) ? 0 : before) + running) / 1000)));
+  const active = Math.max(0, (Number.isNaN(before) ? 0 : before) + running);
+  const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.floor(active / 1000));
   const steps = buildSteps(
     [
       ...segs.slice(0, -1).map((sg) => ({ items: sg.work, end: sg.end })),
@@ -303,98 +341,38 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
     ],
     spans,
   );
-  // The newest call, or the last finished one, dimmed, so the line never empties between calls.
-  /** @type {{ name: string, detail: string, desc: string, at: number, live: boolean, failed: boolean | undefined } | null} */
-  let cur = null;
-  const desc = (/** @type {{ description?: string }} */ inp, /** @type {string} */ name) => (name === "Bash" && inp.description) || "";
-  for (const it of liveBody)
-    for (const b of toolUses([it]))
-      cur = {
-        name: b.name,
-        detail: toolLabel(b.input || {}, t?.cwd),
-        desc: desc(b.input || {}, b.name),
-        at: it.turn.at ? Date.parse(it.turn.at) : NaN,
-        live: !b.result,
-        failed: b.result && !b.result.ok,
-      };
-  if (pt && !answered)
-    cur = {
-      name: pt.name,
-      detail: toolLabel(pt, t?.cwd),
-      desc: desc(pt, pt.name),
-      at: cur && cur.live ? cur.at : NaN,
-      live: true,
-      failed: false,
-    };
-  const callFor = cur && cur.live && !Number.isNaN(cur.at) ? Math.floor((now - cur.at) / 1000) : 0;
+  const last = steps.at(-1);
+  const count = steps.length - (last?.note && !callsOnly(last.items).length ? 1 : 0); // the note shown under the row isn't a step yet
+  const open = opened && count > 0;
   let note = "";
+  let since = 0; // the calls after it
   for (const it of liveBody) {
-    if (it.turn.role !== "assistant") continue;
-    for (const b of it.turn.content || []) if (b.type === "text" && b.text.trim()) note = b.text;
+    const said = noteOf(it.turn);
+    if (said) [note, since] = [said, 0];
+    since += toolUses(callsOnly([it])).length;
   }
-  const slash = cur ? cur.detail.lastIndexOf("/") : -1;
+  // The first is what the note under the row has just announced: said twice, it only gets in the way.
+  const announced = !!note && since <= 1;
+  const doing = !needsYou && !announced && latestWork(liveBody.filter((it) => toolUses(callsOnly([it])).length));
   const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
     const at = e.currentTarget;
-    anchorToggle(k, at, !open, at.getBoundingClientRect().top);
+    const root = at.closest(".scroll");
+    // At the thread's end the latest message holds its place and the steps before it come in above, as Detail
+    // follows the end. Further up the row does.
+    const following = root && root.scrollHeight - root.scrollTop - root.clientHeight < 16;
+    if (!following) anchorToggle(k, at, !open, at.getBoundingClientRect().top);
     setOpen(!open);
   };
-  const toolLine =
-    cur &&
-    !needsYou &&
-    (cur.desc
-      ? html`<div class=${`live-tool desc${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
-          <span class="lt-name">${cur.name}</span><span class="lt-desc">${cur.desc}</span>${callFor >= 30 && html`<span class="lt-time">· ${fmtElapsed(callFor)}</span>`}
-        </div>`
-      : html`<div class=${`live-tool${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
-          <span class="lt-name">${cur.name}</span>
-          ${
-            slash < 0
-              ? html`<span class="lt-path"><span class="lt-dir lt-text">${cur.detail}</span></span>`
-              : html`<span class="lt-path"><span class="lt-dir">${slash >= 0 ? cur.detail.slice(0, slash + 1) : ""}</span><span class="lt-base">${slash >= 0 ? cur.detail.slice(slash + 1) : cur.detail}</span></span>`
-          }${callFor >= 30 && html`<span class="lt-time">· ${fmtElapsed(callFor)}</span>`}
-        </div>`);
-  const noteLine = !open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`;
-  // An open step's bar pins under this header, so it needs the header's height.
-  const wrap = useRef(/** @type {HTMLDivElement | null} */ (null));
-  // While the running call's own row is on screen, the header leaves that call out.
-  const [rowSeen, setRowSeen] = useState(false);
-  useLayoutEffect(() => {
-    const w = wrap.current;
-    const tap = w && w.querySelector(".live-tap");
-    if (!w || !(tap instanceof HTMLElement)) return;
-    const ro = new ResizeObserver(() => w.style.setProperty("--live-h", `${tap.offsetHeight}px`));
-    ro.observe(tap);
-    return () => ro.disconnect();
-  }, []);
-  useLayoutEffect(() => {
-    const w = wrap.current;
-    const root = w && w.closest(".scroll");
-    if (!open || !w || !root) return setRowSeen(false);
-    const check = () => {
-      const rows = w.querySelectorAll(".step.running .tool");
-      const row = rows[rows.length - 1];
-      const tap = w.querySelector(".live-tap");
-      if (!row || !tap) return setRowSeen(false);
-      const r = row.getBoundingClientRect();
-      setRowSeen(r.top >= tap.getBoundingClientRect().bottom && r.bottom <= root.getBoundingClientRect().bottom);
-    };
-    check();
-    root.addEventListener("scroll", check, { passive: true });
-    return () => root.removeEventListener("scroll", check);
-  });
-  return html`<div ref=${wrap} class=${`live-wrap${needsYou ? " waiting" : ""}${open ? " open" : ""}`}>
-    <div class="live-tap" onClick=${toggle}>
-      <div class="live-head">
-        <span class="ldot"></span>
-        <span class="live-state">${needsYou ? "Needs you" : "Working"}</span>
-        <span class="live-meta">${[elapsed, steps.length && plural(steps.length, "step")].filter(Boolean).join(" · ")}</span>
-        <span class=${`chev${open ? " open" : ""}`}></span>
-      </div>
-      ${noteLine}${!rowSeen && toolLine}
+  // A message with calls after it is the card's last step. One without isn't a step yet: it may be the reply.
+  const inCard = open && count === steps.length;
+  return html`<div class=${`live-wrap${needsYou ? " waiting" : ""}${open ? " open" : ""}`}>
+    <div class=${`live-tap${count > 0 ? "" : " still"}`} onClick=${count > 0 ? toggle : undefined}>
+      <${LiveHead} state=${needsYou ? (redesign.value ? "Worked" : "Needs you") : "Working"} meta=${[needsYou && active >= 60_000 ? dur(active) : elapsed, !doing && (needsYou || !announced) && count && plural(count, "step")].filter(Boolean).join(" · ")}>
+        ${doing && html`<span class="live-now">${doing}</span>`}${count > 0 && html`<span class=${`chev${open ? " open" : ""}`}></span>`}
+      <//>
     </div>
-    ${open && html`<div class="wfold-body"><${Steps} steps=${steps} k=${k} searchHit=${searchHit} live=${true} /></div>`}
-    ${!open && note && needsYou && html`<${Doc} onTap=${assistantTap} text=${note} width=${width} />`}
-  </div>`;
+    ${open && html`<div class="wfold-body"><${Steps} steps=${steps.slice(0, count)} k=${k} searchHit=${searchHit} live=${inCard} /></div>`}
+  </div>${note && !inCard && html`<${Doc} onTap=${assistantTap} text=${note} width=${width} />`}`;
 }
 
 // What woke a turn that isn't the exchange's first. A peer message's card and a failed task's
@@ -409,12 +387,13 @@ function Woke({ sg, newest = false }) {
 }
 
 // `hitIn(items)`: the search hit when it falls among those items.
-/** @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit }} o */
-function turnParts(sg, { woke, newest = false, width, hitIn }) {
+/** @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit, fold?: Markup | false }} o `fold`: the Worked row, over the newest reply */
+function turnParts(sg, { woke, newest = false, width, hitIn, fold }) {
   const k = sg.body[0]?.i ?? -1;
   return [
     woke && html`<${Woke} key=${`w${k}`} sg=${sg} newest=${newest} />`,
     sg.convo.length > 0 && html`<${Plain} key=${`c${k}`} items=${sg.convo} searchHit=${hitIn(sg.convo)} stamp=${woke} />`,
+    fold,
     sg.reply &&
       withMatch(html`<${Doc} key=${`d${k}`} onTap=${assistantTap} text=${sg.reply} width=${width} />`, hitIn(sg.replyItems), "reply"),
   ].filter(Boolean);
@@ -422,7 +401,7 @@ function turnParts(sg, { woke, newest = false, width, hitIn }) {
 
 /** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit }} props */
 function Earlier({ segs, k, width, hitIn }) {
-  const key = `${k}:earlier`;
+  const key = `${k}:${segs[0]?.body[0]?.i}`;
   // A hit in a turn's tool steps opens the Worked row, not this one.
   const [open, setOpen] = useOpen(key, segs.map((sg) => hitIn([...sg.convo, ...sg.replyItems])).find(Boolean) || false);
   const first = segs[0];
@@ -444,18 +423,34 @@ function Earlier({ segs, k, width, hitIn }) {
         class=${`chev${open ? " open" : ""}`}
       ></span>
     </div>
-    ${open && html`<div class="earlier-body">${segs.flatMap((sg, n) => turnParts(sg, { woke: n > 0, width, hitIn }))}</div>`}
+    ${open && html`<div class="earlier-body">${segs.flatMap((sg) => turnParts(sg, { woke: true, width, hitIn }))}</div>`}
   </div>`;
 }
 
-/** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit }} props */
-function Replies({ segs, k, width, hitIn }) {
-  const { earlier, latest } = foldEarlier(segs);
-  const folded = earlier.length > 0;
-  return [
-    folded && html`<${Earlier} key="earlier" segs=${earlier} k=${k} width=${width} hitIn=${hitIn} />`,
-    ...latest.flatMap((sg, n) => turnParts(sg, { woke: folded || n > 0, newest: folded && n === 0, width, hitIn })),
-  ].filter(Boolean);
+const replyId = (/** @type {string} */ k, /** @type {Seg} */ sg) => `${k}:${sg.body[0]?.i}`;
+/** @param {string} k @param {Seg | undefined} newest */
+function noteNewest(k, newest) {
+  if (!newest || !transcriptFresh.peek()) return void newestShown.delete(k);
+  const was = newestShown.get(k);
+  const now = replyId(k, newest);
+  if (was && was !== now && !endInView.peek()) stayed.add(was);
+  newestShown.set(k, now);
+}
+
+/** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit, fold?: Markup }} props */
+function Replies({ segs, k, width, hitIn, fold }) {
+  const newest = segs.findLast((sg) => sg.reply);
+  noteNewest(k, newest);
+  const runs = replyRuns(segs, (sg) => stayed.has(replyId(k, sg)));
+  const first = runs[0]?.segs[0]?.body[0];
+  const parts = runs.flatMap((run) =>
+    run.folds
+      ? [html`<${Earlier} key=${`e${run.segs[0]?.body[0]?.i}`} segs=${run.segs} k=${k} width=${width} hitIn=${hitIn} />`]
+      : run.segs.flatMap((sg) =>
+          turnParts(sg, { woke: sg.body[0] !== first, newest: sg === newest, width, hitIn, fold: sg === newest && fold }),
+        ),
+  );
+  return newest ? parts : [...parts, fold];
 }
 
 // What the live row folds: every finished turn's work, then all of the running turn's but what
@@ -466,70 +461,97 @@ const liveItems = (/** @type {Exchange} */ ex) => {
 };
 
 /**
- * `items` are the visible turns with their branch indices. `live`: the session's current turn sits
+ * `items` are the visible turns with their branch indices, `earlier` those before them. `live`: the session's current turn sits
  * in the last exchange (`liveOwned`). `background`: the live tasks Claude waits on, by launching
  * call and start in ms (`waitingOn`).
- * @param {{ items: Item[], live: boolean, beforeLive: Markup | false | null, needsYou: boolean, upBy: Map<number, number>,
- *   editAfter: boolean[], partial: boolean, searchHit: SearchHit | null, background: { id?: string, at: number }[] | null }} props
+ * `going`: what is on its way to Claude, as the last exchange; `goingAt`: when it was sent, if it opens one.
+ * `agent`: a subagent's thread, by its id, with its first prompt drawn by `brief`.
+ * @param {{ items: Item[], earlier?: Item["turn"][], live: boolean, beforeLive: Markup | false | null, needsYou: boolean, upBy: Map<number, number>,
+ *   editAfter: boolean[], partial: boolean, searchHit: SearchHit | null, background: { id?: string, at: number }[] | null, agent?: string, brief?: (turn: Item["turn"]) => Markup, going?: Markup | false, goingAt?: number | null }} props
  */
-export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, partial, searchHit, background }) {
+export function Thread({
+  items: all,
+  earlier = [],
+  live,
+  beforeLive,
+  needsYou,
+  upBy,
+  editAfter,
+  partial,
+  searchHit,
+  background,
+  agent,
+  brief,
+  going = false,
+  goingAt = null,
+}) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
-  const [width, setWidth] = useState(0);
+  const [width, setWidth] = useState(readingWidth.px);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setWidth(el.clientWidth);
+    const measure = () => setWidth((readingWidth.px = el.clientWidth));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const drawn = (/** @type {Item["turn"]} */ turn) => !turn.teammate?.length || !turn.teammate.every(isIdlePing);
+  const items = all.filter(({ turn }) => drawn(turn));
   const exs = exchanges(items, isPromptTurn);
   const spans = waitSpans(items.map((x) => x.turn));
   const hitIn = (/** @type {Item[]} */ group) => searchHit && group.some(({ i }) => i === searchHit.index) && searchHit;
-  const docWidth = Math.max(0, width - 8); // .doc's side padding
-  const sid = selectedId.value;
+  const wide = docWidth(width);
+  const sid = agent ?? selectedId.value;
+  // The first one's time shows or not by what is really before it, or it would go as that is drawn.
+  const before = earlier.findLast((turn) => !!turn.at && drawn(turn))?.at;
   /** @type {number | null} */
-  let prevAt = null;
+  let prevAt = before ? Date.parse(before) : null;
+  /** @param {number} at */
+  const stamp = (at) =>
+    !Number.isNaN(at) && (prevAt === null || at - prevAt > 5 * 60_000) ? html`<div class="timegap">${fmtGap(at)}</div>` : null;
   return html`<div ref=${ref} class="reports">
-    ${exs.map((ex, n) => {
-      const key = `${sid}:${ex.prompt ? ex.prompt.i : `x${n}`}`;
-      const isLast = n === exs.length - 1;
-      const at = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
-      const gap =
-        !Number.isNaN(at) && (prevAt === null || at - prevAt > 5 * 60_000) ? html`<div class="timegap">${fmtGap(at)}</div>` : null;
-      const stamps = [ex.prompt, ...ex.body]
-        .filter((it) => it !== null)
-        .map((it) => (it.turn.at ? Date.parse(it.turn.at) : NaN))
-        .filter((v) => !Number.isNaN(v));
-      const lastStamp = stamps.at(-1);
-      if (lastStamp !== undefined) prevAt = lastStamp;
-      const pi = ex.prompt ? ex.prompt.i : -1;
-      const promptHit = searchHit?.index === pi;
-      // While the copy is a tail slice, offer no rewind: the floor it would set is an
-      // absolute index, wrong the moment the full branch replaces the slice.
-      const prompt =
-        ex.prompt &&
-        withMatch(
-          html`<${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} />`,
-          promptHit && searchHit,
-          "prompt",
-        );
-      if (live && isLast) {
-        const done = ex.segs.slice(0, -1);
-        const now = ex.segs.at(-1);
-        return html`<div class="ex" key=${key}>
-          ${gap}${prompt}<${Replies} segs=${done} k=${key} width=${docWidth} hitIn=${hitIn} />
+    ${[
+      ...exs.map((ex, n) => {
+        const key = `${sid}:${ex.prompt ? ex.prompt.i : `x${n}`}`;
+        const isLast = n === exs.length - 1;
+        const at = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
+        const gap = stamp(at);
+        const stamps = [ex.prompt, ...ex.body]
+          .filter((it) => it !== null)
+          .map((it) => (it.turn.at ? Date.parse(it.turn.at) : NaN))
+          .filter((v) => !Number.isNaN(v));
+        const lastStamp = stamps.at(-1);
+        if (lastStamp !== undefined) prevAt = lastStamp;
+        const pi = ex.prompt ? ex.prompt.i : -1;
+        const promptHit = searchHit?.index === pi;
+        // While the copy is a tail slice, offer no rewind: the floor it would set is an
+        // absolute index, wrong the moment the full branch replaces the slice.
+        const prompt =
+          ex.prompt &&
+          withMatch(
+            brief && n === 0
+              ? brief(ex.prompt.turn)
+              : html`<${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} />`,
+            promptHit && searchHit,
+            "prompt",
+          );
+        if (live && isLast) {
+          const done = ex.segs.slice(0, -1);
+          const now = ex.segs.at(-1);
+          return html`<div class="ex" key=${key}>
+          ${gap}${prompt}<${Replies} segs=${done} k=${key} width=${wide} hitIn=${hitIn} />
           ${now && now.convo.length > 0 && html`<${Plain} items=${now.convo} searchHit=${hitIn(now.convo)} />`}
-          ${beforeLive}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${docWidth} searchHit=${hitIn(liveItems(ex))} />
+          ${beforeLive}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${wide} searchHit=${hitIn(liveItems(ex))} agent=${!!agent} />
         </div>`;
-      }
-      const next = exs[n + 1];
-      const waiting = background && background.length ? waitingOn(ex, next ? next.start : Infinity, background) : 0;
-      return html`<div class="ex" key=${key} data-report=${reportKey(ex)}>
-        ${gap}${prompt}<${Replies} segs=${ex.segs} k=${key} width=${docWidth} hitIn=${hitIn} />
-        <${WorkFold} ex=${ex} k=${key} ms=${workedMs(ex, spans)} spans=${spans} waiting=${waiting} searchHit=${hitIn(ex.work)} />
+        }
+        const next = exs[n + 1];
+        const waiting = background && background.length ? waitingOn(ex, next ? next.start : Infinity, background) : 0;
+        return html`<div class="ex" key=${key} data-report=${reportKey(ex)}>
+        ${gap}${prompt}<${Replies} segs=${ex.segs} k=${key} width=${wide} hitIn=${hitIn} fold=${html`<${WorkFold} key="work" ex=${ex} k=${key} ms=${workedMs(ex, spans)} spans=${spans} waiting=${waiting} searchHit=${hitIn(ex.work)} />`} />
       </div>`;
-    })}
+      }),
+      going && html`<div class="ex going" key="going">${goingAt != null && stamp(goingAt)}${going}</div>`,
+    ]}
   </div>`;
 }

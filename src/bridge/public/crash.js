@@ -64,7 +64,7 @@ export function reportGate() {
 }
 
 /** @type {Record<ClientScreen, true>} */
-const SCREENS = { session: true, shell: true, "new-session": true, history: true, home: true };
+const SCREENS = { session: true, "new-session": true, history: true, home: true };
 /** @param {unknown} s @returns {s is ClientScreen} */
 const isScreen = (s) => typeof s === "string" && Object.hasOwn(SCREENS, s);
 

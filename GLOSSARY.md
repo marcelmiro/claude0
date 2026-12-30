@@ -38,7 +38,7 @@ A read-only look at a session's conversation from the sidebar, without resuming 
 _Avoid_: peek (the retired provisional resume)
 
 **Restore**:
-Resuming an archived session in a new tmux window (`claude --resume`), waking it back to live.
+Resuming an archived session in a new tmux window (`claude --resume`), waking it back to live. In portkey a message to it does this; its Restore verb only puts the row back in Needs you.
 _Avoid_: resume (reserved for Claude's own CLI flag), reopen
 
 **Restore states**:

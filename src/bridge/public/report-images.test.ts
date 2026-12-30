@@ -26,7 +26,13 @@ test("the report link leaves the caption positions, markdown and final status in
   expect(reportParts(url, origin)?.parts).toEqual([]);
 });
 
-test("only a bare same-origin link illustrates a reply", () => {
+test("a second Portkey on the host draws the images of a link to the first", () => {
+  const reply = "Figure 1. Before\n\n" + url;
+  expect(reportParts(reply, "https://vm.example.ts.net:23069")).toEqual(reportParts(reply, origin));
+  expect(reportParts(reply, origin)?.id).toBe(id);
+});
+
+test("only a bare link to this host illustrates a reply", () => {
   for (const text of [
     "Figure 1. No link",
     url + "x",
@@ -43,10 +49,10 @@ test("only a bare same-origin link illustrates a reply", () => {
     expect(reportParts(text, origin)).toBeNull();
 });
 
-// The report page has no way back, so a report link left in prose must not replace the app.
-test("a report link left in prose opens in a new tab; other links don't", () => {
+// In the app's own window there is no way back.
+test("a link in a reply opens beside the app", () => {
   for (const text of ["See " + url, "- " + url, "[link](" + url + ")"]) expect(md(text)).toContain('target="_blank"');
-  expect(md("[docs](https://example.com/docs)")).not.toContain("target=");
+  expect(md("[docs](https://example.com/docs)")).toContain('target="_blank"');
 });
 
 test("the report link is found in an earlier reply of a prompt, not only its newest", () => {

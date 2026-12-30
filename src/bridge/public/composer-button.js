@@ -1,9 +1,12 @@
-/** The composer's one button: docs/portkey.md § Composer button. */
+/** The message box's one button: docs/portkey.md § Composer button. */
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "./markup.js";
-import { dtrace, micLevel } from "./dictation.js";
+import { keyHoldProps } from "./hold.js";
+import { dtrace } from "./dictation.js";
 
 const CB_HOLD_MS = 260;
+const BOX_PAD = 5; // from the button to the message box's outer edge
+const SAME_TAP_MS = 400; // a second tap this soon was meant for what the button was
 export const CB_ICONS = {
   mic: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -12,6 +15,8 @@ export const CB_ICONS = {
   clip: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" />
   </svg>`,
+  up: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6" /></svg>`,
+  check: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>`,
   slash: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 4L9 20" /></svg>`,
 };
 
@@ -29,19 +34,25 @@ function keepKeyboardDown() {
   setTimeout(() => document.removeEventListener("focusin", onFocus, true), 600);
 }
 /**
- * @param {{ face: string, cleaning: boolean, recLabel: string, canDictate: boolean, disabled: boolean, canClear: boolean,
- *   pins: string[], onDictate: () => void, onClear: () => void, onSkill: (name: string) => void, onAllSkills: () => void,
- *   onFiles: (files: File[]) => void }} props
+ * @param {{ face: string, cleaning: boolean, drafted: boolean, sending: boolean, answerReady: boolean, canDictate: boolean, disabled: boolean,
+ *   canClear: boolean, canStop: boolean, pins: string[], onSend: () => void, onDictate: () => void, onStop: () => void, onClear: () => void,
+ *   onSkill: (name: string) => void, onAllSkills: () => void, onFiles: (files: File[]) => void }} props
+ *   `face`: the dictation's. `sending`: the message before is still on its way. `answerReady`: letting go of the swipe sends the answer on offer
  */
 export function ComposerButton({
   face,
   cleaning,
-  recLabel,
+  drafted,
+  sending,
+  answerReady,
   canDictate,
   disabled,
   canClear,
+  canStop,
   pins,
+  onSend,
   onDictate,
+  onStop,
   onClear,
   onSkill,
   onAllSkills,
@@ -52,8 +63,6 @@ export function ComposerButton({
   const [muted, setMuted] = useState(false);
   const [armed, setArmed] = useState(/** @type {{ x: number, y: number } | null} */ (null)); // lifted on Attach, waiting for the tap that opens the picker
   const wrapRef = useRef(/** @type {HTMLDivElement | null} */ (null));
-  // Set straight on the element: a re-render per frame would redraw the whole composer.
-  useEffect(() => micLevel.subscribe((v) => wrapRef.current && wrapRef.current.style.setProperty("--lvl", v.toFixed(3))), []);
   const menuRef = useRef(/** @type {HTMLDivElement | null} */ (null));
   const fileRef = useRef(/** @type {HTMLInputElement | null} */ (null));
   const switchRef = useRef(/** @type {HTMLInputElement | null} */ (null));
@@ -63,6 +72,12 @@ export function ComposerButton({
     ),
   );
   const live = face !== "idle";
+  const job = live ? face : drafted ? "send" : "dictate";
+  // Sent, the button is the mic: the second half of a double tap would start a recording.
+  const sent = useRef({ job, at: -SAME_TAP_MS });
+  useEffect(() => {
+    sent.current = { job, at: sent.current.job === "send" && job === "dictate" ? performance.now() : -SAME_TAP_MS };
+  }, [job]);
   const inert = disabled && !live;
   const center = () => {
     const el = wrapRef.current;
@@ -82,9 +97,9 @@ export function ComposerButton({
     const layer = m.parentElement.getBoundingClientRect();
     const vv = window.visualViewport;
     const visTop = (vv ? vv.pageTop - window.scrollY : 0) + 8;
-    m.classList.toggle("dense", m.offsetHeight > r.top - 10 - visTop);
-    m.style.left = Math.max(6, r.left - 2) - layer.left + "px";
-    m.style.top = Math.max(visTop, r.top - 10 - m.offsetHeight) - layer.top + "px";
+    m.classList.toggle("dense", m.offsetHeight > r.top - BOX_PAD - 8 - visTop);
+    m.style.left = Math.max(6, r.right + BOX_PAD - m.offsetWidth) - layer.left + "px";
+    m.style.top = Math.max(visTop, r.top - BOX_PAD - 8 - m.offsetHeight) - layer.top + "px";
   }, [menu]);
   const close = () => {
     setMenu(null);
@@ -101,19 +116,26 @@ export function ComposerButton({
     clearTimeout(s.timer);
     setMenu("drag");
   }
-  // `before`: what had focus at pointerdown. A dictate tap closes the keyboard: left up, iOS laid the
-  // page out as if it were down, so it covered half the thread. iOS also raises it on a dictate tap
-  // now and then (cause unconfirmed), hence keepKeyboardDown.
-  /** @param {Element | null} [before] */
+  /** @param {Element | null} [before] what had focus at pointerdown */
   function tap(before) {
+    if (performance.now() - sent.current.at < SAME_TAP_MS) return;
+    if (job === "send") return onSend();
     if (!(live || canDictate)) return setMenu("tap");
+    dictate(before);
+  }
+  // It closes the keyboard: left up, iOS laid the page out as if it were down, so it covered half the
+  // thread. iOS also raises it on a dictate tap now and then (cause unconfirmed), hence keepKeyboardDown.
+  /** @param {Element | null} [before] */
+  function dictate(before) {
     if (isTextField(before)) before.blur();
     keepKeyboardDown();
     onDictate();
   }
   // x, y: where the finger lifted, in the fixed layer's frame.
-  function fire(/** @type {string} */ act, x = 0, y = 0) {
+  function fire(/** @type {string} */ act, x = 0, y = 0, before = document.activeElement) {
     if (act === "clear") onClear();
+    else if (act === "stop") onStop();
+    else if (act === "dictate") dictate(before);
     // iOS opens a file picker only from a tap, never from a drag.
     else if (act === "attach") setArmed({ x, y });
     else if (act === "all") onAllSkills();
@@ -157,7 +179,7 @@ export function ComposerButton({
       opened: false,
       focused: document.activeElement,
     };
-    g.current.timer = setTimeout(open, CB_HOLD_MS);
+    if (!live) g.current.timer = setTimeout(open, CB_HOLD_MS);
   }
   /** @param {PointerEvent} e */
   function onPointerMove(e) {
@@ -166,8 +188,8 @@ export function ComposerButton({
     const dx = e.clientX - s.x0;
     const dy = e.clientY - s.y0;
     if (!s.moved && Math.hypot(dx, dy) > 10) s.moved = true;
-    // Any upward lean, not near-vertical: the rows sit up and to the right, so a flick at a pin leans
-    // right.
+    // Any upward lean, not near-vertical: the rows sit up and to the left, so a flick at a pin leans
+    // left.
     if (!s.opened && s.moved && dy < 0) open();
     if (!s.opened || !menuRef.current) return;
     const row = rowAt(e.clientX, e.clientY);
@@ -184,13 +206,17 @@ export function ComposerButton({
     g.current = null;
     if (!s) return;
     clearTimeout(s.timer);
-    if (!s.opened) return s.moved ? undefined : tap(s.focused);
+    const r = center()?.r;
+    const onButton = !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!s.opened) return s.moved && !onButton ? undefined : tap(s.focused);
     const row = rowAt(e.clientX, e.clientY);
     close();
+    // A thumb that slid a little while it tapped opened the menu for a moment.
+    if (!row && onButton && performance.now() - s.t0 < CB_HOLD_MS) return tap(s.focused);
     if (!row) return;
     const layer = row.closest(".cblayer")?.getBoundingClientRect();
     if (!layer) return;
-    fire(row.dataset.act ?? "", e.clientX - layer.left, e.clientY - layer.top);
+    fire(row.dataset.act ?? "", e.clientX - layer.left, e.clientY - layer.top, s.focused);
   }
   function onPointerCancel() {
     resetSwitch();
@@ -224,25 +250,32 @@ export function ComposerButton({
     if (act === "attach") fileRef.current && fileRef.current.click();
     else if (act) fire(act);
   }
+  // Top to bottom, the row a slip can't reach first and the likeliest under the thumb. Always as many, so each keeps its place.
   const rows = [
-    { act: canClear ? "clear" : "", cls: canClear ? "danger" : "danger off", icon: "✕", label: "Clear" },
+    canStop && !canClear
+      ? { act: "stop", cls: "danger", icon: html`<i class="sq"></i>`, label: "Stop" }
+      : { act: canClear ? "clear" : "", cls: canClear ? "danger" : "danger off", icon: "✕", label: "Clear" },
     null,
     { act: "attach", icon: CB_ICONS.clip, label: "Attach" },
-    null,
     { act: "all", icon: "⋯", label: "All skills" },
     ...[...pins].reverse().map((p) => ({ act: p, cls: "skill", icon: CB_ICONS.slash, label: p })),
+    ...(canDictate ? [null, { act: "dictate", icon: CB_ICONS.mic, label: "Dictate" }] : []),
   ];
+  const sends = job === "send" || answerReady;
+  const look = live ? face : `grip${sends ? " go" : ""}${sending ? " sending" : ""}${cleaning ? " cleaning" : ""}`;
   const faceEl =
-    face === "rec" ? recLabel : face === "busy" || face === "warm" ? html`<span class="spin"></span>` : canDictate ? CB_ICONS.mic : "＋";
-  const label = live
-    ? face === "busy"
-      ? "Transcribing"
-      : face === "warm"
-        ? "Starting the mic"
-        : "Stop dictating"
-    : canDictate
-      ? "Dictate; hold for more"
-      : "Attach, clear and skills";
+    face === "rec"
+      ? CB_ICONS.check
+      : live
+        ? html`<span class="spin"></span>`
+        : sends
+          ? CB_ICONS.up
+          : canDictate
+            ? CB_ICONS.mic
+            : html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>`;
+  const LABELS = { rec: "Stop dictating", busy: "Transcribing", warm: "Starting the mic", send: "Send" };
+  const label =
+    Object.entries(LABELS).find(([k]) => k === job)?.[1] ?? (canDictate ? "Dictate; hold for more" : "Attach, clear and skills");
   return html`
     <div
       ref=${wrapRef}
@@ -254,13 +287,19 @@ export function ComposerButton({
       onContextMenu=${(/** @type {Event} */ e) => e.preventDefault()}
     >
       <button
-        class=${"cbtn " + face + (cleaning && face === "idle" ? " cleaning" : "") + (menu ? " open" : "")}
+        class=${`cbtn ${look}${menu ? " open" : ""}`}
         disabled=${inert}
         aria-label=${label}
+        aria-disabled=${sending && job === "send" ? "true" : null}
         onClick=${(/** @type {MouseEvent} */ e) => e.detail === 0 && !inert && tap() /* keyboard / VoiceOver activation */}
       >
         ${faceEl}
       </button>
+      ${
+        canStop &&
+        // Seen only while Escape is held: with a finger, Stop is in the menu.
+        html`<button class="stop" tabindex="-1" aria-label="Stop Claude" ...${keyHoldProps(true, onStop)}><i class="sq"></i></button>`
+      }
       <input ref=${switchRef} class="cbswitch" type="checkbox" switch tabindex="-1" aria-hidden="true" />
       <input
         ref=${fileRef}

@@ -2,14 +2,16 @@ import { createContext } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { attachedFileNames, compactSummaryBody, stripAttachmentPrefix } from "/message-text.js";
 import { fmtGap } from "/time-ago.js";
-import { editedPath, relPath, toolLabel } from "/tool-label.js";
+import { editedPath, relPath, toolLabel, toolWord } from "/tool-label.js";
 import { html, md } from "./markup.js";
 import { anchorFold, bubbleWidth, transcript } from "./state.js";
 import { commandBody, EDIT_TOOLS, turnMarkerText } from "./transcript.js";
+import { plural } from "./session-format.js";
 import { openAgent } from "./data.js";
 import { assistantTap, lpProps, lpStart, lpStartAsst, lpStartCopyOnly } from "./press.js";
-import { imageSrc, TranscriptImage } from "./images.js";
+import { FileMark, imageSrc, TranscriptImage } from "./images.js";
 import { traceCatch } from "./trace.js";
+import { sendingLabel } from "/wait-state.js";
 
 /**
  * @typedef {import("../../types").SlimTurn} TranscriptTurn
@@ -19,42 +21,30 @@ import { traceCatch } from "./trace.js";
  * @typedef {NonNullable<TranscriptTurn["teammate"]>[number]} TeammateMessage
  */
 
-export const BASH_CLAMP_LINES = 8;
-// Output is literal text, never markdown.
-/** @param {{ bash: NonNullable<TranscriptTurn["bash"]>, upCount: number, canCode: boolean }} props */
+/**
+ * A command of the user's own, with what it printed inside it: the last line, and the rest under it.
+ * Output is literal text, never markdown.
+ * @param {{ bash: NonNullable<TranscriptTurn["bash"]>, upCount: number, canCode: boolean }} props
+ */
 function BashTurn({ bash, upCount, canCode }) {
-  const [expanded, setExpanded] = useState(false);
-  const lines = bash.stdout ? bash.stdout.split("\n") : [];
-  const clamped = !expanded && lines.length > BASH_CLAMP_LINES;
-  const shown = clamped ? lines.slice(0, BASH_CLAMP_LINES).join("\n") : bash.stdout;
+  const [open, setOpen] = useState(false);
+  const printed = [bash.stdout, bash.stderr].map((s) => (s ?? "").trimEnd()).filter(Boolean);
+  const lines = printed.join("\n").split("\n");
+  const last = (printed[0] ?? "").split("\n").at(-1);
+  const more = lines.length > 1 || (last?.length ?? 0) > 60;
+  const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) =>
+    more && !e.target.closest(".bang-body") && setOpen(!open);
   return html`<div class="turn">
-    <div class="bang-cmd" ...${lpProps(lpStart("!" + bash.command, upCount, canCode))}>
-      <span class="glyph">!</span>${bash.command}
+    <div class=${`bang-cmd ran${more ? " more" : ""}${open ? " open" : ""}`} onClick=${toggle} ...${lpProps(lpStart("!" + bash.command, upCount, canCode))}>
+      <div class="bang-line"><span class="glyph">!</span>${bash.command}</div>
+      ${
+        printed.length > 0 &&
+        html`<div class="bang-foot"><span class="grow">${open ? "" : last}</span>${more && html`<span>${plural(lines.length, "line")}</span><span class=${`chev${open ? " open" : ""}`} aria-hidden="true"></span>`}</div>`
+      }
+      ${open && html`<div class="bang-body">${printed.map((text, i) => html`<pre key=${i}>${text}</pre>`)}</div>`}
     </div>
-    ${bash.stdout && html`<div class="bang-out"><pre>${shown}</pre></div>`}
-    ${
-      clamped &&
-      html`<div class="bang-more" onClick=${() => setExpanded(true)}>
-      … +${lines.length - BASH_CLAMP_LINES} lines
-    </div>`
-    }
-    ${bash.stderr && html`<div class="bang-out err"><pre>${bash.stderr}</pre></div>`}
-    <div class="bang-gap"></div>
   </div>`;
 }
-
-// The color names Claude Code gives teammates.
-/** @type {Record<string, string | undefined>} */
-const TM_COLORS = {
-  green: "var(--mint)",
-  yellow: "var(--yellow)",
-  red: "var(--red)",
-  orange: "var(--peach)",
-  pink: "var(--red)",
-  blue: "var(--tm-blue)",
-  cyan: "var(--tm-blue)",
-  purple: "var(--tm-purple)",
-};
 
 // The preview for an agent-message report, which carries no summary.
 /** @param {string} body */
@@ -77,7 +67,6 @@ export const senderName = (/** @type {TeammateMessage} */ msg) =>
 /** @param {{ msg: TeammateMessage, at?: string }} props */
 function TeammateRow({ msg, at }) {
   const [open, setOpen] = useState(false);
-  const tint = (msg.color && TM_COLORS[msg.color]) || "var(--muted)";
   let body = msg.body;
   let isJson = false;
   // Most bodies are prose: parse only one that opens like JSON.
@@ -89,12 +78,13 @@ function TeammateRow({ msg, at }) {
       traceCatch(err);
     }
   }
-  return html`<div class="tm-bubble" style=${`border-left-color:${open ? tint : "var(--border)"}`}>
+  return html`<div class="tm-bubble">
     <div class="tm-head" onClick=${() => setOpen(!open)}>
-      <div class="tm-byline"><span style=${`color:${tint}`}>🤝 ${senderName(msg)}</span>${
-        at && html`<span class="tm-at">${fmtGap(Date.parse(at))}</span>`
-      }<span class="tm-chev">${open ? "▾" : "▸"}</span></div>
-      <div class="tm-sum">${msg.summary || firstLine(msg.body)}</div>
+      <div class="grow">
+        <div class="tm-byline">${senderName(msg)}${at && html`<span class="tm-at">${fmtGap(Date.parse(at))}</span>`}</div>
+        <div class="tm-sum">${msg.summary || firstLine(msg.body)}</div>
+      </div>
+      <span class=${`chev${open ? " open" : ""}`} aria-hidden="true"></span>
     </div>
     ${
       open &&
@@ -131,15 +121,16 @@ export function useTick(on) {
   }, [on]);
 }
 
-// True inside a Worked step (report.js `Step`), where a call draws as a plain row.
-export const StepRows = createContext(false);
+/** Inside a Worked step (report.js `Step`) a call draws as a plain row; one that is all the step holds is open with it. */
+export const StepRows = createContext(/** @type {"" | "row" | "only"} */ (""));
 
 // The session's in-flight call draws live, then becomes the finished chip in place. Success says
 // nothing. In an Edit or Read chip the dir shrinks and the basename never does: the filename must
 // survive any width.
 /** @param {{ b: ToolUse, at: string | undefined }} props */
 function ToolChip({ b, at }) {
-  const [open, setOpen] = useState(false);
+  const rows = useContext(StepRows);
+  const [open, setOpen] = useState(rows === "only" && !EDIT_TOOLS.has(b.name) && b.name !== "Read");
   /** @type {ToolInput} */
   const input = b.input || {};
   const name = b.name || "tool";
@@ -151,8 +142,7 @@ function ToolChip({ b, at }) {
   const live = !!(t && t.pendingTool && t.pendingTool.toolUseId === b.id && !b.result);
   useTick(live && !!at);
   const res = b.result;
-  const rows = useContext(StepRows);
-  const byDesc = rows && name === "Bash" && !!input.description;
+  const byDesc = !!rows && name === "Bash" && !!input.description;
   const arg = byDesc ? input.description : toolLabel(input, t?.cwd, !isEdit);
   const details = [];
   if (byDesc) details.push(input.command || "");
@@ -160,25 +150,26 @@ function ToolChip({ b, at }) {
   // An Edit's or Read's success line ("file updated") says nothing: show only its error.
   const showRes = res && (!res.ok || !isEdit) && res.head;
   const elapsed = live && at ? fmtElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 1000))) : "";
-  const mark = rows ? "" : "▸ "; // a step's call card already says these are calls
-  const cls = `tool${isEdit ? " edit" : ""}${open ? " open" : ""}${live ? " live" : ""}${byDesc ? " desc" : ""}${res && !res.ok ? " bad" : ""}`;
+  const mark = rows ? "" : "▸ "; // in a step they are all calls
+  const word = rows ? toolWord(name) : name;
+  const cls = `tool${isEdit ? " edit" : ""}${open ? " open" : ""}${live ? " live" : ""}${byDesc ? " desc" : ""}${byDesc || name === "Agent" ? " words" : ""}${res && !res.ok ? " bad" : ""}`;
   const onTap = agent ? () => openAgent(agent, (t && t.subagents) || []) : () => setOpen(!open);
   // The argument (or an edit's dir) is the one part that ellipsizes, so the failure notice, timer
   // and chevron are never clipped.
   let label;
   if (isEdit) {
     const slash = path.lastIndexOf("/");
-    label = html`<span class="tname">${mark}${name}</span
+    label = html`<span class="tname">${mark}${word}</span
       ><span class="tpath"
         ><span class="fl-dir">${slash >= 0 ? path.slice(0, slash + 1) : ""}</span
         ><span class="fl-base">${slash >= 0 ? path.slice(slash + 1) : path}</span></span
       >`;
   } else if (byDesc) {
-    label = html`<span class="tname">${live ? html`<span class="livedot">⦿</span>` : ""}${name}</span><span class="arg">${arg}</span>`;
+    label = html`<span class="arg">${arg}</span>`; // it says what it does itself
   } else {
     label = html`<span class="tname"
-        >${live ? html`<span class="livedot">⦿</span>${rows ? "" : " "}` : mark}${name}${
-          input.subagent_type && html` <span class="tsub">${input.subagent_type}</span>`
+        >${live ? html`<span class="livedot">⦿</span>${rows ? "" : " "}` : mark}${word}${
+          !rows && input.subagent_type && html` <span class="tsub">${input.subagent_type}</span>`
         }${input.to && html` <span class="tsub">→ ${input.to}</span>`}</span
       >${arg && html`<span class="arg">${arg}</span>`}`;
   }
@@ -206,7 +197,6 @@ function ToolChip({ b, at }) {
 export function Turn({ turn, upCount, canCode, stamp = false }) {
   if (turn.compactSummary) return html`<${CompactRow} turn=${turn} />`;
 
-  // Not a rewind checkpoint, so long-press only copies.
   if (turn.command) {
     // Single-line template: .bubble is pre-wrap, so template newlines would render.
     return html`<div class="turn">
@@ -214,29 +204,17 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
     </div>`;
   }
 
-  // Unlike a slash command, a bash turn is a rewind checkpoint (Claude's picker lists it), so it
-  // gets the full long-press.
   if (turn.bash) {
     return html`<${BashTurn} bash=${turn.bash} upCount=${upCount} canCode=${canCode} />`;
   }
 
   // Another session's message, not typed by the human: never a user bubble, no long-press. An idle
-  // ping is plumbing, so a turn's pings share one dim line.
+  // ping says nothing the owner can use.
   if (turn.teammate) {
     const reports = turn.teammate.filter((m) => !isIdlePing(m));
-    const idle = turn.teammate.filter(isIdlePing);
+    if (!reports.length) return null;
     return html`<div class="turn">
       ${reports.map((m, i) => html`<${TeammateRow} key=${i} msg=${m} at=${stamp ? turn.at : undefined} />`)}
-      ${
-        idle.length > 0 &&
-        html`<div class="tm-idle">
-        ${idle.map(
-          (m, i) =>
-            html`<span style=${`color:${(m.color && TM_COLORS[m.color]) || "var(--dim)"}`}>${m.id}</span>${i < idle.length - 1 ? ", " : ""}`,
-        )}
-        ${" went idle"}
-      </div>`
-      }
     </div>`;
   }
 
@@ -244,7 +222,7 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
   if (turn.taskNotice) return html`<div class="turn"><div class="sysline">↳ ${turn.taskNotice}</div></div>`;
   const marker = turnMarkerText(turn);
   if (marker) {
-    return html`<div class="turn"><div class="sysline">⊘ ${marker.replace(/^\[|\]$/g, "")}</div></div>`;
+    return html`<div class="turn"><div class="sysline">⊘ ${/^\[Request interrupted by user/.test(marker) ? "You stopped Claude here" : marker.replace(/^\[|\]$/g, "")}</div></div>`;
   }
 
   const role = turn.role === "user" ? "user" : "assistant";
@@ -256,14 +234,16 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
   for (const b of ordered) {
     if (b.type === "image") {
       els.push(
-        b.ref ? html`<${TranscriptImage} key=${imageSrc(b.ref)} src=${imageSrc(b.ref)} />` : html`<div class="imgmark">🖼 image</div>`,
+        b.ref
+          ? html`<${TranscriptImage} key=${imageSrc(b.ref)} src=${imageSrc(b.ref)} />`
+          : html`<div class="imgmark">Image unavailable</div>`,
       );
       continue;
     }
     // Captions arrive prefixed with "[Image #N]" and "[File: <path>]": strip them for display only,
     // long-press and rewind need the raw text.
     if (b.type === "text" && role === "user") {
-      for (const name of attachedFileNames(b.text)) els.push(html`<div class="imgmark">📎 ${name}</div>`);
+      for (const name of attachedFileNames(b.text)) els.push(html`<${FileMark} name=${name} />`);
     }
     const shown = b.type === "text" ? (role === "user" ? stripAttachmentPrefix(b.text) : b.text) : "";
     if (b.type === "text" && shown && shown.trim()) {
@@ -425,16 +405,25 @@ export function CompactingRow({ since }) {
   </div></div></div>`;
 }
 
-// Drawn only when no live tool chip is up: its pulsing dot already says it's working. `since` is
-// lastPromptAt, so the time covers the whole turn. A compaction shows CompactingRow instead:
-// lastPromptAt predates it.
-/** @param {{ since: string | undefined }} props */
-export function Working({ since }) {
-  const start = since ? Date.parse(since) : NaN;
-  useTick(!isNaN(start));
-  const elapsed = isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((Date.now() - start) / 1000)));
-  // Dots go last so their animation never pushes the elapsed time sideways.
-  return html`<div class="typing">
-    working${elapsed && html`<span class="elapsed"> · ${elapsed}</span>`}<span class="dots"></span>
-  </div>`;
+/** The line that says Claude is at it. @param {{ state: string, meta?: string, quiet?: boolean, children?: unknown }} props `quiet`: not Claude's doing yet */
+export const LiveHead = ({ state, meta = "", quiet = false, children = false }) =>
+  html`<div class=${`live-head${quiet ? " quiet" : ""}`}><span class="ldot"></span><span class="live-state">${state}</span><span class="live-meta">${meta}</span>${children}</div>`;
+
+/**
+ * Under a message on its way, where the live row (report.js) will stand: what the message is waiting on,
+ * then Claude at work. Never in the bubble, which would grow and shrink with it.
+ * @param {{ since: number, waiting: { sentAt: number, restoring?: boolean } | null, working: boolean }} props `waiting`: the bridge hasn't confirmed it
+ */
+export function SendState({ since, waiting, working }) {
+  useTick(true);
+  const now = Date.now();
+  if (waiting?.restoring)
+    return html`<div class="live-wrap"><div class="live-tap"><${LiveHead} state="Restoring the session" quiet /></div></div>`;
+  // Under a second it says nothing: nearly every send is over by then, and Claude hasn't heard of it yet.
+  const slow = waiting && sendingLabel(now - waiting.sentAt);
+  if (!slow && !working) return null;
+  const [state, meta] = slow
+    ? slow.split(" · ")
+    : ["Working", Number.isNaN(since) ? "" : fmtElapsed(Math.max(0, Math.floor((now - since) / 1000)))];
+  return html`<div class=${`live-wrap${waiting && !slow ? " unheard" : ""}`}><div class="live-tap"><${LiveHead} state=${slow ? "Sending" : state} meta=${meta} quiet=${!!slow} /></div></div>`;
 }

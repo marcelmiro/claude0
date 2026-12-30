@@ -22,6 +22,7 @@ export const ranOut = (signal) => signal?.reason?.name === "TimeoutError";
 export function fetchFailure({ url, method, startedAt, now, error, signal, status, hidden, foregroundAt, online }) {
   const timedOut = ranOut(signal);
   const name = typeof error === "object" && error !== null && "name" in error && typeof error.name === "string" ? error.name : undefined;
+  const message = !timedOut && error instanceof Error && error.message;
   if (name === "AbortError" && !timedOut) return null;
   return {
     kind: "fetch",
@@ -30,6 +31,7 @@ export function fetchFailure({ url, method, startedAt, now, error, signal, statu
     path: new URL(url, "http://x").pathname,
     ms: now - startedAt,
     ...(status ? { status } : { error: timedOut ? "TimeoutError" : (name ?? "Error") }),
+    ...(message && { message: message.slice(0, 160) }), // the browser's own words: the only sign of why a page is stuck
     hidden,
     sinceForegroundMs: startedAt - foregroundAt,
     online,

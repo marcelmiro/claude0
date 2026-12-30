@@ -101,6 +101,6 @@ test.each<[string, Parameters<typeof commandConfirmation>, string | null]>([
 });
 
 test("only a listed model or effort is typed into a pane", () => {
-  expect(["opus[1m]", "default", "opus ", "gpt4", ""].filter(isModelArg)).toEqual(["opus[1m]", "default"]);
+  expect(["opus[1m]", "default", "opus ", "gpt4", ""].filter(isModelArg)).toEqual(["opus[1m]"]);
   expect(["max", "ultracode", "extreme", ""].filter(isEffortArg)).toEqual(["max", "ultracode"]);
 });

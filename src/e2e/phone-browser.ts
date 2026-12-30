@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { isRecord, parseJson, str } from "../core/parse";
 import { traceCatch } from "../core/debug";
 import { until } from "./sandbox";
+import { atScenarioEnd } from "./scenario-end";
 import { whenGone } from "./when-gone";
 
 // As the bridge's `viewport-trace:` lines report them for the installed home-screen app. Its page
@@ -37,6 +38,16 @@ export const DEVICES = {
     dpr: 2,
     screen: [1024, 1366],
     safeBottom: 25,
+    ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
+  },
+  // PROTOTYPE: the web app in a window on the owner's MacBook, with a mouse and no touch. The width
+  // follows that Mac's terminal (161 cells x 9pt); the height is an assumption.
+  mac: {
+    width: 1470,
+    height: 860,
+    dpr: 2,
+    screen: [1470, 956],
+    safeBottom: 0,
     ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
   },
 };
@@ -202,17 +213,18 @@ export class CDP {
 }
 
 async function emulate(cdp: CDP, d: Device) {
+  const touch = d !== DEVICES.mac;
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: d.width,
     height: d.height,
     deviceScaleFactor: d.dpr,
-    mobile: true,
+    mobile: touch,
     screenWidth: d.screen[0],
     screenHeight: d.screen[1],
   });
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, left: 0, right: 0, bottom: d.safeBottom } });
   await cdp.send("Emulation.setUserAgentOverride", { userAgent: d.ua });
-  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await cdp.send("Emulation.setTouchEmulationEnabled", touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${installedApp.toString()})();(${iosTracking.toString()})();` });
 }
 
@@ -302,12 +314,31 @@ export const tap = (cdp: CDP, selector: string, text = "") => touch(cdp, selecto
 export const hold = (cdp: CDP, selector: string, text = "") =>
   touch(cdp, selector, text, "touchCancel", () => evaluate(cdp, "new Promise((done) => setTimeout(done, 600))"));
 
-/** A finger held on one element until another shows, then slid to it and lifted: a pick from the composer button's menu. */
+/** The menu grows into its place, and a row aimed at on the way is somewhere else by the time it is let go on. */
+const settled = (cdp: CDP, selector: string) =>
+  evaluate(
+    cdp,
+    `Promise.all(document.querySelector(${JSON.stringify(selector)}).closest(".cbmenu, .pm-card").getAnimations().map((a) => a.finished)).then(() => true)`,
+  );
+
+/** A finger held on one element until another shows, then slid to it and lifted: a pick from a menu that opens under it. */
 export async function slide(cdp: CDP, from: string, to: string) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await touchPoint(cdp, from, "")] });
   await waitForSelector(cdp, to);
+  await settled(cdp, to);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [await touchPoint(cdp, to, "")] });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+/** `slide` with the mouse. */
+export async function drag(cdp: CDP, from: string, to: string) {
+  const mouse = async (type: string, selector: string) =>
+    cdp.send("Input.dispatchMouseEvent", { type, ...(await touchPoint(cdp, selector, "")), button: "left", buttons: 1, clickCount: 1 });
+  await mouse("mousePressed", from);
+  await waitForSelector(cdp, to);
+  await settled(cdp, to);
+  await mouse("mouseMoved", to);
+  await mouse("mouseReleased", to);
 }
 
 /**
@@ -329,14 +360,84 @@ export async function keyboard(cdp: CDP, up: boolean) {
   await until("the page to see the keyboard", () => evaluate(cdp, `document.documentElement.classList.contains("kb") === ${up}`));
 }
 
-/** A finger down on the element's middle, moved sideways by `dx` px in steps, then lifted. */
-export async function swipe(cdp: CDP, selector: string, dx: number) {
-  const { x, y } = await touchPoint(cdp, selector, "");
-  const from = x - dx / 2;
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y }] });
-  for (let i = 1; i <= 10; i++)
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + (dx * i) / 10, y }] });
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+/** The thread read from its top. One jump can be lost where a finger's many moves can't: the page may draw, and follow its end, before the scroll is reported. */
+export const readFromTop = (cdp: CDP) =>
+  until("the thread to stay at its top", () =>
+    evaluate(
+      cdp,
+      `new Promise((held) => {
+        const thread = document.querySelector(".scroll.thread");
+        thread.scrollTop = 0;
+        setTimeout(() => held(thread.scrollTop === 0), 300);
+      })`,
+    ),
+  );
+
+/** A finger down on the element's middle, moved sideways by `dx` px in steps, then lifted. `ms`: how long the page is told it took. */
+export async function swipe(cdp: CDP, selector: string, dx: number, ms = 500) {
+  await until(`a finger to swipe ${selector}`, async () => {
+    const { x, y } = await touchPoint(cdp, selector, "");
+    const from = x - dx / 2;
+    const start = Date.now();
+    const at = (step: number) => (start + (ms * step) / 10) / 1000;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", timestamp: at(0), touchPoints: [{ x: from, y }] });
+    for (let i = 1; i <= 10; i++)
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", timestamp: at(i), touchPoints: [{ x: from + (dx * i) / 10, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", timestamp: at(10), touchPoints: [] });
+    return !(await evaluate(cdp, "window.unguard?.(), window.missed"));
+  });
+}
+
+// PROTOTYPE: a mouse click (button: left | right).
+export async function click(cdp: CDP, selector: string, button = "left", text = "", heldMs = 0) {
+  await until(`the mouse to land on ${selector}`, async () => {
+    const { x, y } = await touchPoint(cdp, selector, text);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button, clickCount: 1 });
+    if (heldMs) await Bun.sleep(heldMs);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button, clickCount: 1 });
+    return !(await evaluate(cdp, "window.unguard?.(), window.missed"));
+  });
+}
+
+// PROTOTYPE: a key press, e.g. `j`, `Meta+KeyK`, `Alt+ArrowDown`, `Enter`, or text typed key by key (`"hello`).
+export async function pressChord(cdp: CDP, chord: string, heldMs = 0) {
+  if (chord.startsWith('"')) {
+    for (const c of chord.slice(1)) await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: c, text: c });
+    return;
+  }
+  const parts = chord.split("+");
+  const named = parts.pop() ?? "";
+  const last = named === "Space" ? " " : named;
+  const modifiers = parts.reduce((n, m) => n + ({ Alt: 1, Control: 2, Meta: 4, Shift: 8 }[m] ?? 0), 0);
+  const single = last.length === 1;
+  const key = last.startsWith("Key") ? last.slice(3).toLowerCase() : last;
+  const code = single
+    ? /[a-z]/i.test(last)
+      ? `Key${last.toUpperCase()}`
+      : /\d/.test(last)
+        ? `Digit${last}`
+        : last === " "
+          ? "Space"
+          : ""
+    : last;
+  const text = modifiers & 7 ? undefined : last === "Enter" ? "\r" : single ? last : undefined;
+  const vk = { Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 }[last] ?? key.toUpperCase().charCodeAt(0);
+  await cdp.send("Input.dispatchKeyEvent", {
+    type: text ? "keyDown" : "rawKeyDown",
+    key,
+    code,
+    modifiers,
+    text,
+    windowsVirtualKeyCode: vk,
+  });
+  // Held down, a key repeats.
+  for (const until = Date.now() + heldMs; Date.now() < until;) {
+    await Bun.sleep(60);
+    if (Date.now() < until)
+      await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, modifiers, windowsVirtualKeyCode: vk, autoRepeat: true });
+  }
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers, windowsVirtualKeyCode: vk });
 }
 
 // The native setter, so Preact's onInput fires as for a real keystroke.
@@ -372,19 +473,21 @@ export async function pick(cdp: CDP, selector: string, files: string[]) {
   await cdp.send("DOM.setFileInputFiles", { files, objectId });
 }
 
-/** Answers these requests itself, by path suffix, in place of the host. Before the page loads. */
+/** Answers these requests itself, by path suffix and whatever the query, in place of the host. Before the page loads. */
 export async function answerFor(cdp: CDP, answers: Record<string, unknown>) {
   cdp.on("Fetch.requestPaused", (p) => {
     if (!isRecord(p) || !isRecord(p.request)) return;
-    const url = String(p.request.url);
-    const body = Object.entries(answers).find(([path]) => url.endsWith(path))?.[1];
+    const { pathname } = new URL(String(p.request.url));
+    const body = Object.entries(answers).find(([path]) => pathname.endsWith(path))?.[1];
     const responseHeaders = [{ name: "content-type", value: "application/json" }];
     const reply = { requestId: p.requestId, responseCode: 200, responseHeaders, body: btoa(JSON.stringify(body)) };
     cdp.send("Fetch.fulfillRequest", reply).catch((err: unknown) => {
       traceCatch(err); // the page is gone
     });
   });
-  await cdp.send("Fetch.enable", { patterns: Object.keys(answers).map((path) => ({ urlPattern: `*${path}` })) });
+  await cdp.send("Fetch.enable", {
+    patterns: Object.keys(answers).flatMap((path) => [{ urlPattern: `*${path}` }, { urlPattern: `*${path}\\?*` }]),
+  });
 }
 
 /** One Chrome; each phone in it is its own profile, as a second device would be. */
@@ -422,10 +525,13 @@ export async function launchChrome(): Promise<{ phone: (d: Device) => Promise<CD
     const browser = await connect(`ws://127.0.0.1:${port}${path}`);
     const phone = async (device: Device) => {
       const context = await browser.send("Target.createBrowserContext");
+      const browserContextId = isRecord(context) ? context.browserContextId : undefined;
+      // A page left open keeps drawing: a hundred of them take every core.
+      atScenarioEnd(() => browser.send("Target.disposeBrowserContext", { browserContextId }));
       const target = await browser.send("Target.createTarget", {
         url: "about:blank",
         newWindow: true, // a tab behind another draws no frames
-        browserContextId: isRecord(context) ? context.browserContextId : undefined,
+        browserContextId,
       });
       if (!isRecord(target)) throw new Error("Chrome opened no page");
       const cdp = await connect(`ws://127.0.0.1:${port}/devtools/page/${String(target.targetId)}`);

@@ -6,6 +6,7 @@ import { clientActivityPresence } from "./presence";
 import { configCache, DEFAULT_CONFIG, writeAtomic } from "./config";
 import { sourceForSession } from "./input-source";
 import { pendingToolCall } from "./hook-events";
+import { pendingQuestion, turnEndLine } from "./push-text";
 import { listPendingApprovals, PENDING_DIR } from "./approval";
 import { CONSUMERS_DIR, sendWebPush } from "./web-push";
 import { getSessionName, type NameCache } from "./names";
@@ -256,7 +257,7 @@ export async function dispatchAttentionPushes(
       classification,
       session,
     };
-    if (await sendWebPush(src.deviceId, pushPayloadFor(event, session, nameCache))) pushed.add(key);
+    if (await sendWebPush(src.deviceId, await pushPayloadFor(event, session, nameCache))) pushed.add(key);
   }
   return pushed;
 }
@@ -289,7 +290,7 @@ export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?
       classification: "blocked",
       session,
     };
-    if (!(await sendWebPush(src.deviceId, pushPayloadFor(event, session, nameCache)))) continue;
+    if (!(await sendWebPush(src.deviceId, await pushPayloadFor(event, session, nameCache)))) continue;
     try {
       writeAtomic(sidecar, holdKey);
     } catch (err) {
@@ -306,14 +307,13 @@ function titleCase(s: string): string {
     .join(" ");
 }
 
-/** Safe to send through a push service. Titles come from the name cache, because the window slug is
- *  lossy ("Notif Cfg", cut at 24 chars); it is only the fallback. */
+/** The session's title from the name cache, because the window slug is lossy ("Notif Cfg", cut at 24 chars)
+ *  and only the fallback. The repo stands in for a session without a name. */
 export function pushLabel(session: Session, cache?: NameCache): string {
   const title = cache && session.id ? getSessionName(session.id, cache) : "";
-  if (title) return `${session.repo} · ${title}`;
+  if (title) return title;
   const aiName = extractAIName(session.name);
-  if (!aiName) return session.repo;
-  return `${session.repo} · ${titleCase(aiName.replace(/-/g, " "))}`;
+  return aiName ? titleCase(aiName.replace(/-/g, " ")) : session.repo;
 }
 
 /** Built from the pending tool's name only, never its input, so it is safe to send through a push service. */
@@ -338,20 +338,19 @@ export function deviceConnected(deviceId: string): boolean {
   }
 }
 
-/** Never include `lastCapture`, tool input, a diff, a command or a question's text, even though Web Push is
- *  end-to-end encrypted: only the label and the tool category. The service worker renders it verbatim. */
-export function pushPayloadFor(event: TransitionEvent, session: Session, cache?: NameCache): PushPayload {
-  // Short on purpose: iOS adds its own "from portkey" line under it.
+/** A question's text or a line of the reply may go in, encrypted end to end; never `lastCapture`, a command,
+ *  a diff or other tool input (ADR 24). The service worker renders it verbatim. */
+export async function pushPayloadFor(event: TransitionEvent, session: Session, cache?: NameCache): Promise<PushPayload> {
   const label = pushLabel(session, cache);
   if (event.classification === "blocked") {
     const action = pushAction(session.id);
     return {
       title: `⚡ ${label}`,
-      body: action === "needs permission" ? action : `${action}?`,
+      body: pendingQuestion(session.id) || (action === "needs permission" ? action : `${action}?`),
       sessionId: session.id,
     };
   }
-  return { title: `✅ ${label}`, body: "", sessionId: session.id };
+  return { title: `✅ ${label}`, body: await turnEndLine(session.id), sessionId: session.id };
 }
 
 /** A pane whose ⚡ is being cleared. */

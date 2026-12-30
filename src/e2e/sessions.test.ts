@@ -123,34 +123,33 @@ describe("nobody is watching from the phone", () => {
     expect(existsSync(`${box.paths.project}/ran-in-shell`)).toBe(false);
   });
 
-  describe("a draft typed at the Mac", () => {
-    test.concurrent("is stashed by a send, cut by the next, and Ctrl+Y still has it", async () => {
+  describe("text left in the terminal's box", () => {
+    test.concurrent("is cut by a send, an effort switch and a rewind, and Ctrl+Y still has it", async () => {
       const s = await box.open();
       await s.type("half a thought");
       expect(await s.message(say("OVER"))).toEqual({ ok: true });
       await s.says("assistant: OVER");
-      await s.sees(/draft stashed/);
       await boxHolds(s, "");
-      expect(await s.message(say("AGAIN"))).toEqual({ ok: true });
-      await s.says("assistant: AGAIN");
-      expect(await s.show()).not.toContain("draft stashed");
       await s.keys("C-y");
       await boxHolds(s, "half a thought");
-      expect(await s.thread()).not.toContain("user: half a thought");
+      expect(await s.send("config", { effort: "low" })).toMatchObject({ ok: true });
+      await boxHolds(s, "");
+      await s.type("another");
+      expect(await s.send("rewind", { upCount: 1, text: say("OVER"), mode: "conversation" })).toEqual({ ok: true });
+      await boxHolds(s, say("OVER"));
+      expect(await s.message(say("INSTEAD"))).toEqual({ ok: true });
+      await s.says("assistant: INSTEAD");
+      expect(await s.thread()).toEqual([`user: ${say("INSTEAD")}`, "assistant: INSTEAD"]);
     });
 
-    test.concurrent("taller than the window is stashed whole", async () => {
+    test.concurrent("taller than the window is cut whole", async () => {
       const s = await box.open();
-      const rows = Array.from({ length: 50 }, (_, i) => `draft ${i}`);
-      await s.typeRows(rows);
+      await s.typeRows(Array.from({ length: 50 }, (_, i) => `draft ${i}`));
       await s.sees(/draft 49/);
       expect(await s.message(say("TALL"))).toEqual({ ok: true });
       await s.says("assistant: TALL");
-      await s.sees(/draft stashed/);
-      await s.keys("C-s");
-      await s.sees(/draft 49/);
-      await box.tmux("resize-window", "-t", s.pane, "-y", "120");
-      await until("the whole draft", async () => (await boxText(s)) === rows.join("\n"), s.show);
+      await boxHolds(s, "");
+      expect(await s.thread()).toEqual([`user: ${say("TALL")}`, "assistant: TALL"]);
     });
 
     test.concurrent("in shell mode is never run by a send", async () => {
@@ -159,36 +158,21 @@ describe("nobody is watching from the phone", () => {
       await s.type("touch ran-from-draft");
       expect(await s.message(say("SHELL"))).toEqual({ ok: true });
       await s.says("assistant: SHELL");
-      await s.keys("C-s");
-      await boxHolds(s, "touch ran-from-draft");
+      await boxHolds(s, "");
       expect(existsSync(`${box.paths.project}/ran-from-draft`)).toBe(false);
     });
 
-    test.concurrent("on top of a stash is cut, and the stash survives", async () => {
+    test.concurrent("stashed there comes back on a send, and is never sent with the next", async () => {
       const s = await box.open();
       await s.type("the stashed one");
       await s.keys("C-s");
       await s.sees(/draft stashed/);
-      await s.type("the newer one");
-      expect(await s.message(say("BOTH"))).toEqual({ ok: true });
-      await s.says("assistant: BOTH");
-      await s.sees(/draft stashed/);
-      await s.keys("C-s");
+      expect(await s.message(say("FIRST"))).toEqual({ ok: true });
+      await s.says("assistant: FIRST");
       await boxHolds(s, "the stashed one");
-    });
-
-    test.concurrent("survives an effort switch, and stops a rewind", async () => {
-      const s = await box.open();
-      await s.message(say("BEFORE"));
-      await s.says("assistant: BEFORE");
-      await s.type("keep me");
-      expect(await s.send("config", { effort: "low" })).toMatchObject({ ok: true });
-      await s.sees(/draft stashed/);
-      const rewind = { upCount: 1, text: say("BEFORE"), mode: "conversation" } as const;
-      expect(await s.send("rewind", rewind)).toEqual({ ok: false, reason: "stash-occupied" });
-      await s.keys("C-s");
-      await boxHolds(s, "keep me");
-      expect(await s.send("rewind", rewind)).toEqual({ ok: false, reason: "draft-present" });
+      expect(await s.message(say("SECOND"))).toEqual({ ok: true });
+      await s.says("assistant: SECOND");
+      expect(await s.thread()).toEqual([`user: ${say("FIRST")}`, "assistant: FIRST", `user: ${say("SECOND")}`, "assistant: SECOND"]);
     });
   });
 
@@ -300,10 +284,24 @@ describe("nobody is watching from the phone", () => {
     expect(await s.send("archive")).toMatchObject({ ok: true });
     await until("the window to close", async () => !(await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n").includes(s.pane));
     expect(await s.message("anyone there?")).toEqual({ ok: false, reason: "no-pane" });
-    expect(await s.send("restore")).toMatchObject({ ok: true, sessionId: s.id });
+    // Two devices at once: one Claude, or both would write to one transcript.
+    const both = await Promise.all([s.send("restore"), s.send("message", { text: say("AGAIN"), restore: true })]);
+    expect(both).toMatchObject([{ ok: true, sessionId: s.id }, { ok: true }]);
+    const windows = await box.tmux("list-panes", "-a", "-F", "#{pane_start_command}");
+    expect(windows.split("\n").filter((w) => w.includes(`--resume=${s.id}`))).toHaveLength(1);
+    await s.says("assistant: AGAIN");
     expect(await s.message(say("BACK"))).toEqual({ ok: true });
     await s.says("assistant: BACK");
     expect((await s.thread()).slice(0, 2)).toEqual([`user: ${say("REMEMBERED")}`, "assistant: REMEMBERED"]);
+  });
+
+  test.concurrent("a message sent the moment a session is archived brings it back", async () => {
+    const s = await box.open();
+    await s.message(say("JUST"));
+    await s.says("assistant: JUST");
+    expect(await s.send("archive")).toMatchObject({ ok: true });
+    expect(await s.send("message", { text: say("AFTER"), restore: true })).toEqual({ ok: true });
+    await s.says("assistant: AFTER");
   });
 
   test.concurrent("a session split by a worktree that is gone is restored whole", async () => {
@@ -348,9 +346,8 @@ describe("a phone is watching, so hooks hold for its answer", () => {
     const s = await box.open();
     await s.message(COLOUR);
     const toolUseId = await card(s, "openQuestion");
-    await until("the hold", () => box.files(`${box.paths.c0}/pending`).includes(`${s.id}.json`));
+    expect(await s.send("answer", { selections: [2], toolUseId })).toMatchObject({ ok: true }); // before its hook holds it
     expect(await s.show()).not.toMatch(/enter to select/i);
-    expect(await s.send("answer", { selections: [2], toolUseId })).toMatchObject({ ok: true });
     await s.says("assistant: Blue");
   });
 
@@ -358,7 +355,6 @@ describe("a phone is watching, so hooks hold for its answer", () => {
     const s = await box.open();
     await s.message(COLOUR);
     const toolUseId = await card(s, "openQuestion");
-    await until("the hold", () => box.files(`${box.paths.c0}/pending`).includes(`${s.id}.json`));
     expect(await s.send("clarify", { toolUseId })).toMatchObject({ ok: true });
     await until("the card to close", async () => !(await s.transcript()).openQuestion, s.show);
     await s.idle();

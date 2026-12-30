@@ -1,20 +1,35 @@
 // The new-session picker: pick a repo and launch Claude in a new tmux window.
 import { useRef, useEffect, useState } from "preact/hooks";
+import { signal } from "@preact/signals";
 import { formatTimeAgo } from "/time-ago.js";
 import { html } from "./markup.js";
-import { error, launchNotice, pickerLaunch, sessions, showNewSession, tick } from "./state.js";
+import { error, launchNotice, pickerLaunch, redesign, sessions, showNewSession, tick } from "./state.js";
 import { refreshRepos, repos } from "./repos.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
 import { post } from "./request.js";
 import { open, refreshSessions } from "./data.js";
-import { useSwipeBack } from "./swipe-back.js";
+import { plural } from "./session-format.js";
 
 /**
  * @typedef {import("../../types").RepoEntry} RepoEntry
  * @typedef {{ base: RepoEntry, wts: RepoEntry[] }} RepoGroup a base checkout and its worktrees
  */
 
+const pickerQuery = signal("");
+/** What return launches, once the search leaves one clear answer. @type {{ current: RepoEntry | null }} */
+const pickerEnter = { current: null };
+/** The list bar's field while it picks a repo. @returns {import("./rows.js").Field} */
+export const pickerField = () => ({
+  key: "picker",
+  label: "Search repos and branches",
+  placeholder: "New session in…",
+  value: pickerQuery.value,
+  set: (q) => (pickerQuery.value = q),
+  enter: () => pickerEnter.current && void launchSession(pickerEnter.current),
+});
+
 export function openNewSession() {
+  pickerQuery.value = "";
   if (pickerLaunch.value?.error) pickerLaunch.value = null; // a pending launch survives a reopen
   showNewSession.value = true;
   void refreshRepos();
@@ -60,8 +75,7 @@ function launchLabel(repo) {
 export function NewSession() {
   const list = repos.value;
   const close = () => (showNewSession.value = false);
-  const { rootRef } = useSwipeBack(close);
-  const [query, setQuery] = useState("");
+  const query = pickerQuery.value;
   const [open, setOpen] = useState(/** @returns {Set<string>} */ () => new Set());
   const [announce, setAnnounce] = useState("");
   const headRef = useRef(/** @type {HTMLHeadingElement | null} */ (null));
@@ -70,6 +84,7 @@ export function NewSession() {
 
   // Screen readers land on the heading; leaving returns focus to Home's + button.
   useEffect(() => {
+    if (redesign.value) return; // the bar takes the cursor
     headRef.current?.focus({ preventScroll: true });
     return () =>
       setTimeout(() => {
@@ -115,6 +130,7 @@ export function NewSession() {
     (targets[0] && !targets[0].isWorktree && words.length === 1 && targets[0].name.toLowerCase().startsWith(words[0] ?? ""))
       ? targets[0]
       : null;
+  pickerEnter.current = enterTarget ?? null;
 
   const summary = !words.length
     ? ""
@@ -198,7 +214,7 @@ export function NewSession() {
       ${pre && html`<div class="nswtpre" aria-hidden="true">${pre}</div>`}${wts.map((w) => wtRow(w, pre))}
     </div>`;
   };
-  // `disclose`: the All list's rows carry the worktree count; Recent and results don't.
+  // `disclose`: the row carries the worktree count, and opens them.
   /** @param {RepoGroup} g @param {boolean} disclose */
   const baseRow = (g, disclose) => {
     const b = g.base;
@@ -231,7 +247,7 @@ export function NewSession() {
               aria-label=${`${total} worktree${total === 1 ? "" : "s"} in ${b.name}`}
               onClick=${() => toggle(g)}
             >
-              ${total}<svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5" /></svg>
+              ${redesign.value ? plural(total, "worktree") : total}<svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5" /></svg>
             </button>`
         }
       </div>
@@ -239,14 +255,7 @@ export function NewSession() {
     `;
   };
 
-  return html`
-    <div class="screen newsession" ref=${rootRef}>
-      <div class="listhead">
-        <button class="iconbtn" onClick=${close} aria-label="Back">‹</button>
-        <h1 tabindex="-1" ref=${headRef}>new session</h1>
-      </div>
-      <div class="histsearch">
-        <input
+  const search = html`<input
           type="search"
           enterkeyhint="go"
           aria-label="Search repos and branches"
@@ -255,15 +264,24 @@ export function NewSession() {
           autocorrect="off"
           spellcheck=${false}
           value=${query}
-          onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setQuery(e.currentTarget.value)}
+          onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => (pickerQuery.value = e.currentTarget.value)}
           onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
             if (e.key === "Enter" && enterTarget) {
               e.preventDefault();
               void launchSession(enterTarget);
             }
           }}
-        />
-      </div>
+        />`;
+  return html`
+    <div class="screen newsession listpage">
+      ${
+        !redesign.value &&
+        html`<div class="listhead">
+              <button class="iconbtn" onClick=${close} aria-label="Back">‹</button>
+              <h1 tabindex="-1" ref=${headRef}>new session</h1>
+            </div>
+            <div class="histsearch">${search}</div>`
+      }
       <main class="scroll nsscroll">
         <div class="vh" role="status" aria-live="polite">${busy ? `launching ${launch.label}…` : announce}</div>
         <div class="vh" role="alert">${launch?.error ? `${launch.error}, ${launch.label}. Tap it again to retry.` : ""}</div>
@@ -274,11 +292,17 @@ export function NewSession() {
           words.length > 0 &&
           list &&
           (results.length
-            ? html`<h2 class="repo">results</h2>
-              <div class="nsgroup">${results.map((g) => html`${baseRow(g, false)}${g.hits.length > 0 && wtList(g.base, g.hits)}`)}</div>`
+            ? html`${!redesign.value && html`<h2 class="repo">results</h2>`}
+              <div class="nsgroup">${results.map((g) => html`${baseRow(g, redesign.value && g.baseHit)}${g.hits.length > 0 && wtList(g.base, g.hits)}`)}</div>`
             : html`<div class="nsempty">No repo or branch matches<br /><b>“${query.trim()}”</b></div>`)
         }
         ${
+          redesign.value &&
+          !words.length &&
+          html`<div class="nsgroup">${[...recent, ...all.filter((g) => g.base.recent == null)].map((g) => baseRow(g, true))}</div>`
+        }
+        ${
+          !redesign.value &&
           !words.length &&
           list &&
           list.length > 0 &&

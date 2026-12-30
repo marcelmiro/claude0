@@ -5,7 +5,8 @@
  * scroll math. Width is in terminal cells, not UTF-16 code units (`plainLen`, `truncate`).
  */
 import { abbreviateRepo } from "../core/notifications";
-import { deriveSections, effectiveSince, isWoken, showsWokeMark, wakeAt, type InboxSession } from "../core/inbox-model";
+import { wakeAt } from "../shared/wake-abs";
+import { deriveSections, effectiveSince, isWoken, showsWokeMark, type InboxSession } from "../core/inbox-model";
 import type { Section } from "../types";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, fmtWakeAbs, plainLen, truncate } from "./ansi";
 import { modeOf, renderMode, type NewMode, type SearchMode } from "./modes";

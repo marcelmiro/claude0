@@ -40,5 +40,5 @@ test("a History day is today, yesterday, or a hard-coded English date", () => {
   const now = new Date(2026, 6, 20, 0, 30).getTime();
   expect(fmtDay(new Date(2026, 6, 20, 0, 1).getTime(), now)).toBe("today");
   expect(fmtDay(new Date(2026, 6, 19, 23, 59).getTime(), now)).toBe("yesterday");
-  expect(fmtDay(new Date(2026, 6, 18, 12).getTime(), now)).toBe("sat 18 jul");
+  expect(fmtDay(new Date(2026, 6, 18, 12).getTime(), now)).toBe("Sat 18 Jul");
 });

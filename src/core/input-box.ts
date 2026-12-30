@@ -149,7 +149,7 @@ export function shellModeInput(capture: string): { text: string } | null {
 
 /**
  * Claude 2.1.358 draws its `draft stashed` marker under the box: on the status line, or on a row of its
- * own in a narrow pane. Matched anywhere there, since a missed stash is one the next Ctrl+S destroys.
+ * own in a narrow pane. Matched anywhere there.
  * Earlier releases put it above the box's top rule, before 2.1.326 as `› stashed`.
  */
 export function stashPresent(capture: string): boolean {
@@ -158,18 +158,6 @@ export function stashPresent(capture: string): boolean {
   if (!box) return false;
   const under = lines.slice(box.row + box.rows + 1);
   return /(?:›|draft) stashed/.test(lines[box.row - 2] ?? "") || under.some((l) => l.includes("draft stashed"));
-}
-
-const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;
-
-/**
- * A draft the capture has only part of: a scrolled one, or one holding a paste or image, which shows
- * only as a placeholder. A shell draft must fit one row: `shellModeInput` reads only the `!` row,
- * so a copy of a wrapped command would run it truncated, and C-u cuts only the cursor's row.
- */
-export function macOnly(plain: string, draft: string, shell: boolean): boolean {
-  const lines = plain.split("\n");
-  return isScrolled(lines) || (shell && inputBox(lines)?.rows !== 1) || PLACEHOLDER.test(draft);
 }
 
 /**

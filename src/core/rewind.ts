@@ -5,8 +5,7 @@
  * "Restore code …" options appear only when that checkpoint changed files.
  */
 import { norm } from "./dialogs";
-import { stashPresent } from "./input-box";
-import { boxTookKeys, captureAfter, killInput, prepareInput } from "./input-keys";
+import { boxTookKeys, captureAfter, clearForInput } from "./input-keys";
 import { resolveSessionPane } from "./pane-session";
 import { KEY_GAP, capturePane, sendKey, sendLiteral } from "./tmux";
 import type { SendResult } from "../types";
@@ -72,16 +71,19 @@ export async function rewindSession(
   }
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
-  // `/rewind` typed onto leftover text submits `<text>/rewind` as a message. A real draft has
-  // nowhere to go: the rewind puts the rewound prompt into the input.
-  const input = await prepareInput(sessionId, paneId);
+  const input = await clearForInput(paneId);
   if (!input.ok) return input;
-  if (input.draft === "stash") return { ok: false, reason: "draft-present" };
-  // A completed rewind loses Claude's stash.
-  if (stashPresent(await capturePane(paneId))) return { ok: false, reason: "stash-occupied" };
-  if (input.draft === "discard" && !(await killInput(paneId))) return { ok: false, reason: "draft-clear-failed" };
-  return rewindByPane(paneId, upCount, expectedText, mode);
+  driving.add(sessionId);
+  try {
+    return await rewindByPane(paneId, upCount, expectedText, mode);
+  } finally {
+    setTimeout(() => driving.delete(sessionId), 1000); // Claude's own status is read from a short cache
+  }
 }
+
+const driving = new Set<string>();
+/** While the picker on screen is ours, Claude says it waits on the user and its menu reads as a dialog: it is neither. */
+export const isRewinding = (sessionId: string): boolean => driving.has(sessionId);
 
 /** Expects an empty prompt. */
 async function rewindByPane(paneId: string, upCount: number, expectedText: string, mode: "conversation" | "both"): Promise<SendResult> {

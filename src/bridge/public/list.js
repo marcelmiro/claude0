@@ -13,8 +13,7 @@ import { enablePush, pushEligible } from "./push.js";
 import { connect } from "./stream.js";
 import { rowPress } from "./press.js";
 import { ConnPill } from "./waiting.js";
-import { workflowCount, workflowStalled } from "./agents.js";
-import { openShell } from "./shell.js";
+import { workflowCount } from "./agents.js";
 import { openHistory } from "./history.js";
 import { launchSession, openNewSession } from "./new-session.js";
 
@@ -85,7 +84,6 @@ export function List() {
     // isn't. A service reads as one, never as a wait.
     const bg = s.background;
     const bgProgress = bg && bg.kind === "workflow" && bg.progress;
-    const bgStalled = bgProgress && workflowStalled(bgProgress, tick.value);
     const bgDetail = !bg
       ? ""
       : bg.kind === "workflow"
@@ -114,7 +112,7 @@ export function List() {
       : pending
         ? html`<span class="markdot" style=${dotStyle(s)}></span>`
         : null;
-    const zap = s.unread && html`<span class="zapmark" title="unread">⚡</span>`;
+    const zap = s.unread && html`<span class="zapmark">⚡</span>`;
     // Not mid-turn, where ⏳ contradicts nothing (as in `desiredPrefix`), nor for a service,
     // which hands the turn back.
     const script = s.status !== "running" && (s.pendingScripts ?? 0) > 0 && !(bg && bg.kind === "service");
@@ -129,18 +127,15 @@ export function List() {
       >
         <span class="grow">
           <span class="name ${isOriginal ? "familyname" : ""}"
-            >${zap}${mark}${ib.woken && html`<span class="wokemark" title="snooze came due">⏰</span>`}${
-              script && html`<span class="scriptmark" title="waiting on background work">⏳</span>`
+            >${zap}${mark}${ib.woken && html`<span class="wokemark">⏰</span>`}${
+              script && html`<span class="scriptmark">⏳</span>`
             }${listTitle(s)}</span
           >
           ${
             sub &&
             html`<span class="sub"
             >${familyName && html`<span class="familyname">${familyName}</span>${repo && " · "}`}${repo}${
-              detail &&
-              html`${familyName || repo ? " · " : ""}${bgProgress ? "🧩 " : ""}${
-                bgStalled && html`<span class="warn">stalled ${formatTimeAgo(bgProgress.lastAt, { now: tick.value })}</span> · `
-              }${detail}`
+              detail && html`${familyName || repo ? " · " : ""}${bgProgress ? "🧩 " : ""}${detail}`
             }</span
           >`
           }
@@ -186,13 +181,6 @@ export function List() {
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="9" />
               <path d="M12 7v5l3 3" />
-            </svg>
-          </button>
-          <button class="shellbtn" onClick=${openShell} aria-label="Shell">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 7l5 5-5 5" />
-              <path d="M12 17h7" />
             </svg>
           </button>
           <button

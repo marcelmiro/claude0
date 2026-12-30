@@ -1,6 +1,7 @@
 /** Transcript turns cut down to what the phone draws (docs/sync.md). */
 import { WAITS_ON_USER } from "./jsonl-reader";
 import { isRecord } from "./parse";
+import type { FoldableTurn } from "./transcript";
 import type {
   PendingToolCall,
   QuestionAnswer,
@@ -39,12 +40,12 @@ const _RAW_TURN_IS_NOT_SLIM: TranscriptTurn extends SlimTurn ? false : true = tr
 // do reach the cap.
 const UNCAPPED_FIELDS: ReadonlySet<string> = new Set(["file_path", "notebook_path"]);
 const RESULT_HEAD_CAP = 120;
+// Claude Code logs most of what Claude says between calls as a `thinking` block of a few hundred characters
+// (2,959 in the 30 days to 29 December 2026, half under 212); most other `thinking` is empty. 5% run past
+// this, and those are thoughts, not a word to the user.
+const NOTE_CAP = 800;
 
-function slimToolUse(
-  b: Extract<TranscriptBlock, { type: "tool_use" }>,
-  result: ToolResultSummary | undefined,
-  qa: QuestionAnswer[] | undefined,
-): TranscriptBlock<SlimToolInput> {
+function slimToolUse(b: Extract<TranscriptBlock, { type: "tool_use" }>): Extract<TranscriptBlock<SlimToolInput>, { type: "tool_use" }> {
   const raw = b.input ?? {};
   const input: SlimToolInput = {};
   for (const k of TOOL_ARG_FIELDS) {
@@ -64,10 +65,7 @@ function slimToolUse(
   }
   // Uncapped: often a whole report that nowhere else on the phone shows.
   if (b.name === "SendMessage" && typeof raw.message === "string" && raw.message) input.message = raw.message;
-  const slim: TranscriptBlock<SlimToolInput> = { type: "tool_use", id: b.id, name: b.name, input };
-  if (result) slim.result = result;
-  if (qa && qa.length) slim.qa = qa;
-  return slim;
+  return { type: "tool_use", id: b.id, name: b.name, input };
 }
 
 /**
@@ -106,59 +104,97 @@ function summarizeToolResult(b: Extract<TranscriptBlock, { type: "tool_result" }
   };
 }
 
+/** A tool_result cut to its summary, until `attachResults` puts it on its tool_use. */
+interface LightResult {
+  type: "tool_result";
+  tool_use_id: string;
+  summary: ToolResultSummary;
+  qa?: QuestionAnswer[];
+}
+
+/** A turn cut down by itself: what a long-lived reader holds of it (`core/session-transcript.ts`). */
+export type LightTurn = Omit<SlimTurn, "content"> & {
+  content: (Exclude<TranscriptBlock<SlimToolInput>, { type: "tool_result" }> | LightResult)[];
+  /** It had blocks, and none is drawn. */
+  emptied?: true;
+  bashOutput?: FoldableTurn["bashOutput"];
+};
+
+export function lightTurn(t: FoldableTurn): LightTurn {
+  const content: LightTurn["content"] = [];
+  for (const b of t.content) {
+    if (b.type === "text" || b.type === "image") content.push(b);
+    else if (b.type === "thinking") {
+      if (b.text.trim() && b.text.length <= NOTE_CAP) content.push(b);
+    } else if (b.type === "tool_use" && b.name === "SubagentHandback") {
+      // The agent's final report travels as this call's `message`: show it as its closing words.
+      const message = b.input?.message;
+      if (typeof message === "string" && message) content.push({ type: "text", text: message });
+    } else if (b.type === "tool_use") content.push(slimToolUse(b));
+    else if (b.type === "tool_result" && b.tool_use_id) {
+      const result: LightResult = { type: "tool_result", tool_use_id: b.tool_use_id, summary: summarizeToolResult(b) };
+      const qa = b.is_error ? [] : parseQuestionAnswers(toolResultText(b.content));
+      if (qa.length) result.qa = qa;
+      content.push(result);
+    }
+  }
+  // The client keys on these per-turn flags: one left out here never reaches it.
+  const light: LightTurn = { role: t.role, content };
+  if (content.length === 0 && t.content.length > 0) light.emptied = true;
+  if (t.at) light.at = t.at;
+  if (t.compactSummary) light.compactSummary = true;
+  if (t.compact) light.compact = t.compact;
+  if (t.queued) light.queued = true;
+  if (t.command) light.command = t.command;
+  if (t.bash) light.bash = t.bash;
+  if (t.bashOutput) light.bashOutput = t.bashOutput; // merged into its command's turn (`foldBashTurns`)
+  if (t.teammate) light.teammate = t.teammate;
+  if (t.taskNotice) light.taskNotice = t.taskNotice;
+  if (t.taskFailed) light.taskFailed = true;
+  if (t.turnIndex !== undefined) light.turnIndex = t.turnIndex;
+  if (t.closing) light.closing = true;
+  return light;
+}
+
 /**
- * Keep only what the phone renders. `thinking` and `tool_result` content (file reads, command
- * output) are dropped, each result first reduced to a summary on its tool_use, absent until the
- * result lands. Claude records results in the NEXT user turn. A turn left empty by stripping is
- * dropped; one that was already empty stays.
+ * Each result's summary goes on its tool_use, absent until the result lands: Claude records results
+ * in the NEXT user turn. A turn left with nothing to draw is dropped; one that was already empty stays.
  */
+export function attachResults(turns: LightTurn[]): SlimTurn[] {
+  const results = new Map<string, { result: LightResult; at?: string }>();
+  for (const t of turns) for (const b of t.content) if (b.type === "tool_result") results.set(b.tool_use_id, { result: b, at: t.at });
+  return turns.flatMap((t) => {
+    const landed = t.content.map((b) => (b.type === "tool_use" ? results.get(b.id) : undefined));
+    let drawn = drawnTurns.get(t);
+    if (!drawn || !landed.every((r, i) => r?.result === drawn!.landed[i])) {
+      drawn = { landed: landed.map((r) => r?.result), turn: withResults(t, landed) };
+      drawnTurns.set(t, drawn);
+    }
+    return drawn.turn ? [drawn.turn] : [];
+  });
+}
+
+/** The last answer for each turn, so one that is as it was stays the same object (`turnKey`, bridge/stream.ts). */
+const drawnTurns = new WeakMap<LightTurn, { landed: (LightResult | undefined)[]; turn: SlimTurn | null }>();
+
+function withResults({ emptied, ...t }: LightTurn, landed: ({ result: LightResult; at?: string } | undefined)[]): SlimTurn | null {
+  const content = t.content.flatMap((b, i): TranscriptBlock<SlimToolInput>[] => {
+    if (b.type === "tool_result") return [];
+    const done = landed[i];
+    if (b.type !== "tool_use" || !done) return [b];
+    const use = { ...b, result: done.result.summary };
+    if (b.name === "AskUserQuestion" && done.result.qa) use.qa = done.result.qa;
+    // It waits on the user until its result, and the phone leaves that stretch out of "Worked"
+    // (docs/portkey.md § The thread as reports).
+    if (done.at && WAITS_ON_USER.has(b.name)) use.answeredAt = done.at;
+    return [use];
+  });
+  return content.length === 0 && (emptied || t.content.length > 0) ? null : { ...t, content };
+}
+
+/** Only what the phone renders: `tool_result` content (file reads, command output) and long `thinking` are dropped. */
 export function slimTurns(turns: TranscriptTurn[]): SlimTurn[] {
-  const results = new Map<string, Extract<TranscriptBlock, { type: "tool_result" }>>();
-  const resultAt = new Map<string, string>();
-  for (const t of turns) {
-    for (const b of t.content) {
-      if (b.type === "tool_result" && b.tool_use_id) {
-        results.set(b.tool_use_id, b);
-        if (t.at) resultAt.set(b.tool_use_id, t.at);
-      }
-    }
-  }
-  const out: SlimTurn[] = [];
-  for (const t of turns) {
-    const content: TranscriptBlock<SlimToolInput>[] = [];
-    for (const b of t.content) {
-      if (b.type === "text" || b.type === "image") content.push(b);
-      else if (b.type === "tool_use" && b.name === "SubagentHandback") {
-        // The agent's final report travels as this call's `message`: show it as its closing words.
-        const message = b.input?.message;
-        if (typeof message === "string" && message) content.push({ type: "text", text: message });
-      } else if (b.type === "tool_use") {
-        const res = results.get(b.id);
-        const qa = res && b.name === "AskUserQuestion" && !res.is_error ? parseQuestionAnswers(toolResultText(res.content)) : undefined;
-        const slim = slimToolUse(b, res && summarizeToolResult(res), qa);
-        // It waits on the user until its result, and the phone leaves that stretch out of "Worked"
-        // (docs/portkey.md § The thread as reports).
-        const answeredAt = resultAt.get(b.id);
-        if (answeredAt && slim.type === "tool_use" && WAITS_ON_USER.has(b.name)) slim.answeredAt = answeredAt;
-        content.push(slim);
-      }
-    }
-    if (content.length === 0 && t.content.length > 0) continue;
-    // The client keys on these per-turn flags: one left out here never reaches it.
-    const slim: SlimTurn = { role: t.role, content };
-    if (t.at) slim.at = t.at;
-    if (t.compactSummary) slim.compactSummary = true;
-    if (t.compact) slim.compact = t.compact;
-    if (t.queued) slim.queued = true;
-    if (t.command) slim.command = t.command;
-    if (t.bash) slim.bash = t.bash;
-    if (t.teammate) slim.teammate = t.teammate;
-    if (t.taskNotice) slim.taskNotice = t.taskNotice;
-    if (t.taskFailed) slim.taskFailed = true;
-    if (t.turnIndex !== undefined) slim.turnIndex = t.turnIndex;
-    out.push(slim);
-  }
-  return out;
+  return attachResults(turns.map(lightTurn));
 }
 
 /**

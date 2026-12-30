@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import type { RecordBlock, TranscriptRecord } from "../types";
 import { parseRecord } from "./claude-formats";
 import { linesNewestFirst } from "./jsonl-reader";
@@ -27,24 +28,29 @@ function lastExchange(path: string): TranscriptRecord[] {
 // never cached: the file is still growing.
 const subagentDoneCache = new Map<string, { size: number; mtimeMs: number; status: "done" | "stopped" }>();
 
+/** `mtimeMs` is when it finished: a finished agent's jsonl never changes again. */
+type SubagentState = { status: "running" } | { status: "done" | "stopped"; mtimeMs: number };
+
 /**
  * `done` when the last conversational record is an `assistant` turn ending in `text`, or the agent
  * ended through a tool (`endedByTool`); `stopped` when it was interrupted or died on an API error,
  * leaving no report. `stop_reason` can't tell: it is `null` for 22% of done agents, while a running
  * tail is always `thinking`, a `tool_use` or a `tool_result`, never text. An agent killed with its
  * parent's process writes no terminal record: the phone reads that from the session's status.
+ *
+ * Synchronous, because Home asks this of every agent its sessions ever had, hundreds at a time, and an
+ * async stat costs many times the stat itself.
  */
-export async function subagentStatus(jsonlPath: string): Promise<"done" | "running" | "stopped"> {
-  let stat: { size: number; mtimeMs: number } | null;
+export function subagentState(jsonlPath: string): SubagentState {
+  let stat: { size: number; mtimeMs: number } | undefined;
   try {
-    stat = await Bun.file(jsonlPath).stat();
+    stat = statSync(jsonlPath, { throwIfNoEntry: false });
   } catch (err) {
     traceCatch(err);
-    return "running"; // missing/unreadable → not yet terminal
   }
-  if (!stat) return "running";
+  if (!stat) return { status: "running" }; // missing or unreadable: not yet terminal
   const cached = subagentDoneCache.get(jsonlPath);
-  if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) return cached.status;
+  if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) return cached;
 
   const convo = lastExchange(jsonlPath);
   const last = convo[convo.length - 1];
@@ -53,8 +59,10 @@ export async function subagentStatus(jsonlPath: string): Promise<"done" | "runni
   // An API error is written as an assistant text turn, but the agent left no report.
   const failed = last?.type === "assistant" && last.isApiErrorMessage === true;
   const status = failed || interrupted(last) ? "stopped" : endsInText || endedByTool(convo) ? "done" : "running";
-  if (status !== "running") subagentDoneCache.set(jsonlPath, { size: stat.size, mtimeMs: stat.mtimeMs, status });
-  return status;
+  if (status === "running") return { status };
+  const done = { size: stat.size, mtimeMs: stat.mtimeMs, status } as const;
+  subagentDoneCache.set(jsonlPath, done);
+  return done;
 }
 
 function tailBlocks(r: TranscriptRecord | undefined): RecordBlock[] {

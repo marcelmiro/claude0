@@ -31,8 +31,10 @@ function traceCatch(err) {
 }
 
 const NAV_CACHE = "claude0-nav";
+const SAVED_CACHE = "claude0-transcripts"; // data.js's saved threads
 // Stamped by the bridge on every serve (`shellBuild`, server.ts), so a shell change also changes
 // this script's bytes: that is what makes the browser install a new worker.
+// Empty on a live dev bridge: there the worker only takes pushes, and pages always load what is on disk.
 const BUILD = "__BUILD__";
 const SHELL_CACHE = `claude0-shell-${BUILD}`;
 
@@ -52,6 +54,7 @@ const SHELL_PATHS = [
   "/crash.js",
   "/feedback.js",
   "/session-format.js",
+  "/row-moves.js",
   "/data.js",
   "/push.js",
   "/update.js",
@@ -60,7 +63,9 @@ const SHELL_PATHS = [
   "/clipboard.js",
   "/press.js",
   "/images.js",
-  "/swipe-back.js",
+  "/pages.js",
+  "/keyboard.js",
+  "/next-page.js",
   "/turn.js",
   "/exchanges.js",
   "/report.js",
@@ -80,15 +85,28 @@ const SHELL_PATHS = [
   "/dictation-take.js",
   "/slash-menu.js",
   "/composer-button.js",
+  "/links.js",
+  "/lists.js",
   "/quick-answer.js",
+  "/take-row.js",
   "/composer.js",
   "/files.js",
   "/sheets.js",
   "/agents.js",
-  "/shell.js",
   "/history.js",
   "/new-session.js",
   "/list.js",
+  "/wide.js",
+  "/press-menu.js",
+  "/session-menu.js",
+  "/rows.js",
+  "/keys.js",
+  "/hold.js",
+  "/confirm-sends.js",
+  "/risks.js",
+  "/swipe-actions.js",
+  "/wide.css",
+  "/pr.js",
   "/outgoing.js",
   "/dock-banner.js",
   "/detail.js",
@@ -107,7 +125,6 @@ const SHELL_PATHS = [
   "/wait-state.js",
   "/message-text.js",
   "/error-text.js",
-  "/shell-limit.js",
   "/manifest.json",
   "/icon-512.png",
   "/apple-touch-icon.png",
@@ -125,6 +142,7 @@ const SHELL_PATHS = [
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
+      if (!BUILD) return self.skipWaiting();
       const paths = ["/", ...SHELL_PATHS];
       const fetched = await Promise.all(paths.map(async (path) => ({ path, response: await fetch(path, { cache: "no-store" }) })));
       if (fetched.some(({ response: r }) => r.status !== 200 || r.headers.get("x-claude0-build") !== BUILD)) {
@@ -164,7 +182,7 @@ self.addEventListener("activate", (event) =>
 // versions. The network answers only for a file the cache lacks, and never writes the cache.
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET") return;
+  if (!BUILD || req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const isNav = req.mode === "navigate";
@@ -208,6 +226,8 @@ self.addEventListener("push", (event) => {
   }
   const p = pushPayload(raw);
   const sessionId = p.sessionId;
+  // Beside the notification, not after it: nothing in the download may delay or stop what is shown.
+  if (sessionId) event.waitUntil(preload(sessionId));
   event.waitUntil(
     (async () => {
       // Show first: a getNotifications that stalls in the worker would swallow the push. The tag
@@ -236,6 +256,30 @@ self.addEventListener("push", (event) => {
     })(),
   );
 });
+
+/**
+ * The notification's thread, here before it is tapped (docs/notifications.md § Preload). Saved for a page
+ * iOS has evicted, in data.js's own form (`saveBody`), and handed to one still in memory, which would read
+ * an old snapshot of the cache on waking.
+ * @param {string} sessionId
+ */
+async function preload(sessionId) {
+  try {
+    const at = Date.now();
+    const path = encodeURIComponent(sessionId);
+    const r = await fetch(`/sessions/${path}/transcript?preload=1`);
+    if (!r.ok) return;
+    const body = await r.text();
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const page of wins) page.postMessage({ type: "thread", sessionId, at, body });
+    const build = JSON.stringify(r.headers.get("x-claude0-build") ?? "");
+    const headers = { "content-type": "application/json", "x-saved-at": String(at), "x-preloaded": "1" };
+    const store = await caches.open(SAVED_CACHE);
+    await store.put(`/saved-thread/${path}`, new Response(`{"build":${build},"body":${body}}`, { headers }));
+  } catch (err) {
+    traceCatch(err); // the open downloads it, as without this
+  }
+}
 
 // iOS cold-launches an installed PWA at its start_url and routinely drops openWindow()'s `?s=`,
 // so the page reads the tapped session from here.

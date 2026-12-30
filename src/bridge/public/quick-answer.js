@@ -48,11 +48,22 @@ const MAX_REACH_PX = 170; // half an iPad's box is too far for a thumb
 /**
  * Rendered inside the box's `.field`, over the text field, so a swipe doesn't start on editable text,
  * where iOS has caret and selection gestures of its own.
- * @param {{ text: string, onSend: () => void, onType: () => void }} props `onType`: a tap, to type instead
+ * @param {{ text: string, on: boolean, hint: boolean, opening: boolean, onSend: () => void, onType: () => void, onReady: (ready: boolean) => void }} props
+ *   `on`: it shows, and takes the swipe. `hint`: the cursor is in the box, where Tab still writes it. `opening`: it comes with its session's page, so it doesn't move by itself. `onType`: a tap, to type instead. `onReady`: letting go now sends, or no longer does
  */
-export function AnswerSwipe({ text, onSend, onType }) {
+export function AnswerSwipe({ text, on, hint, opening, onSend, onType, onReady }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [progress, setProgress] = useState(0); // 1: letting go sends
+  const live = useRef(false);
+  const first = useRef(false); // how it last came up
+  if (on && !live.current) first.current = opening;
+  live.current = on;
+  const ready = progress >= 1;
+  useEffect(() => {
+    if (!ready) return;
+    onReady(true);
+    return () => onReady(false);
+  }, [ready]);
   const latest = useRef(onSend);
   latest.current = onSend;
   useEffect(() => {
@@ -66,7 +77,7 @@ export function AnswerSwipe({ text, onSend, onType }) {
       const p = e.touches[0];
       at = 0;
       setProgress(0);
-      if (!p || e.touches.length > 1) return void (state = "idle"); // a second finger cancels
+      if (!p || !live.current || e.touches.length > 1) return void (state = "idle"); // a second finger cancels
       x = p.clientX;
       y = p.clientY;
       state = "undecided";
@@ -105,11 +116,11 @@ export function AnswerSwipe({ text, onSend, onType }) {
   }, []);
   return html`<div
     ref=${ref}
-    class=${`answer-swipe${progress >= 1 ? " ready" : ""}`}
+    class=${`answer-swipe${on ? " on" : ""}${hint ? " hint" : ""}${first.current ? " opening" : ""}${progress > 0 ? " moved" : ""}${ready ? " ready" : ""}`}
     style=${`--p:${progress}`}
     aria-hidden="true"
     onClick=${onType}
   >
-    ${progress > 0 ? html`<span>${progress >= 1 ? "Let go to send" : text}</span>` : html`<i>›</i>`}
+    <i></i><span>${text}</span><em>${text}</em><kbd>Tab</kbd>
   </div>`;
 }

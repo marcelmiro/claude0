@@ -79,8 +79,8 @@ test("parallel dev bridges serve independent data, share no phone presence and s
   const dir = home + "/.config/claude0";
   mkdirSync(dir + "/events", { recursive: true });
   const device = "dev-test-device";
-  const markers = [dir + "/bridge-consumer", dir + "/consumers/" + device];
-  for (const file of markers) await Bun.write(file, "installed phone");
+  const phone = dir + "/bridge-consumer";
+  await Bun.write(phone, "installed phone");
   const store = new InboxStore(dir + "/inbox.db");
   store.block("test-session", "parked", 1);
   const live = bridge(home, false);
@@ -100,10 +100,13 @@ test("parallel dev bridges serve independent data, share no phone presence and s
           })
         ).ok,
       ).toBe(true);
-      for (const file of markers) expect(await Bun.file(file).text()).toBe("installed phone");
+      expect(await Bun.file(phone).text()).toBe("installed phone");
+      // Pushes go to a live link's devices as to the installed app's, held back while one is watching.
+      expect(existsSync(dir + "/consumers/" + device)).toBe(base === a);
       await stream.body!.cancel();
       await fetch(base + "/push/goodbye", { method: "POST", body: device });
-      expect((await fetch(base + "/push/vapid-key")).ok).toBe(false);
+      expect(existsSync(dir + "/consumers/" + device)).toBe(false);
+      expect((await fetch(base + "/push/vapid-key")).ok).toBe(base === a);
       expect((await fetch(base + "/sessions", { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
     }
     expect(await (await fetch(b + "/sessions")).text()).toContain("fix-auth");
@@ -118,7 +121,7 @@ test("parallel dev bridges serve independent data, share no phone presence and s
     await demo.exited;
     expect((await unpark(a)).ok).toBe(true);
     expect(store.dispositions().has("test-session")).toBe(false);
-    for (const file of markers) expect(await Bun.file(file).text()).toBe("installed phone");
+    expect(await Bun.file(phone).text()).toBe("installed phone");
   } finally {
     live.kill();
     if (!demo.killed) demo.kill();

@@ -54,6 +54,11 @@ test.each<[string, Partial<InboxSession>, InboxRowMeta]>([
     { section: "parked", since: NOW - 2 * H, wakeAt: NOW + 2 * H },
   ],
   [
+    "snoozed with a prompt: it comes along, for an Undo",
+    { disposition: { kind: "snoozed", until: NOW + 2 * H, at: NOW, prompt: "look again" } },
+    { section: "parked", since: NOW, wakeAt: NOW + 2 * H, wakePrompt: "look again" },
+  ],
+  [
     "woken: from the wake moment",
     { disposition: { kind: "snoozed", until: NOW - 5 * MIN, at: 0 } },
     { section: "needs-you", since: NOW - 5 * MIN, woken: true },

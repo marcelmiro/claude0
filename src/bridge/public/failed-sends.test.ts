@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setSystemTime } from "bun:test";
 import {
   beginSend,
   failedSends,
@@ -65,7 +65,8 @@ test("a slow failure in A never consumes B’s draft files or the next files sta
 });
 
 test("one POST per session, including retry, with independent failures and out-of-order responses", () => {
-  const first = { ...message("one"), usedDraft: "retry log", dictated: [{ raw: "retry lock", final: "retry log" }] };
+  setSystemTime(new Date("2026-12-29T12:00:00Z")); // a retry is stamped again
+  const first = { ...message("one"), dictated: [{ raw: "retry lock", final: "retry log" }] };
   const second = message("two");
   const other = message("three", "b");
   expect(beginSend(first, "a")).toBe(true);
@@ -91,6 +92,7 @@ test("one POST per session, including retry, with independent failures and out-o
     { ...other, ...refused },
     { ...first, ...refused },
   ]);
+  setSystemTime();
 });
 
 test("eviction during the original POST or retry keeps the text and blocks an incomplete upload", () => {

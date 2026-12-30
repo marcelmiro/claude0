@@ -78,10 +78,10 @@ function writePreToolUse(id: string, tool: string): void {
   writeFileSync(eventLogPath(id), JSON.stringify(e) + "\n");
 }
 
-test("pushLabel: the cache's title, else the window's name, else the repo alone", () => {
+test("pushLabel: the cache's title, else the window's name, else the repo", () => {
   const cache = { version: 6 as const, names: { s1: "Notifications Config" }, sources: {} };
-  expect(pushLabel(mkSession({ id: "s1", name: "claude0/notif-cfg" }), cache)).toBe("claude0 · Notifications Config");
-  expect(pushLabel(mkSession({ id: "s2", name: "claude0/notif-cfg" }), cache)).toBe("claude0 · Notif Cfg");
+  expect(pushLabel(mkSession({ id: "s1", name: "claude0/notif-cfg" }), cache)).toBe("Notifications Config");
+  expect(pushLabel(mkSession({ id: "s2", name: "claude0/notif-cfg" }), cache)).toBe("Notif Cfg");
   expect(pushLabel(mkSession({ name: "claude0" }))).toBe("claude0");
 });
 
@@ -112,18 +112,18 @@ test("deviceConnected: fresh marker → true, stale (>40s) → false, missing �
   expect(deviceConnected("dev-a")).toBe(false);
 });
 
-test("the push says who and what kind, never what is on the pane", () => {
+test("a permission prompt's push says who and what kind, never what is on the pane", async () => {
   writePreToolUse("sess-1", "Bash");
   const session = mkSession({ lastCapture: "SECRET pane contents" });
   const event = { sessionKey: "%1", previousStatus: "running", currentStatus: "waiting", session } as const;
-  expect(pushPayloadFor({ ...event, classification: "blocked" }, session)).toEqual({
-    title: "⚡ claude0 · Fix Auth",
+  expect(await pushPayloadFor({ ...event, classification: "blocked" }, session)).toEqual({
+    title: "⚡ Fix Auth",
     body: "run a command?",
     sessionId: "sess-1",
   });
-  // iOS adds its own attribution line under the title.
-  expect(pushPayloadFor({ ...event, currentStatus: "ready", classification: "turnComplete" }, session)).toEqual({
-    title: "✅ claude0 · Fix Auth",
+  // No transcript to read a line from.
+  expect(await pushPayloadFor({ ...event, currentStatus: "ready", classification: "turnComplete" }, session)).toEqual({
+    title: "✅ Fix Auth",
     body: "",
     sessionId: "sess-1",
   });

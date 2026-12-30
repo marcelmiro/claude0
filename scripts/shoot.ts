@@ -30,7 +30,20 @@ import { join } from "node:path";
 import { $ } from "bun";
 import { isOneOf, isRecord, str } from "../src/core/parse";
 import { traceCatch } from "../src/core/debug";
-import { DEVICES, evaluate, hold, navigate, launchChrome, tap, type, waitFor, waitForSelector, type CDP } from "../src/e2e/phone-browser";
+import {
+  click,
+  DEVICES,
+  evaluate,
+  hold,
+  navigate,
+  launchChrome,
+  pressChord,
+  tap,
+  type,
+  waitFor,
+  waitForSelector,
+  type CDP,
+} from "../src/e2e/phone-browser";
 import { errorText } from "../src/shared/error-text.js";
 
 const ROOT = join(import.meta.dir, "..");
@@ -140,24 +153,24 @@ async function shoot(cdp: CDP, file: string, screen: string, settleMs = 700) {
 
 async function standardScreens(cdp: CDP, base: string) {
   await home(cdp, base);
-  await shoot(cdp, "list.png", ".inboxrow");
+  await shoot(cdp, "list.png", ".frow");
 
   await tap(cdp, '[aria-label="New session"]');
   await shoot(cdp, "newsession.png", ".screen.newsession");
 
   // The first fixture session is waiting on a question, so this shot shows the question card.
   await home(cdp, base);
-  await tap(cdp, ".inboxrow");
+  await tap(cdp, ".frow");
   await shoot(cdp, "detail.png", ".screen.detail", 900);
 
-  await tap(cdp, ".agentspill");
+  await tap(cdp, ".navitem.work");
   await shoot(cdp, "agents.png", '[aria-labelledby="bgwork-title"]');
 
   await home(cdp, base);
   await tap(cdp, '[aria-label="Session history"]');
-  await shoot(cdp, "history.png", ".daycount", 600);
+  await shoot(cdp, "history.png", ".listpage .fhead", 600);
 
-  await type(cdp, ".histsearch input", "resurrect");
+  await type(cdp, ".fsearch input", "resurrect");
   await shoot(cdp, "history-search.png", ".hl", 800); // 250ms debounce + fetch
 }
 
@@ -171,6 +184,9 @@ async function steps(cdp: CDP, url: string, list: string[]) {
     const [kind, arg] = i < 0 ? [step, ""] : [step.slice(0, i), step.slice(i + 1)];
     if (kind === "tap") await tap(cdp, arg);
     else if (kind === "hold") await hold(cdp, arg);
+    else if (kind === "click") await click(cdp, arg);
+    else if (kind === "rclick") await click(cdp, arg, "right");
+    else if (kind === "key") await pressChord(cdp, arg);
     else if (kind === "waitfor") await waitForSelector(cdp, arg);
     else if (kind === "wait") await Bun.sleep(Number(arg));
     else if (kind === "type") {

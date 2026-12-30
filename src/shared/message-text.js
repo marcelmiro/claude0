@@ -71,11 +71,9 @@ export const turnMarkerText = (turn) => {
   return only && only.type === "text" && isSystemMarkerText(only.text) ? only.text : null;
 };
 
-// The turns Claude's /rewind picker lists. Counting one it leaves out, or missing one it lists,
-// shifts every earlier prompt's upCount, and the server refuses the rewind (rewind-mismatch). It
-// leaves out tool results (recorded as `user` turns too), interrupt markers, slash commands and
-// `queued` turns (messages consumed from the input queue mid-turn). It lists `!cmd` turns and
-// teammate deliveries, whose `content` is empty here.
+// A message to Claude. Not tool results (recorded as `user` turns too), interrupt markers, slash commands
+// or `queued` turns (consumed from the input queue mid-turn). `!cmd` turns and teammate deliveries are,
+// though their `content` is empty here.
 /** @param {import("../types").TranscriptTurn} turn */
 export const isPromptTurn = (turn) =>
   turn.role === "user" &&

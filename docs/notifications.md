@@ -119,14 +119,33 @@ beacon is still intermittently lost, cause unidentified — delivery never depen
 
 ## Delivery and the service worker
 
-| Concern                                                                                                          | Where                                      |
-| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Send, 3s abort, prune on 401/403/404/410                                                                         | `sendWebPush` (`core/web-push.ts`)         |
-| VAPID `sub`: `notifications.pushContact` else git email, `mailto:` added to a bare address; omitted with neither | `resolveVapidContact` (`core/web-push.ts`) |
-| Crypto pinned by the RFC 8291 §5 test vector                                                                     | `core/web-push.test.ts`                    |
-| Subscription self-heal against `GET /push/subscribed`; `registration.update()` each launch                       | `initPush` (`push.js`)                     |
-| Always show; unique `sessionId\|ts` tag (WebKit ignores `renotify`), then close older ones and badge             | `push` handler (`sw.js`)                   |
-| Cold-launch tap: stash, `postMessage open-session`, else `openWindow`                                            | `notificationclick` handler (`sw.js`)      |
+| Concern                                                                                                                                                                                                             | Where                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Send, 3s abort, prune on 401/403/404/410                                                                                                                                                                            | `sendWebPush` (`core/web-push.ts`)                              |
+| The words: the session's title, then the pending question, or the reply's `Needs you` line, closing question or first line; a permission prompt says only what kind of action waits                                 | `pushPayloadFor` (`core/notifications.ts`), `core/push-text.ts` |
+| VAPID `sub`: `notifications.pushContact` else git email, `mailto:` added to a bare address; omitted with neither                                                                                                    | `resolveVapidContact` (`core/web-push.ts`)                      |
+| Crypto pinned by the RFC 8291 §5 test vector                                                                                                                                                                        | `core/web-push.test.ts`                                         |
+| Subscription self-heal against `GET /push/subscribed`; `registration.update()` each launch                                                                                                                          | `initPush` (`push.js`)                                          |
+| A device's first subscription is answered with a push, "Notifications are on", so its owner sees that it works; `push-hello:` in the log says whether the push service took it, `page-open:` each page's permission | `POST /push/subscribe` (`server.ts`)                            |
+| Always show; unique `sessionId\|ts` tag (WebKit ignores `renotify`), then close older ones and badge                                                                                                                | `push` handler (`sw.js`)                                        |
+| Cold-launch tap: stash, `postMessage open-session`, else `openWindow`                                                                                                                                               | `notificationclick` handler (`sw.js`)                           |
+
+## Preload
+
+The worker downloads the notification's thread as it shows it (`preload`, `sw.js`), so a tap finds the reply
+there, with no signal too. The two run side by side: a slow or failed download costs the notification
+nothing. iOS decides how long the worker may run; cut short, the open downloads the thread as before.
+
+- **Saved** as a saved thread ([sync](sync.md)), for a page iOS has evicted since. The bridge names its build
+  on that reply, because a page reads only what its own build saved.
+- **Handed over** by `postMessage` (`takePreloaded`, `data.js`) to a page still in memory: waking, it can read
+  an old snapshot of the cache (§ Taps). A copy it holds from after the worker asked stays.
+- In the log, `push-sent:` is a push its service took, seen within 15s in the monitor's ledger (`logSentPushes`,
+  `server.ts`), `push-preload:` the worker asking, and `preloaded` on an `open` or `resume` wait that what it
+  showed first came with one.
+
+The bridge can't reach a phone any other way while portkey is closed: its stream lives only as long as the
+page, and iOS wakes the worker for a push alone, which has to show a notification.
 
 ## Taps
 

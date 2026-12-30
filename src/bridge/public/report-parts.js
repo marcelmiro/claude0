@@ -6,10 +6,21 @@ export const REPORT_ID = /^[\w-]{22}$/;
 
 /** A reply split around its figures: prose, or the caption of figure `number`. @typedef {{ number?: number, text: string }} ReportPart */
 
+/**
+ * The report a link opens, "" for any other. The port may differ: every Portkey on a host shares its
+ * reports, and `c0 image` links to the installed one.
+ * @param {string} link @param {string} origin
+ */
+function reportId(link, origin) {
+  if (!URL.canParse(link)) return "";
+  const url = new URL(link);
+  const id = link.slice(url.origin.length + "/?r=".length);
+  return url.hostname === new URL(origin).hostname && link === `${url.origin}/?r=${id}` && REPORT_ID.test(id) ? id : "";
+}
+
 /** @param {string} text @param {string} origin */
 export function reportParts(text, origin) {
-  const prefix = origin + "/?r=";
-  if (!text.includes(prefix)) return null;
+  if (!text.includes("/?r=")) return null;
   const tokens = lexer(text);
   let url;
   /** @type {ReportPart[]} */
@@ -32,18 +43,12 @@ export function reportParts(text, origin) {
     }
     for (const line of token.raw.split(/(?<=\n)/)) {
       const value = line.trim();
-      if (
-        !url &&
-        value.startsWith(prefix) &&
-        REPORT_ID.test(value.slice(prefix.length)) &&
-        token.tokens?.some((t) => t.type === "link" && t.raw === value)
-      )
-        url = value;
+      if (!url && reportId(value, origin) && token.tokens?.some((t) => t.type === "link" && t.raw === value)) url = value;
       else prose += line;
     }
   }
   flush();
-  return url ? { id: url.slice(prefix.length), url, parts } : null;
+  return url ? { id: reportId(url, origin), url, parts } : null;
 }
 
 /**

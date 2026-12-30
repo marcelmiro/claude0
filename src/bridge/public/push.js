@@ -7,7 +7,7 @@ import { DEVICE_ID } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
 import { post } from "./request.js";
 import { flashError } from "./feedback.js";
-import { markRead, open } from "./data.js";
+import { markRead, open, takePreloaded } from "./data.js";
 import { watchShellUpdates } from "./update.js";
 import { traceCatch } from "./trace.js";
 
@@ -21,8 +21,9 @@ import { traceCatch } from "./trace.js";
 // True only while permission was never asked: once granted, `initPush` restores a lost
 // subscription by itself.
 export const pushEligible = signal(false);
+// An app drawing its own title bar (wide.css) is in a display mode of its own, not "standalone".
 export const IS_STANDALONE =
-  (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+  (window.matchMedia && window.matchMedia("(display-mode: standalone), (display-mode: window-controls-overlay)").matches) ||
   ("standalone" in window.navigator && window.navigator.standalone === true);
 
 /** @param {string} s */
@@ -50,6 +51,16 @@ async function subscribePush(reg) {
 // pushManager.getSubscription.
 export async function initPush() {
   if (!IS_STANDALONE || !("Notification" in window) || !("serviceWorker" in navigator)) return;
+  // Before registering, which fails with no signal: a worker already here still speaks.
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    /** @type {unknown} */
+    const msg = e.data; // lib.dom types it any
+    if (typeof msg !== "object" || msg === null || !("type" in msg)) return;
+    if (!("sessionId" in msg) || typeof msg.sessionId !== "string" || !msg.sessionId) return;
+    if (msg.type === "open-session") open(msg.sessionId, { tap: true });
+    else if (msg.type === "thread" && "at" in msg && typeof msg.at === "number" && "body" in msg && typeof msg.body === "string")
+      takePreloaded(msg.sessionId, msg.at, msg.body);
+  });
   try {
     const reg = await navigator.serviceWorker.register("/sw.js");
     // register() alone can leave a months-old worker, and its push handler, active on iOS.
@@ -57,12 +68,6 @@ export async function initPush() {
       traceCatch(err);
     });
     watchShellUpdates(reg);
-    navigator.serviceWorker.addEventListener("message", (e) => {
-      /** @type {unknown} */
-      const msg = e.data; // lib.dom types it any
-      if (typeof msg !== "object" || msg === null || !("type" in msg) || msg.type !== "open-session") return;
-      if ("sessionId" in msg && typeof msg.sessionId === "string" && msg.sessionId) open(msg.sessionId, { tap: true });
-    });
     if (!reg.pushManager) return;
     if (Notification.permission === "granted") {
       const r = await fetch(`/push/subscribed?device=${encodeURIComponent(DEVICE_ID)}`);
@@ -89,7 +94,7 @@ export async function enablePush() {
     await subscribePush(reg);
   } catch (err) {
     traceCatch(err);
-    flashError("✗ push setup failed");
+    flashError("push setup failed");
   }
 }
 

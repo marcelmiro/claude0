@@ -28,16 +28,42 @@ export async function answerSessionQuestion(
   // A length mismatch means the client is out of sync with the prompt: refuse before keying a wrong tab.
   const questions = pending.questions ?? [pending.question];
   if (selections.length !== questions.length) return { ok: false, reason: "bad-selection" };
-  if (decideQuestion(sessionId, pending.toolUseId, buildAnswersMap(questions, selections))) {
-    return { ok: true };
+  return onceAsked(
+    sessionId,
+    toolUseId,
+    () => decideQuestion(sessionId, toolUseId, buildAnswersMap(questions, selections)),
+    async (paneId) => {
+      // Only with the picker on screen: keys sent to a spinner or a bare composer are silently
+      // swallowed, and this would report ok for them.
+      if (!(await isQuestionPickerOpen(paneId))) return "not-presented";
+      return (await answerQuestion(paneId, selections)) ? null : "no-pane";
+    },
+  );
+}
+
+const ASKED_WITHIN_MS = 3000;
+
+/**
+ * The phone shows a question from the hook log, some 0.5s before the hook that holds it has started, or its
+ * picker is drawn: until one of them is there, nothing can take the answer, so an early one waits.
+ */
+async function onceAsked(
+  sessionId: string,
+  toolUseId: string,
+  byHook: () => boolean,
+  byKeys: (paneId: string) => Promise<"not-presented" | "no-pane" | null>,
+): Promise<SendResult<ClarifyRefusalCode>> {
+  const until = Date.now() + ASKED_WITHIN_MS;
+  for (;;) {
+    if (byHook()) return { ok: true };
+    const paneId = await resolveSessionPane(sessionId);
+    if (!paneId) return { ok: false, reason: "no-pane" };
+    await scrollToBottom(paneId);
+    const refused = await byKeys(paneId);
+    if (!refused) return { ok: true };
+    if (refused === "no-pane" || Date.now() > until) return { ok: false, reason: refused };
+    if (pendingToolCall(sessionId)?.toolUseId !== toolUseId) return { ok: false, reason: "stale-question" };
   }
-  // Only with the picker on screen: keys sent to a spinner or a bare composer are silently
-  // swallowed, and this would report ok for them.
-  const paneId = await resolveSessionPane(sessionId);
-  if (!paneId) return { ok: false, reason: "no-pane" };
-  await scrollToBottom(paneId);
-  if (!(await isQuestionPickerOpen(paneId))) return { ok: false, reason: "not-presented" };
-  return (await answerQuestion(paneId, selections)) ? { ok: true } : { ok: false, reason: "no-pane" };
 }
 
 /**
@@ -49,12 +75,7 @@ export async function clarifySessionQuestion(sessionId: string, toolUseId: strin
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
   if (toolUseId !== pending.toolUseId) return { ok: false, reason: "stale-question" };
-  if (declineQuestion(sessionId, pending.toolUseId)) return { ok: true };
-  const paneId = await resolveSessionPane(sessionId);
-  if (!paneId) return { ok: false, reason: "no-pane" };
-  await scrollToBottom(paneId);
-  const refused = await clarifyQuestion(paneId);
-  return refused ? { ok: false, reason: refused } : { ok: true };
+  return onceAsked(sessionId, toolUseId, () => declineQuestion(sessionId, toolUseId), clarifyQuestion);
 }
 
 /**

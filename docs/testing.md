@@ -9,6 +9,8 @@
   would (`src/e2e/phone-browser.ts`, which `bun run shoot` shares). It needs Chrome or Chromium on PATH
   or `CHROME` set, and fails without one. Dictation speaks into Chrome's fake microphone, and the test
   answers for the host (`answerFor`), since the real answers come from OpenAI.
+- **`src/e2e/devices.test.ts`**: what sync promises (docs/sync.md), in the same Chrome: two devices on one session, a
+  device back from a sleep, the bridge restarting under an open page, a message whose session was left before it landed.
 - **`src/e2e/app-shell.test.ts`**: the installed app's saved copy, in the same Chrome: taking an update, and
   opening with the host unreachable. Its bridge serves canned sessions from a copy of the source, not as a dev
   bridge, whose worker saves nothing.
@@ -43,7 +45,8 @@ does: after a send the phone waits to see the turn run (`setStatusOverlay`, `dat
 ## Writing a scenario
 
 - Each one opens its own session (`box.open()`), so they run side by side. A sidebar scenario has a whole
-  desk to itself, since the sidebar lists every session. `lanes` caps how many phones and desks run at once.
+  desk to itself, since the sidebar lists every session. `lanes` caps how many phones and desks run at once,
+  and closes a scenario's pages when it ends (`scenario-end.ts`): one left open goes on drawing.
 - A sidebar key pressed before the last one has shown is a guess: wait for the row or the bottom line it
   changes (`desk.selects`, `desk.sees`) before the next.
 - Wait for a state (`s.sees`, `s.says`, `s.idle`, `until`), never for a time.

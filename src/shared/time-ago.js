@@ -94,8 +94,8 @@ export function fmtGap(ms, now = Date.now()) {
   return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${time}`;
 }
 
-const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** @param {number} ms @param {number} [now] */
 export function fmtDay(ms, now = Date.now()) {

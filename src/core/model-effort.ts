@@ -4,7 +4,7 @@
 import { isModelSwitchConfirm, parseDialog } from "./dialogs";
 import { contextWindowSize } from "./hook-events";
 import { inputBox } from "./input-box";
-import { buildSendPlan, captureAfter, prepareInput, restashAfterSubmit, runSendStep } from "./input-keys";
+import { buildSendPlan, captureAfter, clearForInput, runSendStep } from "./input-keys";
 import { resolveSessionPane } from "./pane-session";
 import { capturePane, sendKey } from "./tmux";
 import { CURRENT_OPUS } from "../shared/models.js";
@@ -12,8 +12,8 @@ import type { ActionReply, EffortArg, ModelArg, PaneStatusline, SendResult } fro
 
 // Aliases only, never a versioned id: Claude saves the arg verbatim as the new-session default, so
 // an id would pin every future session to that version. `opus[1m]`, not bare `opus`: the picker's
-// "Opus" and "Default" both select it, and bare `opus` is a different model id.
-const MODEL_ARGS = ["default", "opus[1m]", "fable", "sonnet", "haiku"] as const satisfies readonly ModelArg[];
+// "Opus" selects it, and bare `opus` is a different model id.
+const MODEL_ARGS = ["opus[1m]", "fable", "sonnet", "haiku"] as const satisfies readonly ModelArg[];
 const EFFORT_ARGS = ["low", "medium", "high", "xhigh", "max", "ultracode"] as const satisfies readonly EffortArg[];
 // Compile-time checks, not dead code: an arg type member left out above fails here.
 const _MODEL_ARGS_COMPLETE: Exclude<ModelArg, (typeof MODEL_ARGS)[number]> extends never ? true : false = true;
@@ -148,18 +148,15 @@ export async function setSessionModelEffort(
 ): Promise<SendResult & Pick<ActionReply, "line" | "dialog">> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
-  const input = await prepareInput(sessionId, paneId);
+  const input = await clearForInput(paneId);
   if (!input.ok) return input;
   const command = `/${kind} ${value}`;
   const staleToast = toastConfirmation(await capturePane(paneId));
-  for (const step of buildSendPlan(command, [], input.draft, input.held)) {
+  for (const step of buildSendPlan(command, [])) {
     const failed = await runSendStep(paneId, step);
     if (failed) return { ok: false, reason: failed };
   }
-  const result = await awaitModelEffortConfirmation(paneId, kind, command, staleToast);
-  // After the confirmation is read: the stash marker shares the toast's row above the box.
-  if (input.held && !(await restashAfterSubmit(paneId))) return { ...result, restashFailed: true };
-  return result;
+  return awaitModelEffortConfirmation(paneId, kind, command, staleToast);
 }
 
 async function awaitModelEffortConfirmation(

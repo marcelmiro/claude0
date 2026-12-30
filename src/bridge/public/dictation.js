@@ -16,7 +16,8 @@ export const DICTATION_OFFLINE_MS = 5 * 60_000;
 // The mounted composer's landing function. A take outlives its composer when the thread is left
 // mid-take. Its transcript must land in the composer showing that session NOW: writing only the stored
 // draft lets the open box's next keystroke overwrite it.
-export const liveComposer = { land: /** @type {((sid: string, res: import("../../types").DictateResponse) => boolean) | null} */ (null) };
+/** @type {{ land: ((sid: string, res: import("../../types").DictateResponse) => boolean) | null, tap: (() => void) | null, recording: (() => boolean) | null, fill: (() => boolean) | null }} `fill`: writes the answer on offer in the box; the rest is dictation */
+export const liveComposer = { land: null, tap: null, recording: null, fill: null };
 // For rare on-device failures the host can't see. `ms` counts from the take's tap.
 let dtraceT0 = 0;
 export const markTakeStart = () => (dtraceT0 = performance.now());
@@ -116,6 +117,12 @@ export function startMeter(stream) {
   try {
     const ctx = meter.ctx;
     if (!ctx) throw new Error("no AudioContext");
+    // Picked from the menu by a slide, the take started without the gesture iOS wants for the first
+    // resume; with the mic open it no longer asks for one (WebKit's AudioContext::willBeginPlayback).
+    if (ctx.state !== "running")
+      ctx.resume().catch((err) => {
+        traceCatch(err);
+      });
     const src = ctx.createMediaStreamSource(stream);
     const an = ctx.createAnalyser();
     an.fftSize = 1024;

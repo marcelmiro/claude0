@@ -25,7 +25,7 @@ const usage = `Usage: c0 dev up [--fixtures | --stand-in | --sandbox | --live]
        c0 dev say [MODE] [--session ID] [--no-wait | --timeout SECONDS] TEXT
        c0 dev pane [MODE] [ID] | tmux [MODE] ARGS… | env [MODE]
 Run from a claude0 worktree on the Linux host. One bridge per worktree and mode, side by side; each
-lasts 12 hours, and the next up gives the same URLs. MODE is one of up's four flags, needed only when
+lasts 12 hours (--live 14 days), and the next up gives the same URLs. MODE is one of up's four flags, needed only when
 several run here.
 --fixtures (default): canned sessions, for how a screen looks. Most actions do nothing.
 --stand-in: the tests' scripted Claude, for actions with the same result every time. It knows only the
@@ -336,7 +336,7 @@ export async function dev(argv: string[]) {
     "-p",
     "NotifyAccess=all",
     "-p",
-    "RuntimeMaxSec=12h",
+    `RuntimeMaxSec=${mode === "live" ? "14d" : "12h"}`, // the owner lives in a live one for days
     "-p",
     "RuntimeDirectory=" + u,
     "-p",

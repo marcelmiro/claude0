@@ -1,7 +1,19 @@
 import { test, expect } from "bun:test";
-import { addClient, deltaTurns, pushTranscript, removeClient, subscribe, transcriptGetBody, turnKey } from "./stream";
-import { applyTranscriptEvent, withAppend } from "../shared/sync.js";
-import type { TranscriptAppend, TranscriptEvent, TranscriptPayload, SlimTurn } from "../types";
+import {
+  addClient,
+  deltaTurns,
+  heldUpTo,
+  marksOf,
+  pushSessions,
+  pushTranscript,
+  removeClient,
+  subscribe,
+  transcriptGetBody,
+  turnKey,
+} from "./stream";
+import { applyTranscriptEvent, withAppend, withRows } from "../shared/sync.js";
+import type { SessionsPayload, TranscriptAppend, TranscriptEvent, TranscriptPayload, SlimTurn } from "../types";
+import { fixtureSessions } from "./fixtures";
 import { isRecord, parseJson } from "../core/parse";
 
 /** Trusts the shape below the `kind` it checks: these are pushTranscript's own frames. */
@@ -48,15 +60,33 @@ const turnsOf = (...texts: string[]): SlimTurn[] => texts.map((t) => ({ role: "u
 const tx = (rev: string, turns: SlimTurn[], fields: Partial<TranscriptPayload> = {}): TranscriptPayload => ({
   approval: null,
   dialog: null,
-  macDraft: null,
   ...fields,
   rev,
   turns,
 });
 
+/** What a device holding `turns` says it holds. */
+const holds = (rev: string, turns: SlimTurn[], bulk = "") => ({ rev, marks: marksOf(turns.map(turnKey)), bulk });
+
+test("marks: what still fits is found within twice the turns that changed, and never past them", () => {
+  const thread = Array.from({ length: 1000 }, (_, i) => `turn ${i}`);
+  const marks = marksOf(keys(...thread));
+  expect(marks.split("_").length).toBeLessThan(12);
+  for (const changed of [999, 998, 990, 700, 1]) {
+    const now = thread.map((t, i) => (i === changed ? "landed" : t));
+    const from = heldUpTo(marks, keys(...now)) ?? 0;
+    expect(from).toBeLessThanOrEqual(changed);
+    expect(1000 - from).toBeLessThanOrEqual(2 * (1000 - changed));
+  }
+  expect(heldUpTo(marks, keys(...thread, "new"))).toBe(1000);
+  expect(heldUpTo(marks, keys(...thread.slice(0, 600)))).toBeLessThanOrEqual(600); // a rewind
+  expect(heldUpTo(marks, keys("another thread"))).toBeNull();
+  for (const odd of ["", "x", "3", "-1.a", "1e9.zz"]) expect(heldUpTo(odd, keys("a", "b"))).toBeNull();
+});
+
 test("a device that holds the current rev gets no turns, only the other fields; the next push builds on it", () => {
   const dev = connect("dev-held");
-  subscribe("dev-held", "s1", "rev-1");
+  subscribe("dev-held", "s1", holds("rev-1", turnsOf("a", "b")));
   pushTranscript(
     "s1",
     tx("rev-1", turnsOf("a", "b"), { approval: { sessionId: "s1", ts: 1, tool: "Bash", tool_use_id: "t1", input: {} } }),
@@ -69,15 +99,15 @@ test("a device that holds the current rev gets no turns, only the other fields; 
   dev.close();
 });
 
-test("a rev the bridge never handed out gets the full snapshot, whose rev the next subscribe can hold", () => {
+test("a device whose copy the bridge never saw gets what follows it, and one that holds something else the whole thread", () => {
   const dev = connect("dev-stale");
-  subscribe("dev-stale", "s-stale", "rev-unknown");
-  expect(pushTranscript("s-stale", tx("rev-1", turnsOf("a", "b")))).toMatchObject([{ kind: "snapshot", fromIndex: 0 }]); // what the push trace logs
-  subscribe("dev-stale", "s-stale", "rev-1");
+  subscribe("dev-stale", "s-stale", holds("before-a-restart", turnsOf("a", "b")));
   pushTranscript("s-stale", tx("rev-2", turnsOf("a", "b", "c")));
+  subscribe("dev-stale", "s-stale", holds("rev-x", turnsOf("x", "y")));
+  expect(pushTranscript("s-stale", tx("rev-2", turnsOf("a", "b")))).toMatchObject([{ kind: "snapshot", fromIndex: 0 }]); // what the push trace logs
   expect(dev.frames()).toMatchObject([
+    { kind: "append", baseRev: "before-a-restart", fromIndex: 2, newTurns: turnsOf("c") },
     { kind: "snapshot", payload: { turns: turnsOf("a", "b") } },
-    { kind: "append", baseRev: "rev-1", fromIndex: 2, newTurns: turnsOf("c") },
   ]);
   dev.close();
 });
@@ -111,33 +141,123 @@ function deltaBody(body: TranscriptPayload | TranscriptAppend): TranscriptAppend
   return body;
 }
 
-test("a delta GET ships from the first turn that changed and rebuilds the full payload; its rev then serves the stream", () => {
-  const held = tx("g1", turnsOf("p", "call 1", "call 2"));
-  transcriptGetBody("s-get", held, null); // the GET that handed out g1
+test("a GET that says what it holds gets what changed since, and rebuilds the full payload; its rev then serves the stream", () => {
+  const held = transcriptGetBody(tx("g1", turnsOf("p", "q", "call 1", "call 2")), null);
+  if (!("turns" in held)) throw new Error("expected the whole thread");
   const approval = { sessionId: "s-get", ts: 1, tool: "Bash", tool_use_id: "t1", input: {} };
-  const now = tx("g2", turnsOf("p", "call 1 done", "call 2", "c"), { approval });
-  const body = transcriptGetBody("s-get", now, "g1");
-  expect(body).toEqual({
-    rev: "g2",
-    approval,
-    dialog: null,
-    macDraft: null,
-    append: { baseRev: "g1", fromIndex: 1, newTurns: turnsOf("call 1 done", "call 2", "c") },
-  });
-  expect(withAppend(held, deltaBody(body))).toEqual(now);
+  const now = tx("g2", turnsOf("p", "q", "call 1", "call 2 done", "c"), { approval });
+  const body = deltaBody(transcriptGetBody(now, { rev: "g1", marks: held.marks!, bulk: "" }));
+  expect(body).toMatchObject({ rev: "g2", approval, append: { baseRev: "g1", fromIndex: 3, newTurns: turnsOf("call 2 done", "c") } });
+  const rebuilt = withAppend(held, body);
+  expect(rebuilt).toEqual({ ...now, marks: holds("g2", now.turns).marks, bulk: {} });
 
   const dev = connect("dev-get");
-  subscribe("dev-get", "s-get", "g2");
+  subscribe("dev-get", "s-get", { rev: "g2", marks: rebuilt!.marks!, bulk: "" });
   pushTranscript("s-get", tx("g3", [...now.turns, ...turnsOf("d")]));
-  expect(dev.frames()).toMatchObject([{ kind: "append", baseRev: "g2", fromIndex: 4, newTurns: turnsOf("d") }]);
+  expect(dev.frames()).toMatchObject([{ kind: "append", baseRev: "g2", fromIndex: 5, newTurns: turnsOf("d") }]);
   dev.close();
 });
 
-test("a GET gets the full payload when its rev is unknown, when it didn't ask for a delta, or for a tail slice", () => {
-  transcriptGetBody("s-full", tx("g1", turnsOf("a")), null);
+test("a GET gets the full payload when nothing it holds fits, when it holds nothing, or for a tail slice", () => {
   const now = tx("g2", turnsOf("a", "b"));
-  expect(transcriptGetBody("s-full", now, "never-handed-out")).toBe(now);
-  expect(transcriptGetBody("s-full", now, null)).toBe(now);
-  const tail: TranscriptPayload = { approval: null, dialog: null, macDraft: null, turns: turnsOf("b"), partial: true };
-  expect(transcriptGetBody("s-full", tail, "g1")).toBe(tail);
+  const whole = { ...now, marks: holds("g2", now.turns).marks, bulk: {} };
+  expect(transcriptGetBody(now, holds("g1", turnsOf("x")))).toEqual(whole);
+  expect(transcriptGetBody(now, null)).toEqual(whole);
+  const tail: TranscriptPayload = { approval: null, dialog: null, turns: turnsOf("b"), partial: true };
+  expect(transcriptGetBody(tail, holds("g1", turnsOf("b")))).toBe(tail);
+});
+
+test("the agents and the report images come once, then as a hash until they change; a page with another version asks again", () => {
+  const agent = (status: "running" | "done") => [{ agentId: "a1", agentType: "agent", description: "Review", status }];
+  const reports = { r1: [{ width: 1, height: 2, type: "image/png" }] };
+  const dev = connect("dev-bulk");
+  subscribe("dev-bulk", "s-bulk", null);
+  const steps = [
+    tx("r1", turnsOf("a"), { subagents: agent("running"), reports }),
+    tx("r2", turnsOf("a", "b"), { subagents: agent("running"), reports }),
+    tx("r3", turnsOf("a", "b", "c"), { subagents: agent("done"), reports }),
+    tx("r4", turnsOf("a", "b", "c", "d"), { reports }), // no agents: cleared
+  ];
+  let held: TranscriptPayload | null = null;
+  for (const now of steps) {
+    pushTranscript("s-bulk", now);
+    const got = applyTranscriptEvent(held, dev.frames().at(-1)!);
+    if ("needsFetch" in got) throw new Error("expected the push to fit");
+    held = got.data;
+    expect(held).toMatchObject(now);
+    expect(held.subagents).toEqual(now.subagents);
+  }
+  const [, second, third] = dev.frames().map((f) => Object.keys(f.payload));
+  expect(second).not.toContain("subagents");
+  expect(third).toContain("subagents");
+  expect(third).not.toContain("reports");
+
+  // A GET answers the same way, and what fits another version of a field doesn't fit this one.
+  const body = deltaBody(transcriptGetBody(steps[2]!, holds("r2", turnsOf("a", "b"), "x_" + held!.bulk!.reports)));
+  expect(Object.keys(body)).toContain("subagents");
+  expect(Object.keys(body)).not.toContain("reports");
+  expect(withAppend({ ...tx("r2", turnsOf("a", "b")), reports, bulk: { reports: held!.bulk!.reports } }, body)?.reports).toEqual(reports);
+  expect(withAppend({ ...tx("r2", turnsOf("a", "b")), bulk: { reports: "other" } }, body)).toBeNull();
+  dev.close();
+});
+
+/** A connected page: what it was sent, and the list it shows for it. */
+function page(rows: boolean) {
+  const frames: Record<string, unknown>[] = [];
+  let list: SessionsPayload | null = null;
+  const c = {
+    enqueue: (b: Uint8Array) => {
+      const f = parseJson(new TextDecoder().decode(b).replace(/^data: /, ""));
+      if (!isRecord(f)) throw new Error("not a frame");
+      frames.push(f);
+      list = isList(f.payload) ? f.payload : isChange(f) ? withRows(list, f) : null;
+    },
+  };
+  addClient(c, undefined, rows);
+  return { c, frames, list: () => list, close: () => removeClient(c) };
+}
+// Trusts the shape below what it checks: these are pushSessions' own frames.
+const isList = (v: unknown): v is SessionsPayload => isRecord(v) && Array.isArray(v.sessions);
+const isChange = (v: Record<string, unknown>): v is Record<string, unknown> & Parameters<typeof withRows>[1] => Array.isArray(v.rows);
+
+test("a page gets the list whole, then only the rows that changed, and always shows what the bridge has", () => {
+  const [a, b, c] = fixtureSessions().sessions;
+  if (!a || !b || !c) throw new Error("the fixtures have fewer than three sessions");
+  const now = page(true);
+  const older = page(false); // a build from before the rows
+  const lists: SessionsPayload[] = [
+    { sessions: [a, b], inboxStale: false },
+    { sessions: [a, { ...b, name: "renamed" }], inboxStale: false },
+    { sessions: [{ ...b, name: "renamed" }, a], inboxStale: false }, // moved
+    { sessions: [{ ...b, name: "renamed" }, c, a], inboxStale: false }, // one more
+    { sessions: [c], inboxStale: true }, // two gone
+  ];
+  for (const payload of lists) {
+    pushSessions(payload, 1);
+    pushSessions(structuredClone(payload), 2); // unchanged: nobody hears of it
+    expect(now.list()).toEqual(payload);
+    expect(older.list()).toEqual(payload);
+  }
+  expect(older.frames).toHaveLength(lists.length);
+  expect(now.frames.map((f) => (isChange(f) ? f.rows.length : "whole"))).toEqual(["whole", 1, 0, 1, 0]);
+  now.close();
+  older.close();
+});
+
+test("a page that connects while nothing changes still gets the list, and one shown an old copy hears that it holds", () => {
+  const payload = fixtureSessions();
+  const first = page(true);
+  pushSessions(payload, 1);
+  const late = page(true); // the bridge's cache was just dropped, so nothing could be sent on connect
+  pushSessions(payload, 2);
+  expect(late.list()).toEqual(payload);
+  expect(first.frames).toHaveLength(1);
+
+  const back = page(true);
+  pushSessions(payload, 3, { only: back.c, old: true });
+  pushSessions(payload, 4);
+  expect(back.frames).toMatchObject([{ computedAt: 3 }, { computedAt: 4, rows: [] }]);
+  expect(back.list()).toEqual(payload);
+  expect(first.frames).toHaveLength(1);
+  for (const p of [first, late, back]) p.close();
 });

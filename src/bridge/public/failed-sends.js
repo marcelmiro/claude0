@@ -5,8 +5,8 @@ import { traceCatch } from "./trace.js";
 /** @typedef {Attachment & { blob: Blob }} HeldAttachment */
 /** @typedef {HeldAttachment & { url: string }} TrayAttachment `url`: the object URL its thumbnail shows */
 /**
- * `keepFailed` adds `reason`, `uncertain` and `retrying`. Items read back from storage have no `blob`.
- * @typedef {{ id: string, sid: string, title: string, text: string, items: Attachment[], usedDraft?: string, dictated: import("../../types").DictatedText[], after: number, reason?: string | number, uncertain?: boolean, retrying?: boolean }} FailedSend
+ * `keepFailed` adds `reason`, `uncertain` and `retrying`; `at`: when it last went out. Items read back from storage have no `blob`.
+ * @typedef {{ id: string, sid: string, title: string, text: string, items: Attachment[], dictated: import("../../types").DictatedText[], after: number, reason?: string | number, uncertain?: boolean, retrying?: boolean, at?: number }} FailedSend
  * @typedef {Omit<FailedSend, "items"> & { items: HeldAttachment[] }} SendableMessage a message whose files are all in memory, so it can go out
  */
 
@@ -50,7 +50,6 @@ function storedFailure(v) {
         ? { kind: a.kind, name: a.name, url: "url" in a && typeof a.url === "string" ? a.url : undefined }
         : { kind: "file", name: "attachment" },
     ),
-    usedDraft: "usedDraft" in v && typeof v.usedDraft === "string" ? v.usedDraft : undefined,
     dictated: dictated.flatMap((d) =>
       d && typeof d === "object" && "raw" in d && typeof d.raw === "string" && "final" in d && typeof d.final === "string"
         ? [{ id: !("id" in d) ? undefined : typeof d.id === "string" ? d.id : null, raw: d.raw, final: d.final }]
@@ -59,6 +58,7 @@ function storedFailure(v) {
     after: v.after,
     reason,
     uncertain: "uncertain" in v && typeof v.uncertain === "boolean" ? v.uncertain : undefined,
+    at: "at" in v && typeof v.at === "number" ? v.at : undefined,
   };
 }
 
@@ -123,6 +123,7 @@ export function beginSend(message, sid) {
   if (message.sid !== sid || sendInFlight(sid) || message.items.some((a) => !a.blob)) return false;
   // A second tap on the same Retry is a no-op.
   if (message.reason && !failedSends.value.includes(message)) return false;
+  message.at = Date.now();
   keepFailed(message, { retrying: true, reason: "Delivery unconfirmed", uncertain: true });
   return true;
 }

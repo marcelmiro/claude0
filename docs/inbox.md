@@ -372,10 +372,22 @@ key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
   bridge serves sections pre-derived from the store (`composeSessions` →
   `deriveSections`); its own discovery adds row detail only (pending, unread, scripts,
   names), joined by id.
-- **Verbs** live in the long-press sheet: snooze presets `1h / 4h / tmrw (8AM) / 3d / 7d`,
-  block with a free-text note (empty allowed), unpark, un-archive. Disposing from an open
-  thread returns to the list. Snoozing a running session takes a confirm; `/snooze`
+- **Verbs** live in the long-press menu: snooze presets `1h / 4h / tmrw (8AM) / 3d / 7d`,
+  block with a free-text note (empty allowed; the form asks "Waiting on: who or what?", because a
+  reason is read in a list row: the note is stored bare, `legal`, and shown as "waiting on legal",
+  `waitingOn` in `rows.js`, there and in the open session's header), and Restore on a parked or
+  recent row. Disposing
+  from an open thread returns to the list. On the iPhone, and by key anywhere, archiving, snoozing or blocking a running session has to be held; `/snooze`
   returns `wakeAt` for the toast.
+- **Two ways back, one of them starts Claude.** Restore (`putBack`, `actions.js`: `u` in the menu
+  and the list, `e`/⌘E on a recent row) only refiles the row into Needs you, at once, with an
+  Undo that parks it again until the same time, with its wake prompt, or on the same note. By touch
+  it is a swipe: Restore and Archive on a parked row, Restore alone on a recent one. A message to a session with no
+  pane resumes it and is then typed, in one request (`restore` on `POST message`), so it lands even
+  if the phone sleeps meanwhile. The clear comes once the window exists, so a failed resume keeps
+  the snooze or block and the message waits for a retry. The page asks for `restore` only when it
+  showed the session closed; otherwise the send refuses `no-pane`. Requests for one session share
+  one resume (`bringBack`, `bridge/server.ts`): two Claudes would write to one transcript.
 - **Done, snooze and block refuse `no-pane`**, filing nothing, when discovery lists the session
   on a pane that can't be found (`closeSession`, `bridge/server.ts`): filed anyway, it would
   look closed while its Claude ran on. A row with no pane files as usual.

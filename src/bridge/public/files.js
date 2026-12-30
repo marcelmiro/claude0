@@ -1,12 +1,11 @@
 // docs/changed-files.md
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { parseDiffLines, narrowIndent } from "/diff-lines.js";
 import { html } from "./markup.js";
-import { connected, diffView, filesView, selectedId, transcript } from "./state.js";
+import { connected, diffView, filesView, redesign, selectedId, transcript } from "./state.js";
 import { slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
 import { boundedSet } from "./data.js";
-import { useSwipeBack } from "./swipe-back.js";
 import { traceCatch } from "./trace.js";
 
 /**
@@ -73,7 +72,7 @@ function fileLine(f) {
     <span class=${"fl-badge " + (STATUS_CLASS[f.status] || "st-o")}>${f.status || "M"}</span>
     <span class="fl-path"><span class="fl-dir">${dir}</span><span class="fl-base">${base}</span></span>
     <span class="fl-stat">
-      ${f.binary ? html`<span class="cbin">bin</span>` : html`<span class="cadd">+${f.add}</span> <span class="cdel">−${f.del}</span>`}
+      ${f.binary ? html`<span class="cbin">bin</span>` : html`${(f.add > 0 || !redesign.value) && html`<span class="cadd">+${f.add}</span>`} ${(f.del > 0 || !redesign.value) && html`<span class="cdel">−${f.del}</span>`}`}
     </span>`;
 }
 
@@ -90,34 +89,55 @@ function diffBar(add, del) {
   return html`<span class="diffbar">${cells}</span>`;
 }
 
-// Totals only, no file preview: the list is ordered latest-modified, so its first three files are an
-// arbitrary sample that reads as a summary. ONE action, opening the list.
-export function ChangesCard() {
+/** What the open session's branch changes, kept up with the thread. The component using it is keyed by session. */
+function useChanges() {
   const sid = selectedId.value;
   const rev = transcript.value && transcript.value.rev;
   const online = connected.value;
   // Detail keys the card by session, so a switch remounts it with the new session's list instead of
   // painting the previous one's for a frame.
   const [data, setData] = useState(() => (sid && changesDataCache.get(sid)) || null);
+  const newest = useRef(0);
   useEffect(() => {
     if (!sid) return;
-    let stale = false;
+    const asked = Date.now();
     void (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
         if (!r.ok) return;
         /** @type {BranchChanges} */
         const d = await bridgeJson(r);
+        // One from before the thread's last change is still the best there is, until that one's lands.
+        if (asked < newest.current) return;
+        newest.current = asked;
         boundedSet(changesDataCache, sid, d);
-        if (!stale) setData(d);
+        if (selectedId.value === sid) setData(d);
       } catch (err) {
         traceCatch(err);
         // Keep the last known list: an empty one HIDES the card, which reads as "the agent changed
         // nothing".
       }
     })();
-    return () => (stale = true);
   }, [sid, rev, online]);
+  return data;
+}
+/**
+ * The size of that: undefined until it is known, null when it changes nothing. Nor on the default branch: a checkout several
+ * sessions share, whose uncommitted lines may be anyone's.
+ */
+export function useBranchSize() {
+  const data = useChanges();
+  if (!data) return undefined;
+  if (!data.base || data.base === data.branch) return null;
+  const add = data.files.reduce((n, f) => n + (f.add || 0), 0);
+  const del = data.files.reduce((n, f) => n + (f.del || 0), 0);
+  return add + del > 0 ? { add, del } : null;
+}
+
+// Totals only, no file preview: the list is ordered latest-modified, so its first three files are an
+// arbitrary sample that reads as a summary. ONE action, opening the list.
+export function ChangesCard() {
+  const data = useChanges();
   const branchLine = stripBaseline(data);
   // On the default branch untracked files are scratch (throxy main: 7,398 of 7,536 under .plans/), so
   // they are counted apart. On a feature branch they're new work not yet committed (ADR 2).
@@ -184,9 +204,7 @@ const isUniform = (/** @type {{ t: string }[]} */ lines) => {
 export function DiffView() {
   const v = diffView.value;
   const [data, setData] = useState(/** @type {FileDiff | RequestFailed | Unreachable | null} */ (null));
-  const [wrap, setWrap] = useState(false);
   const [full, setFull] = useState(false);
-  const { rootRef } = useSwipeBack(() => (diffView.value = null), [v ? v.path : null]);
   const sid = selectedId.value;
   const path = v ? v.path : null;
   const orig = v ? v.orig : null; // a rename's old path
@@ -226,37 +244,25 @@ export function DiffView() {
   const plain = ok && isUniform(lines);
   const body = plain ? lines.filter((l) => l.t !== "hunk") : lines;
   const shown = full ? body : body.slice(0, DIFF_COLLAPSE);
-  const scope = v.tier ? TIER_META[v.tier].label : baseline(diff) || "—";
-  const sub = diff ? `${scope} · +${diff.add} −${diff.del}` : path;
+  // Until it loads, what the row it was opened from says, so nothing in the bar moves when it does.
+  const { status, add, del } = { ...v, ...diff };
   // The basename alone is ambiguous (`app/[slug]/page.tsx` vs `app/s/page.tsx`).
   const slash = v.path.lastIndexOf("/");
-  const dir = slash >= 0 ? v.path.slice(0, slash + 1) : "";
-  const base = slash >= 0 ? v.path.slice(slash + 1) : v.path;
+  const dir = v.path.slice(0, Math.max(0, slash));
+  const base = v.path.slice(slash + 1);
+  const what = { A: "new", D: "deleted", R: "renamed" }[status ?? ""];
   return html`
-    <div class="screen files-view diff-view" ref=${rootRef}>
+    <div class="screen files-view diff-view">
       <div class="subagent-head">
-        <button class="iconbtn" onClick=${() => (diffView.value = null)} aria-label="Back to session">‹</button>
+        <button class="iconbtn" onClick=${() => (diffView.value = null)} aria-label="Back to changed files">‹</button>
         <span class="grow"
-          ><span class="fl-path dv-name"
-            >${
-              diff && diff.status ? html`<span class=${"fl-badge " + (STATUS_CLASS[diff.status] || "st-o")}>${diff.status}</span>` : ""
-            }<span class="fl-dir">${dir}</span><span class="fl-base">${base}</span></span
-          ><span class="sub">${sub}</span
+          ><span class="name">${base}</span
+          ><span class="sub">${[dir, what].filter(Boolean).join(" · ")}${add != null && html` <span class="cadd">+${add}</span> <span class="cdel">−${del}</span>`}</span
           >${diff && diff.orig && html`<span class="sub dv-rename">renamed from ${diff.orig}</span>`}</span
         >
-        ${
-          ok &&
-          html`<button
-          class=${"hdrtoggle" + (wrap ? " on" : "")}
-          aria-pressed=${wrap ? "true" : "false"}
-          onClick=${() => setWrap(!wrap)}
-        >
-          wrap
-        </button>`
-        }
       </div>
       <div class="scroll" style="padding:0">
-        ${!data && html`<div class="sub" style="padding:12px">loading…</div>`}
+        ${!data && html`<div class="sub waits" style="padding:12px">loading…</div>`}
         ${data && "offline" in data && html`<div class="guard">Couldn't reach the bridge — diff not loaded.</div>`}
         ${data && "error" in data && html`<div class="guard">Couldn't load this file — it may have moved.</div>`}
         ${diff && diff.empty && html`<div class="guard">No changes vs ${diff.base || "the base branch"}.</div>`}
@@ -265,7 +271,7 @@ export function DiffView() {
         ${diff && diff.tooLarge && html`<div class="guard">Diff too large to preview.</div>`}
         ${
           ok &&
-          html`<div class=${"diffbody" + (wrap ? " wrap" : "") + (plain ? " plain" : "")}>
+          html`<div class=${"diffbody" + (plain ? " plain" : "")}>
           ${shown.map((l, i) =>
             plain
               ? html`<div class="dl plain" key=${i}><span class="c">${l.s}</span></div>`
@@ -315,7 +321,7 @@ function useSessionPrs(sid) {
 }
 
 /** @param {SessionPr} p */
-const isOpen = (p) => p.state === "open" || p.state === "draft";
+export const isOpen = (p) => p.state === "open" || p.state === "draft";
 // The number's colour is the PR's state. A word shows only when it changes the next step or names a
 // state the colour doesn't; checks running and approved both mean "nothing to do yet".
 /** @type {Record<SessionPr["state"], string>} */
@@ -328,11 +334,9 @@ const prStatus = (p) =>
       ? ["closed", "prl-dim"]
       : p.state === "draft"
         ? ["draft", "prl-dim"]
-        : p.failing
-          ? ["failing", "prl-bad"]
-          : p.changesRequested
-            ? ["changes req.", "prl-bad"]
-            : null;
+        : p.changesRequested
+          ? ["changes req.", "prl-bad"]
+          : null;
 // Dims the conventional-commit prefix, so the words that tell PRs apart lead.
 /** @param {string} t */
 const titleParts = (t) => {
@@ -395,12 +399,15 @@ function ListPrs({ sid }) {
   `;
 }
 
-export function FilesView() {
+/** @param {{ prs?: import("./markup.js").Markup }} props `prs`: the session's pull requests, as the header draws them */
+export function FilesView({ prs }) {
   const open = filesView.value;
   const rev = transcript.value && transcript.value.rev;
-  const [data, setData] = useState(/** @type {BranchChanges | RequestFailed | Unreachable | null} */ (null));
+  const [data, setData] = useState(
+    /** @returns {BranchChanges | RequestFailed | Unreachable | null} */ () =>
+      (selectedId.value && changesDataCache.get(selectedId.value)) || null,
+  );
   const online = connected.value;
-  const { rootRef } = useSwipeBack(() => (filesView.value = false), [open]);
   const sid = selectedId.value;
   // Declared before the fetch effect so it runs first when `sid` changes: one session's list must
   // never show in another.
@@ -431,18 +438,19 @@ export function FilesView() {
   const files = (changes && changes.files) || [];
   const tiers = (changes && changes.tiers) || [];
   const grouped = tiers.length > 0;
+  const lines = useBranchSize();
   /** @param {ChangedFile} f @param {ChangeTier | null} tier */
   const row = (f, tier) => html`<div
     class="changerow"
     role="button"
     tabindex="0"
     key=${(tier ? tier.key : "") + f.path}
-    onClick=${() => (diffView.value = { path: f.path, orig: f.orig, ...(tier ? { from: tier.from, to: tier.to, tier: tier.key } : {}) })}
+    onClick=${() => (diffView.value = { path: f.path, orig: f.orig, status: f.status, add: f.add, del: f.del, ...(tier ? { from: tier.from, to: tier.to, tier: tier.key } : {}) })}
   >
     ${fileLine(f)}
   </div>`;
   return html`
-    <div class="screen files-view" ref=${rootRef}>
+    <div class="screen files-view">
       <div class="subagent-head">
         <button class="iconbtn" onClick=${() => (filesView.value = false)} aria-label="Back to session">‹</button>
         <!-- Grouped: the baseline alone. Summing the tiers would DOUBLE-COUNT a file that was
@@ -452,14 +460,14 @@ export function FilesView() {
           ><span class="name">Changed files</span>${
             changes &&
             html`<span class="sub"
-            >${grouped ? baseline(changes) : `${files.length}${baseline(changes) ? ` · ${baseline(changes)}` : ""}`}</span
+            >${prs ? lines && html`<span class="cadd">+${lines.add.toLocaleString("en-US")}</span> <span class="cdel">−${lines.del.toLocaleString("en-US")}</span>` : grouped ? baseline(changes) : `${files.length}${baseline(changes) ? ` · ${baseline(changes)}` : ""}`}</span
           >`
           }</span
         >
       </div>
       <div class="scroll">
-        <${ListPrs} sid=${sid} />
-        ${!data && html`<div class="sub" style="padding:8px">loading…</div>`}
+        ${prs ?? html`<${ListPrs} sid=${sid} />`}
+        ${!data && html`<div class="sub waits" style="padding:8px">loading…</div>`}
         ${data && "offline" in data && html`<div class="guard">Couldn't reach the bridge — list not loaded.</div>`}
         ${data && "error" in data && html`<div class="guard">No live repo for this session.</div>`}
         ${changes && files.length === 0 && !grouped && html`<div class="guard">No file changes yet.</div>`}

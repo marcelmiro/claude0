@@ -64,11 +64,12 @@ gives up the interactive session, and that trade is refused.
   file carries only `kind`, `sessionId`, `status`, `pid`, `updatedAt` — no model, no effort,
   no window size. There is no structured per-session source for effort anywhere, so the
   scrape is irreducible. See [ADR 4](0004-model-effort-switcher-scope.md).
-- **Incremental byte-offset JSONL tailing.** Incompatible with the leaf→root branch
-  reconstruction in `core/transcript.ts` (`parseActiveBranch` walks `parentUuid` upward from
-  the last conversational record): a byte tail would leak turns from branches abandoned by a
-  rewind. The current size+mtime-cached full re-parse is correct and self-heals partial
-  writes.
+- **Showing a thread from a byte-offset tail as it stands.** The conversation is a tree:
+  `core/transcript.ts` (`branchReader`) walks `parentUuid` upward from the last conversational
+  record, and lines appended as they come would leak turns from branches abandoned by a rewind.
+  What is read incrementally is the records, never the branch: each read feeds the tree what the
+  file grew by and walks it again ([ADR 29](0029-transcripts-span-project-dirs.md)). The first look
+  at a long session (`getTranscriptTail`) walks the end of the file the same way.
 
 ### Deliberately kept as-is
 

@@ -1,9 +1,8 @@
 import { test, expect } from "bun:test";
 import {
   buildSteps,
-  countFailed,
   exchanges,
-  foldEarlier,
+  replyRuns,
   liveOwned,
   plainText,
   reportKey,
@@ -176,36 +175,59 @@ test("each Claude turn of an exchange keeps its reply and messages, and the idle
   }
 });
 
-test("only the newest reply shows: what came before it folds, but only when an earlier reply is in it", () => {
+test("only the newest reply shows: those before it fold, and what the user said between them does not", () => {
   const go = { ...user("go", 0), turnIndex: 1 };
-  const cases: [name: string, turns: Turn[], earlier: string[], latest: string[]][] = [
+  const mid = (s: number): Turn => ({ ...user("and this?", s), queued: true });
+  const cases: [name: string, turns: Turn[], runs: string[][]][] = [
     [
-      "three replies, two with a question",
+      "four replies to one prompt",
       [
         go,
-        say("Started.\n\nRunning: bench", 10),
+        say("Started.", 10),
         notice(100, "bench finished", 2),
-        say("ink is blocked.\n\nNeeds you: pin it?", 110),
+        say("ink is blocked.", 110),
         peer(200, 3),
-        say("Reviewer passed it.\n\nNeeds you: merge?", 210),
+        say("Reviewer passed it.", 210),
+        notice(300, "deployed", 4),
+        say("Live.", 310),
       ],
-      ["Started.\n\nRunning: bench", "ink is blocked.\n\nNeeds you: pin it?"],
-      ["+Reviewer passed it.\n\nNeeds you: merge?"],
+      [["fold", "Started.", "ink is blocked.", "+Reviewer passed it."], ["Live."]],
     ],
-    ["one reply", [go, tool("Read", 5), say("Done.", 10)], [], ["Done."]],
-    ["a later turn with a message but no reply", [go, say("First.", 10), notice(11), peer(900, 2), tool("Read", 901)], [], ["First.", "+"]],
+    ["two replies", [go, say("The report.", 10), peer(100, 2), say("Noted.", 110)], [["fold", "The report."], ["+Noted."]]],
+    ["one reply", [go, tool("Read", 5), say("Done.", 10)], [["Done."]]],
     [
-      "a turn without a reply between two replies",
-      [go, say("First.", 10), peer(100, 2), tool("Read", 101), peer(200, 3), say("Second.", 210)],
-      ["First.", "+"],
-      ["+Second."],
+      "a message sent while Claude worked, and its answer",
+      [
+        go,
+        say("One.", 10),
+        notice(100, "a", 2),
+        say("Two.", 110),
+        notice(200, "b", 3),
+        mid(205),
+        say("Three.", 210),
+        notice(300, "c", 4),
+        say("Four.", 310),
+      ],
+      [["fold", "One.", "Two."], ["+"], ["fold", "Three."], ["Four."]],
     ],
-    ["only a message before the one reply", [go, peer(5, 1), tool("Read", 6), peer(100, 2), say("Only.", 110)], [], ["+", "+Only."]],
+    ["a later turn with a message but no reply", [go, say("First.", 10), notice(11), peer(900, 2), tool("Read", 901)], [["First.", "+"]]],
+    [
+      "a turn without a reply between two replies folds with the first",
+      [go, say("First.", 10), peer(100, 2), tool("Read", 101), peer(200, 3), say("Second.", 210)],
+      [["fold", "First.", "+"], ["+Second."]],
+    ],
+    ["only a message before the one reply", [go, peer(5, 1), tool("Read", 6), peer(100, 2), say("Only.", 110)], [["+"], ["+Only."]]],
   ];
-  for (const [name, turns, earlier, latest] of cases) {
-    const fold = foldEarlier(threadOf(...turns)[0]!.segs);
-    expect({ earlier: shown(fold.earlier), latest: shown(fold.latest) }, name).toEqual({ earlier, latest });
+  for (const [name, turns, want] of cases) {
+    const runs = replyRuns(threadOf(...turns)[0]!.segs);
+    expect(
+      runs.map((run) => [...(run.folds ? ["fold"] : []), ...shown(run.segs)]),
+      name,
+    ).toEqual(want);
   }
+  const [read] = threadOf(go, say("Long.", 10), notice(100, "a", 2), say("Two.", 110), notice(200, "b", 3), say("Three.", 210));
+  const stays = replyRuns(read!.segs, (sg) => sg.reply === "Long.");
+  expect(stays.map((run) => [...(run.folds ? ["fold"] : []), ...shown(run.segs)])).toEqual([["Long."], ["fold", "Two."], ["Three."]]);
 });
 
 test("a report's key holds through a tail paint and later turns with no reply, and differs between replies", () => {
@@ -271,6 +293,25 @@ test("a step never crosses a Claude turn, and its time leaves out a wait on you"
   ]);
 });
 
+test("a word between calls that Claude Code logs as thinking leads its step, and is never in the reply", () => {
+  const aside = (text: string, s: number): Turn => ({ role: "assistant", at: at(s), content: [{ type: "thinking", text }] });
+  const [ex] = threadOf(
+    user("go", 0),
+    say("Looking.", 1),
+    tool("Read", 2),
+    aside("Found it. Fixing.", 3),
+    tool("Edit", 4),
+    aside("Fixed, probably.", 5),
+    say("Fixed. Testing.", 6),
+    tool("Bash", 7),
+    aside("All pass.", 8),
+    say("Done.", 9),
+  );
+  expect(ex!.reply).toBe("Done.");
+  const steps = buildSteps([{ items: ex!.segs[0]!.work, end: ex!.segs[0]!.end }], []);
+  expect(steps.map((st) => st.note)).toEqual(["Looking.", "Found it. Fixing.", "Fixed. Testing."]);
+});
+
 test("an answered question, a message sent mid-turn and a mid-turn teammate report stay in view", () => {
   const qa = tool("AskUserQuestion", 3, { qa: [{ q: "Which?", a: "core" }] });
   const mid: Turn = { role: "user", at: at(4), queued: true, content: [{ type: "text", text: "also check B" }] };
@@ -280,11 +321,6 @@ test("an answered question, a message sent mid-turn and a mid-turn teammate repo
   expect(exs[0]!.segs[0]!.convo.map((x) => x.i)).toEqual([2, 3, 4]);
   expect(exs[0]!.work.map((x) => x.i)).toEqual([1, 5]);
   expect(exs[0]!.reply).toBe("Done.");
-});
-
-test("countFailed counts an exchange's failed calls", () => {
-  const bad = tool("Bash", 2, { result: { ok: false, head: "boom", lines: 1 } });
-  expect(countFailed(threadOf(user("go", 0), bad, say("Hm.", 3))[0]!.work)).toBe(1);
 });
 
 test("waits: each answered question or plan approval, plus the open one; overlaps merge", () => {
@@ -315,6 +351,7 @@ test("the live row owns the last exchange only while its own turn runs", () => {
   const cases: [name: string, turns: Turn[], state: Partial<Parameters<typeof liveOwned>[1]>, want: boolean][] = [
     ["running", turns, {}, true],
     ["a message sent mid-turn", [...turns, tool("Bash", 120), mid], {}, true],
+    ["Claude's closing words are in, before the status says so", [...turns, { ...say("b", 110), closing: true }], {}, false],
     ["idle", turns, { status: "ready" }, false],
     ["idle with a question open", turns, { status: "ready", asked: true }, true],
     ["a permission prompt", turns, { status: "waiting" }, true],

@@ -1,9 +1,8 @@
 /**
- * Web Push (RFC 8030/8291/8292) on Bun's WebCrypto. Payloads stay non-sensitive (label and
- * category) even though Web Push is end-to-end encrypted.
+ * Web Push (RFC 8030/8291/8292) on Bun's WebCrypto.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { configCache, PATHS } from "./config";
 import { updateFile } from "./shared-file";
 import type { StoredSubscription, PushPayload, EncryptSeams } from "../types";
@@ -120,6 +119,19 @@ export function recordSentPush(deviceId: string, sessionId: string, now = Date.n
   } catch (err) {
     traceCatch(err);
     // Non-fatal — the tap just won't be attributable to a session.
+  }
+}
+
+/** Each push sent since this process last asked. The monitor sends them, and its output goes nowhere. */
+export function pushesSentSince(after: number): { device: string; session: string; at: number }[] {
+  try {
+    return readdirSync(PUSHED_DIR).flatMap((name) => {
+      const sent = recordOf(readJson(`${PUSHED_DIR}/${name}`), "number") ?? {};
+      return Object.entries(sent).flatMap(([session, at]) => (at > after ? [{ device: name.replace(/\.json$/, ""), session, at }] : []));
+    });
+  } catch (err) {
+    traceCatch(err);
+    return []; // none sent yet
   }
 }
 

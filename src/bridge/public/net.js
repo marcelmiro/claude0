@@ -39,9 +39,32 @@ sendCaughtWith(rawFetch, DEVICE_ID);
 // A rejected request got no HTTP response at all: that is the tunnel, not the bridge (a dead
 // bridge behind Tailscale Serve answers 502).
 export const NO_RESPONSE = "no response (network)";
-// When a request last got no response at all, with nothing answered since; 0 = the link works.
-// An answered request or a stream frame clears it. The "offline" pill reads it.
+// When a request last got no response at all, with nothing answered since; 0 = the link works. The
+// "offline" pill reads it.
 export const linkDeadSince = signal(0);
+// Two such in a row failed at once: a page iOS has cut off (docs/portkey.md § Network trace), or no network.
+// One alone mostly passes: a return can start on a connection that died meanwhile.
+export const linkRefused = signal(false);
+const REFUSED_MS = 1000;
+let refusals = 0;
+let answeredAt = 0;
+function noLinkEvidence() {
+  refusals = 0;
+  linkDeadSince.value = 0;
+  linkRefused.value = false;
+}
+/** A request was answered, or the stream carried something. */
+export function linkAnswered() {
+  answeredAt = Date.now();
+  noLinkEvidence();
+}
+/** @param {number} startedAt of a request that got no response */
+function linkFailed(startedAt) {
+  // One sent before the last answer, or before the app came back, can run out long after: it says nothing about now.
+  if (startedAt < Math.max(foregroundAt, answeredAt)) return;
+  linkDeadSince.value ||= Date.now();
+  if (Date.now() - startedAt < REFUSED_MS && ++refusals >= 2) linkRefused.value = true;
+}
 export let apiInFlight = 0;
 export let apiSettledAt = 0;
 /** @type {Set<() => void>} */
@@ -72,14 +95,12 @@ window.fetch = (input, init = {}) => {
         noteTraceHeader(r);
         if (r.status >= 500) traced({ status: r.status });
         else void flushNetTrace();
-        linkDeadSince.value = 0;
+        linkAnswered();
         return r;
       },
       (/** @type {unknown} */ error) => {
         // null only for the app's own cancel: WebKit rejects a timed-out fetch as AbortError too.
-        // A request from before the last foreground can reject just after resync cleared the
-        // evidence, and says nothing about the link now.
-        if (traced({ error }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
+        if (traced({ error })) linkFailed(startedAt);
         markRecorded(error); // the net trace has it: a catch of this rejection needn't trace it again
         throw error;
       },
@@ -98,7 +119,10 @@ export let foregroundAt = Date.now();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) foregroundAt = Date.now();
 });
-export const noteForeground = () => (foregroundAt = Date.now());
+export function noteForeground() {
+  foregroundAt = Date.now();
+  noLinkEvidence();
+}
 const pageContext = () => ({ hidden: document.hidden, foregroundAt, online: navigator.onLine });
 /** @returns {NetTraceRequest} */
 function readNetTrace() {

@@ -1,3 +1,5 @@
+import { traceCatch } from "./trace.js";
+
 /**
  * @param {HTMLElement} scroller
  * @param {Element} target
@@ -25,22 +27,77 @@ export function topInset(scroller) {
 // start reads as one.
 const PEEK = 40;
 
-// The report is the newest reply. An open step's note in the Worked row is a .doc too, but
-// never the report.
-/** @param {HTMLElement} scroller */
+/**
+ * Where a finished session opens: its newest reply.
+ * An open step's note in the Worked row is a .doc too, but never a reply.
+ * @param {HTMLElement} scroller
+ */
 export function reportBounds(scroller) {
   // An illustrated reply is its figures and any .doc blocks around them, possibly none: measure all of it.
-  const docs = [...scroller.querySelectorAll(".reports > .ex:last-child[data-report] :is(.doc, .illustrated)")]
+  const replies = [...scroller.querySelectorAll(".reports > .ex:last-child[data-report] :is(.doc, .illustrated)")]
     .filter((d) => d instanceof HTMLElement)
-    .filter((d) => !d.closest(".wfold-body"));
-  const doc = docs[docs.length - 1];
-  if (!doc) return null;
-  const illustrated = doc.closest(".illustrated");
-  const block = illustrated instanceof HTMLElement ? illustrated : doc;
-  const top = topIn(scroller, block);
-  const start = top - topInset(scroller) - PEEK;
-  const ex = doc.closest(".ex");
+    .filter((d) => !d.closest(".wfold-body, .earlier-body"))
+    .map((d) => {
+      const illustrated = d.closest(".illustrated");
+      return illustrated instanceof HTMLElement ? illustrated : d;
+    });
+  const block = replies.at(-1);
+  if (!block) return null;
+  const start = topIn(scroller, block) - topInset(scroller) - PEEK;
+  const ex = block.closest(".ex");
   return { report: ex instanceof HTMLElement ? ex.dataset.report : undefined, start };
+}
+
+/**
+ * Where a session was left while its newest reply was being read, as px from that reply's start. `end`: a reload found it
+ * at the end, where it goes back to even if the reply still counts as unread.
+ * @typedef {{ report: string, by: number, end?: boolean }} Place
+ * @type {Map<string, Place>}
+ */
+const places = new Map();
+const RELOAD_KEY = "claude0-reading"; // in sessionStorage: a reload keeps it, a new start of the app doesn't
+if (typeof sessionStorage !== "undefined") {
+  try {
+    /** @type {unknown} */
+    const left = JSON.parse(sessionStorage.getItem(RELOAD_KEY) || "null");
+    sessionStorage.removeItem(RELOAD_KEY);
+    if (left && typeof left === "object" && "sid" in left && typeof left.sid === "string")
+      if ("report" in left && typeof left.report === "string" && "by" in left && typeof left.by === "number")
+        places.set(left.sid, { report: left.report, by: left.by, end: "end" in left && left.end === true });
+  } catch (err) {
+    traceCatch(err);
+  }
+}
+/** @param {HTMLElement} scroller */
+const atEnd = (scroller) => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 16;
+/** Left at its end, or further up than that reply, a session opens like any other. @param {string} sid @param {HTMLElement} scroller */
+export function keepPlace(sid, scroller) {
+  const newest = reportBounds(scroller);
+  const by = newest ? scroller.scrollTop - newest.start : 0;
+  if (newest?.report && !atEnd(scroller) && by > -scroller.clientHeight / 2) places.set(sid, { report: newest.report, by });
+  else places.delete(sid);
+}
+/** The page is going away. @param {string} sid @param {HTMLElement} scroller */
+export function keepOverReload(sid, scroller) {
+  keepPlace(sid, scroller);
+  const report = reportBounds(scroller)?.report;
+  const place = places.get(sid) ?? (report && atEnd(scroller) ? { report, by: 0, end: true } : null);
+  try {
+    if (place) sessionStorage.setItem(RELOAD_KEY, JSON.stringify({ sid, ...place }));
+  } catch (err) {
+    traceCatch(err);
+  }
+}
+/** @param {string | null} sid */
+export const placeOf = (sid) => (sid && places.get(sid)) || null;
+/**
+ * Where it opens: in the newest reply where it was left, at that reply's start when it is unread, or, as null, at its end.
+ * @param {HTMLElement} scroller @param {boolean} unread @param {Place | null} place
+ */
+export function openingBounds(scroller, unread, place) {
+  const newest = unread || place ? reportBounds(scroller) : null;
+  if (newest && place && place.report === newest.report) return place.end ? null : { ...newest, start: newest.start + place.by };
+  return unread ? newest : null;
 }
 
 // Keeps the prompt in view when the match is near it. Deep in a long passage, leaves some text
@@ -57,3 +114,40 @@ export function matchTop(scroller, mark) {
     ? prompt - topInset(scroller)
     : focus - scroller.clientHeight * 0.25;
 }
+
+/**
+ * What the reader is looking at: the first thing that starts inside the scroller, and how far down the
+ * content it is. Whatever starts above the edge can be what grows, so it can't hold the place.
+ * @typedef {{ el: Element, at: number }} ReadingMark
+ */
+/** @param {HTMLElement} scroller @returns {ReadingMark | null} */
+export function readingMark(scroller) {
+  const view = scroller.getBoundingClientRect();
+  const edge = view.top + topInset(scroller);
+  /** @type {Element | null} */
+  let across = null; // the last one over the edge: for a text longer than the screen, all there is
+  /** @param {Element} parent @returns {Element | null} */
+  function firstIn(parent) {
+    for (const el of parent.children) {
+      const box = el.getBoundingClientRect();
+      if (!box.height && el.children.length) {
+        const inside = firstIn(el); // `display: contents`
+        if (inside) return inside;
+      }
+      if (box.bottom <= edge || !box.height) continue;
+      if (/^(sticky|absolute|fixed)$/.test(getComputedStyle(el).position)) continue; // it stays on screen by itself
+      if (box.top >= edge) return box.top < view.bottom ? el : null;
+      across = el;
+      const inside = firstIn(el);
+      if (inside) return inside;
+    }
+    return null;
+  }
+  const el = firstIn(scroller) ?? across;
+  return el && { el, at: topIn(scroller, el) };
+}
+/** How far it has moved within the content since. @param {HTMLElement} scroller @param {ReadingMark | null} mark */
+export const drift = (scroller, mark) => (mark && scroller.contains(mark.el) ? topIn(scroller, mark.el) - mark.at : null);
+
+/** How much of the thread's lower end the message box covers. @param {Element} el */
+export const underBox = (el) => parseFloat(getComputedStyle(el).scrollPaddingBottom) || 0;

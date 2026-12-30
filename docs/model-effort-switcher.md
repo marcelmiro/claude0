@@ -3,23 +3,23 @@
 How portkey's `Model · Effort` picker reads and changes a session's model and reasoning
 effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
 `core/model-effort.ts` (`MODEL_ARGS`, `EFFORT_ARGS`, `parseStatusline`,
-`setSessionModelEffort`, `commandConfirmation`), `bridge/public/sheets.js` (`configLabel`). Mechanics are guarded by
+`setSessionModelEffort`, `commandConfirmation`), `bridge/public/session-menu.js` (the menu's model page), `bridge/public/sheets.js` (`configLabel`). Mechanics are guarded by
 `src/e2e/sessions.test.ts` ([testing](testing.md)).
 
 ## The sheet
 
-- One `Model · Effort` sheet: model options as rows (aliases only: `default`, `opus[1m]`,
-  `fable`, `sonnet`, `haiku`), effort as a chip row. `/model` and `/effort` in the composer
+- One `Model and effort` page: model options as rows, named by version (aliases only: `opus[1m]`,
+  `fable`, `sonnet`, `haiku`; `default` runs the current Opus too, so it has no row), effort as a chip row. `/model` and `/effort` in the composer
   both open it. One tap applies one change and closes — the config route
   (`POST /sessions/:id/config`) takes a single field per request.
-- The ⋯ session sheet has a row whose label is the current values (`Opus · High`) and opens
+- The ⋯ session sheet has a row whose label is the current values (`Opus 5.6 · High`) and opens
   the picker. It renders only for the open conversation with a live pane, because the values
-  come from the loaded transcript's pane scrape. An unparsed value reads as `—`.
+  come from the loaded transcript's pane scrape, and not while Claude waits for an answer, when it takes no command. An unparsed value is left out.
 - Ultracode is a switch beside the effort level since 2.1.358, on for this session only. `/effort
 ultracode` turns it on; only the slider at the Mac (`/effort`, then Tab) turns it off, and the
   sheet doesn't show whether it is on.
-- Ultracode's session-only scope is a hint line under the chip row. The sheet also states a
-  model switch's cost: it re-reads the whole conversation on Claude's next step.
+- One note at its foot says what isn't visible: both also become the default for new sessions, except
+  Ultracode, and a model switch re-reads the whole conversation on Claude's next step.
 
 ## Reading the current values (`parseStatusline`)
 
@@ -36,8 +36,7 @@ ultracode` turns it on; only the slider at the Mac (`/effort`, then Tab) turns i
 ## Applying a change (`setSessionModelEffort`)
 
 - Sends the arg-form command (`/model opus[1m]`, `/effort high`) through the guarded send
-  path ([docs/pane-input.md](pane-input.md)); a draft is stashed with Ctrl+S. Claude pops it
-  back after the command, and the bridge stashes it again once the confirmation is read.
+  path ([docs/pane-input.md](pane-input.md)); text left in the box is cut first.
 - **Scope, as Claude implements it** (lab, 2.1.284–2.1.286): `/model <arg>` saves the arg
   **verbatim** as the new-session default (`/model default` removes the key); `/effort`
   saves per model under `modelSettings.<model id>.effortLevel` in `~/.claude/settings.json`,

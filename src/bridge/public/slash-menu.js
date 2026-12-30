@@ -1,7 +1,7 @@
 /** The menu a "/" in the composer opens: Claude's commands and skills, filtered as the token is typed. */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "./markup.js";
-import { configSheet } from "./state.js";
+import { openMenu, openSession } from "./state.js";
 import { bridgeJson } from "./bridge-json.js";
 import { traceCatch } from "./trace.js";
 
@@ -67,14 +67,14 @@ export function useSlashMenu(sid, box, insert) {
       if (!menu.current.front) el.value = el.value.replace(/\/\S*$/, ""); // All skills: no typed token
       box.changed();
       menu.current.open = false;
-      configSheet.value = true;
+      openMenu(openSession(), { page: "model" });
       redraw();
       return;
     }
     if (menu.current.front) return insert("/" + cmd.name);
     el.value = el.value.replace(/\/\S*$/, "/" + cmd.name + " "); // the trailing space closes Claude's own "/" menu in the pane
     box.changed();
-    el.focus();
+    el.focus({ preventScroll: true });
     menu.current.open = false;
     redraw();
   }
@@ -96,8 +96,8 @@ export function useSlashMenu(sid, box, insert) {
   function onKeyDown(e) {
     const s = menu.current;
     if (!s.open || !s.filtered.length) return false;
-    if (e.key === "ArrowDown") s.active = Math.min(s.active + 1, s.filtered.length - 1);
-    else if (e.key === "ArrowUp") s.active = Math.max(s.active - 1, 0);
+    if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "j")) s.active = Math.min(s.active + 1, s.filtered.length - 1);
+    else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "k")) s.active = Math.max(s.active - 1, 0);
     else if (e.key !== "Escape") return false;
     e.preventDefault();
     if (e.key === "Escape") close();

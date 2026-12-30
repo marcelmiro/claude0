@@ -1,21 +1,22 @@
 /** Messages that failed to send, as the list, another session's screen and their own thread show them (failed-sends.js keeps them). */
-import { useState } from "preact/hooks";
 import { html } from "./markup.js";
-import { historySession, selectedId, sessions } from "./state.js";
+import { attachments, composerPrefill, historySession, selectedId, sessions } from "./state.js";
 import { slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
-import { FailureNotice, flashError, warningIcon } from "./feedback.js";
+import { FailureNotice, flashError } from "./feedback.js";
 import { open, refreshSessions } from "./data.js";
 import { disposalFailures, dismissDisposal } from "./actions.js";
 import { archivedSession, listTitle } from "./session-format.js";
-import { failedSends, forgetFailed, reviewFrom, sendInFlight } from "./failed-sends.js";
+import { failedSends, forgetFailed, reviewFrom, sendInFlight, withUrls } from "./failed-sends.js";
 import { prepareAttachment } from "./prepare-attachment.js";
+import { FileMark } from "./images.js";
+import { askAbout } from "./session-menu.js";
 import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").HistoryPayload} HistoryPayload
  * @typedef {import("./failed-sends.js").FailedSend} FailedMessage
- * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Retry here
+ * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Send again
  */
 
 /** @param {string} sid */
@@ -41,6 +42,10 @@ export function SessionFailures() {
   </div>`;
 }
 
+const UNSURE = "Not sure this was sent";
+const NOT_SENT = "Not sent";
+
+/** One for a message that failed in a session that isn't open: its own thread shows it whole. */
 export function SendNotice() {
   const other = failedSends.value.findLast((m) => m.sid !== selectedId.value && !m.retrying);
   if (!other) return null;
@@ -69,59 +74,82 @@ export function SendNotice() {
   const summary = other.items.length ? other.items.map((a) => a.name).join(", ") : other.text.trim().slice(0, 40);
   const missing = other.items.some((a) => !a.blob);
   return html`<${FailureNotice}
-    title=${`${other.items.length ? "Upload" : "Send"} ${other.uncertain ? "unconfirmed" : "failed"} in ${other.title}`}
-    detail=${`${summary} · ${missing ? "Reattach to retry" : "Saved for retry"}`}
+    title=${other.uncertain ? UNSURE : NOT_SENT}
+    detail=${[other.title, missing && "attach the file again", summary].filter(Boolean).join(" · ")}
     label="View ›" onClick=${view}
   />`;
 }
 
 /** @param {{ message: FailedMessage, retry: RetryRef, disabled: boolean, landed: boolean }} props */
 export function FailedSend({ message, retry, disabled, landed }) {
-  const { title, text, items, reason, uncertain } = message;
+  const { text, items, reason, uncertain } = message;
   const missing = items.some((a) => !a.blob);
-  const [discard, setDiscard] = useState(false);
   /** @param {File | undefined} file @param {import("./failed-sends.js").Attachment} item */
   async function reattach(file, item) {
     if (!file) return;
     const added = await prepareAttachment(file);
     if (!added || !failedSends.value.includes(message)) return;
-    if (added.name !== item.name || added.kind !== item.kind) return flashError(`✗ Choose ${item.name}`);
+    if (added.name !== item.name || added.kind !== item.kind) return flashError(`Choose ${item.name}`);
     Object.assign(item, added);
     failedSends.value = [...failedSends.value];
   }
-  function resend() {
-    if ((uncertain || landed) && !confirm("This message may have arrived. Send it again?")) return;
-    retry.current?.(message);
+  /** Back in the box, with its files, over whatever was typed since. */
+  function edit() {
+    attachments.value = [...withUrls(items.flatMap((a) => (a.blob ? [{ ...a, blob: a.blob }] : []))), ...attachments.value];
+    composerPrefill.value = { text, sessionId: message.sid, keepDraft: true };
+    forgetFailed(message);
   }
-  return html`<div class="failed-send">
-    <div class="failure-title" role="alert">${warningIcon}
-      ${`${items.length ? "Upload" : "Send"} ${uncertain || landed ? "unconfirmed" : "failed"} in ${title}`}
-    </div>
-    <div class="failure-detail">${landed ? "A matching message is already in the thread." : uncertain ? `${reason} · Check the thread before sending again.` : reason}</div>
+  const [said, then] = landed
+    ? ["This looks sent already.", ""]
+    : uncertain
+      ? ["May not have arrived.", ""]
+      : [`${NOT_SENT}.`, reason ? `${reason}.` : ""];
+  const blocked = disabled || sendInFlight(message.sid);
+  const next = landed ? "Tap to remove it" : missing ? "Attach the file again to send it" : "Tap to try again";
+  const ask = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
+    if (e.target.closest("label")) return;
+    askAbout(e.currentTarget, {
+      text,
+      copyOnly: true,
+      note:
+        landed || missing || blocked
+          ? blocked && !landed
+            ? "It can go once Claude can take a message."
+            : ""
+          : uncertain
+            ? "If it did arrive, sending it again sends it twice."
+            : "",
+      can: [
+        ...(landed ? [{ id: "remove", key: "x", label: "Remove", run: () => forgetFailed(message) }] : []),
+        ...(!landed && !missing && !blocked
+          ? [
+              {
+                id: "again",
+                key: "s",
+                label: "Send again",
+                run: () => retry.current?.(failedSends.value.find((m) => m.id === message.id) ?? message),
+              },
+            ]
+          : []),
+        { id: "edit", key: "e", label: "Edit", run: edit },
+      ],
+    });
+  };
+  return html`<div class="failed-send" onClick=${ask}>
     ${items.map(
-      (a) => html`<div class="failure-file">
-      <span>${a.name}</span>
-      ${
-        !a.blob &&
-        html`<label>Reattach<input hidden type="file" onChange=${(
-          /** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e,
-        ) => {
-          const file = e.currentTarget.files?.[0];
-          e.currentTarget.value = "";
-          void reattach(file, a);
-        }}/></label>`
-      }
-    </div>`,
+      (a) =>
+        html`<${FileMark} name=${a.name}>${
+          !a.blob &&
+          html`<label>Attach again<input hidden type="file" onChange=${(
+            /** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e,
+          ) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            void reattach(file, a);
+          }}/></label>`
+        }<//>`,
     )}
-    ${text && html`<div class="failure-text">${text}</div>`}
-    <div class="failure-actions">
-      ${
-        discard
-          ? html`<button onClick=${() => setDiscard(false)}>Cancel</button>
-            <button class="discard" onClick=${() => forgetFailed(message)}>Discard message</button>`
-          : html`<button onClick=${() => setDiscard(true)}>Discard</button>
-            <button class="primary" disabled=${disabled || missing || sendInFlight(message.sid)} onClick=${resend}>Retry here</button>`
-      }
-    </div>
+    ${text && html`<div class="bubble user">${text}</div>`}
+    <div class="live-wrap"><div class="live-tap"><button class="live-head unsent"><span class="ldot"></span><span><b role="alert">${said}</b> ${then} ${next}</span></button></div></div>
   </div>`;
 }

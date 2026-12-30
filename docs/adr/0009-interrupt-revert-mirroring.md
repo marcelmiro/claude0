@@ -1,9 +1,9 @@
 # 9. Interrupts mirror the TUI: revert restores to the composer, keeps stay in the thread
 
 Date: 2026-07-24
-Status: accepted; amended 2026-09-30 (drafts ride Claude's Ctrl+S stash); amended 2026-11-18 (a message carrying the whole draft cuts it); amended 2026-12-06 (a phone send leaves the draft stashed, not back in the box; only a draft the phone used is cut; a draft over a held stash is cut, never stashed); amended 2026-12-20 (the next message send cuts a held stash, unless the cut can't take it whole); amended 2026-12-23 (the bridge says whether a turn was reverted; the phone no longer infers it from the thread)
+Status: accepted; amended 2026-09-30 (drafts ride Claude's Ctrl+S stash); amended 2026-11-18 (a message carrying the whole draft cuts it); amended 2026-12-06 (a phone send leaves the draft stashed, not back in the box; only a draft the phone used is cut; a draft over a held stash is cut, never stashed); amended 2026-12-20 (the next message send cuts a held stash, unless the cut can't take it whole); amended 2026-12-23 (the bridge says whether a turn was reverted; the phone no longer infers it from the thread); amended 2026-12-27 (text in Claude's own box is cut, never kept: prompts are written in Portkey)
 
-How the bridge drives the input box — the interrupt table, pre-flight, stash, the
+How the bridge drives the input box — the interrupt table, pre-flight, the
 `killInput` walk, and the widgets that steal keystrokes — is in
 [docs/pane-input.md](../pane-input.md).
 
@@ -43,18 +43,11 @@ made Claude miss the Escape.
 
 Two send-path rules fall out of the lab findings:
 
-- **A send never types over a draft.** A draft in the input is stashed before the send and
-  stays stashed after it (the bridge re-stashes what Claude pops back), so the Mac finds it
-  with Ctrl+S — until the next message send, which cuts a held stash into the kill ring
-  (C-y recovers it) unless the cut can't take it whole, so a stale draft doesn't pop back
-  on the Mac's next submit; if it can't be set aside cleanly, the send aborts (`draft-stash-failed`)
-  rather than splicing the message into the remnant. The exception is a draft the phone
-  copied with "use" while the message still carries it: that draft is cut instead, since
-  keeping it would invite a double send, and nothing is lost — the text is in the message
-  and Ctrl+Y recovers the cut. Ctrl+S over a held stash destroys it, so a draft on top of
-  one is cut too, or the send refuses when the cut can't keep it whole. A cut that is never
-  yanked back leaves a held stash intact (lab, 2026-11-18); the merge recorded on
-  2026-09-30 came from the old cut followed by a C-y restore.
+- **A send never types over what is in the box.** It is cut first, and so it is for a model
+  switch and a rewind; if it can't be cut, they refuse (`draft-clear-failed`) rather than
+  splice their text into the remnant. Until 2026-12-27 a draft typed at the Mac was set aside
+  with Claude's Ctrl+S and blocked a rewind. That protected writing prompts in the terminal,
+  which nobody does any more; Ctrl+Y there still brings a cut back.
 - **Clear-on-revert.** After a confirmed revert-restore the pane input is cleared.
   Without this, the parked text flips every future pre-stream interrupt to a keep and
   feeds the draft guard a phantom draft forever.

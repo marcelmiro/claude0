@@ -7,13 +7,15 @@ import { html } from "./markup.js";
 
 export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
-// Turn indices of the /rewind checkpoints, in order. A prompt interrupted before its first token is
-// missing from Claude's picker: counting it would shift every earlier prompt's upCount, and the
-// server would refuse the rewind (rewind-mismatch).
+// Turn indices of the /rewind checkpoints, in order. Counting one Claude's picker leaves out, or missing
+// one it lists, shifts every earlier prompt's upCount, and the server refuses the rewind (rewind-mismatch).
+// It leaves out a prompt interrupted before its first token, and lists every command in the thread, a skill's
+// as much as /model (2.1.358).
 /** @param {TranscriptTurn[]} turns */
 function promptCheckpointIndices(turns) {
   const out = [];
   for (const [i, turn] of turns.entries()) {
+    if (turn.command) out.push(i);
     if (!isPromptTurn(turn)) continue;
     let started = false;
     for (let j = i + 1; j < turns.length; j++) {

@@ -32,10 +32,9 @@ export const repoSlug = async (root: string) => githubSlug(await git(root, ["rem
 /** "" when gh found no PR; null when the lookup failed (gh missing, network down, auth), so the answer is unknown. */
 async function ghView(slug: string, ref: string): Promise<string | null> {
   try {
-    const r =
-      await Bun.$`gh pr view ${ref} -R ${slug} --json number,state,isDraft,title,url,reviewDecision,additions,deletions,headRefName,statusCheckRollup`
-        .nothrow()
-        .quiet();
+    const r = await Bun.$`gh pr view ${ref} -R ${slug} --json number,state,isDraft,title,url,reviewDecision,additions,deletions,headRefName`
+      .nothrow()
+      .quiet();
     if (r.exitCode === 0) return r.stdout.toString().trim();
     return r.stderr.toString().includes("no pull requests found") ? "" : null;
   } catch (err) {
@@ -44,42 +43,7 @@ async function ghView(slug: string, ref: string): Promise<string | null> {
   }
 }
 
-// A CheckRun's `conclusion` or a StatusContext's `state` that means the check failed.
-const FAILED = new Set(["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
-
-type Check = {
-  name?: string;
-  workflowName?: string;
-  context?: string;
-  conclusion?: string | null;
-  state?: string | null;
-  startedAt?: string | null;
-};
-
-/** A CheckRun or a StatusContext; gh's nulls read as absent. */
-function check(c: Record<string, unknown>): Check {
-  return {
-    name: str(c.name),
-    workflowName: str(c.workflowName),
-    context: str(c.context),
-    conclusion: str(c.conclusion),
-    state: str(c.state),
-    startedAt: str(c.startedAt),
-  };
-}
-
-/** The rollup keeps every run of a check on the head, re-runs included: only the newest of each counts. */
-function latestChecks(rollup: Check[]): Check[] {
-  const newest = new Map<string, Check>();
-  for (const c of rollup) {
-    const key = c.context ?? `${c.workflowName ?? ""}/${c.name ?? ""}`;
-    const prev = newest.get(key);
-    if (!prev || (c.startedAt ?? "") >= (prev.startedAt ?? "")) newest.set(key, c);
-  }
-  return [...newest.values()];
-}
-
-export function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | null {
+function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | null {
   const pr = parseJson(raw);
   if (
     !isRecord(pr) ||
@@ -96,7 +60,6 @@ export function parsePr(raw: string): Extract<PullRequestInfo, { number: number 
   const state =
     pr.isDraft === true && pr.state === "OPEN" ? "draft" : lower === "open" || lower === "merged" || lower === "closed" ? lower : null;
   if (!state) return null;
-  const rollup = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.flatMap((c) => (isRecord(c) ? [check(c)] : [])) : [];
   return {
     state,
     branch: pr.headRefName,
@@ -105,7 +68,6 @@ export function parsePr(raw: string): Extract<PullRequestInfo, { number: number 
     url: pr.url,
     add: pr.additions,
     del: pr.deletions,
-    failing: latestChecks(rollup).some((c) => FAILED.has(c.conclusion ?? "") || FAILED.has(c.state ?? "")),
     reviewDecision: str(pr.reviewDecision) || undefined,
   };
 }

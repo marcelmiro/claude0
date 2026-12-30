@@ -6,7 +6,6 @@ import { draftText, isScrolled } from "./input-box";
 import { captureTyped } from "./input-keys";
 import { completeLines, linesNewestFirst } from "./jsonl-reader";
 import { queuedAtMark, transcriptMark, userEnqueueAfter } from "./message-queue";
-import { bareText } from "./own-text";
 import { resolveSessionPane } from "./pane-session";
 import { nativeStatus, shownSessionId } from "./session-state";
 import { sendKey } from "./tmux";
@@ -66,6 +65,9 @@ export async function escapeOutcome(
     await Bun.sleep(75);
   }
 }
+
+/** Without placeholders and whitespace: a capture's row wraps aren't the text's. */
+const bareText = (text: string): string => text.replace(/\[(?:Image|Pasted text) #\d+[^\]]*\]/g, "").replace(/\s+/g, "");
 
 /** A draft that only starts like the prompt, or a pasted image alone, doesn't count. */
 function holdsPrompt(capture: string, prompt: string): boolean {

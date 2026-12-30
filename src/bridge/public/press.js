@@ -1,8 +1,45 @@
 // Long-press menus on bubbles and session rows, and tap-to-copy inside assistant markdown.
 import { marked } from "./markup.js";
-import { menuText, sessionMenu } from "./state.js";
+import { isDesk, menuText, openMenu } from "./state.js";
 import { open } from "./data.js";
 import { copyText } from "./clipboard.js";
+
+const REST_MS = 120;
+const LEAN_PX = 8;
+/** @type {{ x: number, y: number, timer: number, run: () => void } | null} */
+let landed = null;
+function lifted() {
+  clearTimeout(landed?.timer);
+  landed = null;
+}
+function openLanded() {
+  const run = landed?.run;
+  lifted();
+  run?.();
+}
+/**
+ * A button whose menu opens under the press that is on it, which goes on to choose; the menu keeps the click from
+ * following. A mouse opens it at once, a finger once it rests or heads down for a row: one that leaves sideways is
+ * swiping the header.
+ * @param {() => void} run
+ */
+export const landProps = (run) => ({
+  onPointerDown: (/** @type {PointerEvent} */ e) => {
+    lifted();
+    if (e.pointerType === "mouse" && e.button === 0 && !e.ctrlKey) run();
+    else if (e.pointerType === "touch") landed = { x: e.clientX, y: e.clientY, timer: setTimeout(openLanded, REST_MS), run };
+  },
+  onPointerMove: (/** @type {PointerEvent} */ e) => {
+    if (!landed) return;
+    const across = Math.abs(e.clientX - landed.x);
+    const down = e.clientY - landed.y;
+    if (down > LEAN_PX && down > across) openLanded();
+    else if (across > LEAN_PX) lifted();
+  },
+  onPointerUp: lifted,
+  onPointerCancel: lifted,
+  onClick: run,
+});
 
 /** @template {Event} [E=Event] @typedef {import("./markup.js").ElementEvent<E>} ElementEvent */
 
@@ -10,42 +47,53 @@ import { copyText } from "./clipboard.js";
 // cancels it, so it never fights swipes.
 /** @type {number | undefined} */
 let lpTimer;
+let lpOpen = () => {};
+/** @param {() => void} show */
+const lpArm = (show) => {
+  clearTimeout(lpTimer);
+  lpOpen = show;
+  lpTimer = setTimeout(show, 450);
+};
 // `upCount` is the number of Up presses from "(current)" in Claude's /rewind picker
 // (`upCountByIndex`); 0 = not a checkpoint, so no rewind. `canCode` allows the code restore.
 /** @param {string} text @param {number} upCount @param {boolean} canCode */
-export const lpStart = (text, upCount, canCode) => () => {
-  clearTimeout(lpTimer);
-  lpTimer = setTimeout(() => (menuText.value = { text, upCount, canCode }), 450);
-};
+export const lpStart = (text, upCount, canCode) => () => lpArm(() => (menuText.value = { text, upCount, canCode }));
 const lpCancel = () => clearTimeout(lpTimer);
 
 // For optimistic and queued bubbles, which have no rewind target. This is the only way back to
 // the text when a send silently never lands.
-export const lpStartCopyOnly = (/** @type {string} */ text) => () => {
-  clearTimeout(lpTimer);
-  lpTimer = setTimeout(() => (menuText.value = { text, copyOnly: true }), 450);
-};
+export const lpStartCopyOnly = (/** @type {string} */ text) => () => lpArm(() => (menuText.value = { text, copyOnly: true }));
 
 // A link keeps the platform's context menu (see lpStartAsst).
-export const lpProps = (/** @type {(e: ElementEvent<TouchEvent>) => void} */ start) => ({
+export const lpProps = (/** @type {(e: ElementEvent<TouchEvent | MouseEvent>) => void} */ start) => ({
   onTouchStart: start,
   onTouchMove: lpCancel,
   onTouchEnd: lpCancel,
-  onContextMenu: (/** @type {ElementEvent<MouseEvent>} */ e) => e.target.closest("a") || e.preventDefault(),
+  onContextMenu: (/** @type {ElementEvent<MouseEvent>} */ e) => {
+    if (e.target.closest("a")) return;
+    // A Mac has no long press: a right-click opens the same menu, unless it is on selected text.
+    if (isDesk && getSelection()?.toString()) return;
+    e.preventDefault();
+    if (!isDesk && e.isTrusted) return; // one of our own is the keyboard's (keys.js)
+    start(e);
+    lpCancel();
+    lpOpen();
+    asstLpFired = false; // no click follows a right-click
+  },
 });
 
 // `asstLpFired` swallows the click iOS fires on release, so a long press never also copies the
 // code span under it. A hold on a link is left to iOS's native menu (Copy Link, Share). Web
 // Share can't stand in: a finger going down grants no user activation, only lifting it.
 let asstLpFired = false;
-export const lpStartAsst = (/** @type {string} */ text) => (/** @type {ElementEvent<TouchEvent>} */ e) => {
+export const lpStartAsst = (/** @type {string} */ text) => (/** @type {ElementEvent<TouchEvent | MouseEvent>} */ e) => {
   asstLpFired = false;
   clearTimeout(lpTimer);
   if (e.target.closest("a")) return;
-  lpTimer = setTimeout(() => {
+  lpArm(() => {
     asstLpFired = true;
     menuText.value = { text, assistant: true };
-  }, 450);
+  });
 };
 
 // Tap copies a code block, an inline code span, or a blockquote's markdown, since agents draft
@@ -89,12 +137,13 @@ let lpFired = false;
 /** @param {import("../../types").SessionRow} s */
 export function rowPress(s) {
   return {
-    onPointerDown: () => {
+    onPointerDown: (/** @type {PointerEvent} */ e) => {
       lpFired = false;
       clearTimeout(lpTimer);
+      if (e.button) return; // a right-click opens the menu itself (wide.js); its release lands on the menu, not here
       lpTimer = setTimeout(() => {
         lpFired = true;
-        sessionMenu.value = s;
+        openMenu(s);
         if (navigator.vibrate) navigator.vibrate(8);
       }, 450);
     },

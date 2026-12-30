@@ -215,7 +215,6 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
       title: p.title,
       url: p.url,
       state: p.state,
-      failing: p.failing,
       changesRequested: p.reviewDecision === "CHANGES_REQUESTED",
     }));
   return { repo, branch, prs, complete };

@@ -14,16 +14,16 @@ import type {
   FileDiff,
   HistoryPayload,
   RepoEntry,
+  PrRead,
+  SessionAsk,
+  SessionGroup,
   SessionPr,
   SessionPrs,
-  ShellRun,
-  ShellRunReply,
   SessionRow,
   PaneDialog,
   PendingApproval,
   SessionsPayload,
   SlashCommand,
-  ShellScrollback,
   TranscriptPayload,
   SlimTurn,
 } from "../types";
@@ -150,12 +150,11 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     lastTurn: ago(11 * 60_000),
     // Ready, but waiting on a background script, so the inbox files it under running.
     pendingScripts: 2,
-    // Its stalled workflow outranks the newer healthy one, so Home matches the sheet.
     background: {
       kind: "workflow",
       label: "migrate-fixtures",
       launchedAt: ago(48 * 60_000),
-      progress: { phase: "Migrate", done: 12, lastAt: Date.now() - 20 * 60_000 },
+      progress: { phase: "Migrate", done: 12 },
     },
     inbox: { section: "running", since: agoMs(11 * 60_000) },
   },
@@ -235,6 +234,8 @@ const FIXTURE_SESSIONS: SessionRow[] = [
 // One of every thread block. Timestamps step back from now, so the time-gap labels render.
 const m = 60_000;
 const FIXTURE_TRANSCRIPT: TranscriptPayload = {
+  model: "opus[1m]",
+  effort: "high",
   turns: [
     // Pads the thread past the `?tail=` cutoff (40), so the design loop sees the partial first
     // paint. The turns below stay inside the tail.
@@ -536,7 +537,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
   mode: "⏵⏵ auto mode on",
   autoCompactWindow: 500_000,
   statusline: "438k/1M (44%) • marcelmiro/eng-2687-cookie-auth-session-rotation • Opus 5.5 (medium)",
-  // Finished tasks sit on both sides of lastPromptAt, so the sheet's running, finished and earlier
+  // Finished tasks sit on both sides of lastPromptAt, so the page's running, finished and earlier
   // groups all render.
   pendingScripts: [
     {
@@ -570,12 +571,8 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
         phase: "Verify",
         done: 91,
         total: 165,
-        get lastAt() {
-          return Date.now() - 20_000;
-        },
       },
     },
-    // Stalled: no agent finished within the stall threshold.
     {
       toolUseId: "toolu_fixture_wf_stall",
       kind: "workflow",
@@ -584,7 +581,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       taskId: "wfixture4",
       launchedAt: new Date(Date.now() - 48 * 60_000).toISOString(),
       runDir: "/fixture/subagents/workflows/wf_fixture_stall",
-      progress: { phase: "Migrate", done: 12, lastAt: Date.now() - 20 * 60_000 },
+      progress: { phase: "Migrate", done: 12 },
     },
   ],
   endedWorkflows: [
@@ -658,7 +655,6 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
   },
   approval: null,
   dialog: null,
-  macDraft: null,
 };
 
 // The model-switch confirm Claude Code shows on a warm conversation (captured from 2.1.284).
@@ -741,16 +737,15 @@ const FIXTURE_REPOS: RepoEntry[] = [
   { name: "wiki", path: "/Users/throxy/dev/wiki", branch: "main", isWorktree: false },
 ];
 
-const fxPr = (repo: string, number: number, state: "open" | "merged", title: string, extra: { failing?: boolean } = {}): SessionPr => ({
+const fxPr = (repo: string, number: number, state: SessionPr["state"], title: string): SessionPr => ({
   repo,
   number,
   title,
   state,
   url: `https://github.com/${repo}/pull/${number}`,
-  failing: extra.failing ?? false,
   changesRequested: false,
 });
-// Includes a merged PR, which the thread card hides while any is open.
+// Includes a merged PR, which the old thread card hides while any is open.
 const FIXTURE_PRS: SessionPrs = {
   repo: "throxy/claude0",
   branch: {
@@ -761,14 +756,133 @@ const FIXTURE_PRS: SessionPrs = {
     url: "https://github.com/throxy/claude0/pull/412",
     add: 387,
     del: 15,
-    failing: false,
   },
   prs: [
     fxPr("throxy/claude0", 412, "open", "feat(bridge): the cookie replaces the token on connect"),
-    fxPr("throxy/dotfiles", 88, "open", "fix(zsh): source the claude0 fragments before plugins", { failing: true }),
+    fxPr("throxy/dotfiles", 88, "open", "fix(zsh): source the claude0 fragments before plugins"),
     fxPr("throxy/claude0", 405, "merged", "refactor(session-api): helpers move out of sessions.ts"),
   ],
   complete: true,
+};
+
+// PROTOTYPE (wide screens): the rest of a well-filled inbox.
+const older = (id: string, name: string, repo: string, days: number, over: Partial<SessionRow> = {}): SessionRow => ({
+  id,
+  repo,
+  branch: "main",
+  status: "ready",
+  name,
+  label: name,
+  firstPrompt: name,
+  pending: null,
+  unread: false,
+  modified: ago(days * 86_400_000),
+  lastTurn: ago(days * 86_400_000),
+  inbox: { section: "needs-you", since: agoMs(days * 86_400_000) },
+  ...over,
+});
+const family = { id: "release-plan", color: "#8ab4f8", label: "Release Plan" };
+const push = { id: "o-routing", color: "#c58af9", label: "Push Routing" };
+const since = (days: number, group?: SessionGroup, woken = false) => ({
+  section: "needs-you" as const,
+  since: agoMs(days * 86_400_000),
+  ...(group && { group }),
+  ...(woken && { woken }),
+});
+const OLDER_ROWS: SessionRow[] = [
+  older("o-orders", "Duplicate Order Reconciliation", "falcon", 0.02, {
+    pendingScripts: 2,
+    background: { kind: "wait", label: "Wait for both checks" },
+    inbox: { section: "running", since: agoMs(6 * 60_000) },
+  }),
+  older("o-links", "Sign-in Link Expiry", "chat", 26),
+  older("o-registry", "Mirror Refresh", "falcon", 20),
+  older("o-accuracy", "Photo Tag Accuracy", "falcon", 13, { branch: "feat/photo-tags" }),
+  older("release-plan", "Release Plan", "chat", 8, { inbox: since(8, family, true) }),
+  older("o-routing", "Push Routing", "claude0", 7, { inbox: since(7, push) }),
+  older("o-icons", "Icon Set Labels", "chat", 4),
+  older("o-notes", "Release Notes Draft", "chat", 2.4, { inbox: since(2.4, family) }),
+  older("o-queue", "Classifier Backlog", "falcon", 2.2, { inbox: since(2.2, push) }),
+  older("o-handoff", "Handoff Approval", "claude0", 2.1, { branch: "feat/handoff-approval" }),
+  older("o-quota", "Quota Tracking", "dotfiles", 1.3),
+  older("o-domains", "Colour Suggestions", "falcon", 0.4),
+  older("o-sweep", "Comment Sweep", "claude0", 0.02, {
+    status: "running",
+    pendingScripts: 1,
+    background: {
+      kind: "workflow",
+      label: "comment-sweep",
+      progress: { phase: "Verify", done: 12, total: 40 },
+    },
+    inbox: { section: "running", since: agoMs(22 * 60_000) },
+  }),
+  older("o-stops", "Three Package Mirrors", "falcon", 0.01, {
+    pendingScripts: 1,
+    background: { kind: "wait", label: "Wait for the mirrors to record every pushed package, then run the checks" },
+    inbox: { section: "running", since: agoMs(14 * 60_000) },
+  }),
+];
+
+// PROTOTYPE (wide screens): PRs per session, the PRs as read in the pane, and each session's ask.
+// The first is the checkout's own.
+const only = (...prs: SessionPr[]): SessionPrs => ({
+  repo: "throxy/claude0",
+  branch: prs[0] ? { ...prs[0], branch: "feature", add: 0, del: 0 } : { state: "none" },
+  prs,
+  complete: true,
+});
+const WIDE_PRS: Record<string, SessionPrs> = {
+  "o-accuracy": only(
+    fxPr("throxy/falcon", 402, "open", "feat(tags): photo tags are checked against a second read"),
+    ...Array.from({ length: 14 }, (_, i) =>
+      fxPr("throxy/falcon", 398 - i * 3, "merged", `feat(labels): round ${14 - i} of the photo tags`),
+    ),
+  ),
+  "o-orders": only(
+    fxPr("throxy/falcon", 1951, "open", "fix(orders): the hourly order sync no longer counts a duplicate twice"),
+    fxPr("throxy/falcon", 1960, "open", "feat(orders): a duplicate says which order it copies"),
+  ),
+  "o-handoff": only(fxPr("throxy/claude0", 409, "open", "feat(handoff): approve a handoff from the phone")),
+  "o-quota": only(fxPr("throxy/dotfiles", 62, "merged", "feat: quota is tracked per plan")),
+  "fix-auth": FIXTURE_PRS,
+  "fix-wakeups": only(fxPr("throxy/claude0", 418, "open", "feat(verdicts): stale verdict files are deleted once a day")),
+  "push-retry": {
+    ...only(fxPr("throxy/falcon", 431, "open", "fix(push): a push that fails is sent again, once")),
+    prs: [
+      fxPr("throxy/falcon", 431, "open", "fix(push): a push that fails is sent again, once"),
+      fxPr("throxy/claude0", 433, "open", "feat(push): the phone says when a push was late"),
+      fxPr("throxy/ink", 57, "draft", "docs: how a late push is shown"),
+      fxPr("throxy/falcon", 428, "merged", "refactor(push): one queue for every device"),
+    ],
+  },
+};
+const FIXTURE_PR_READS: PrRead[] = [
+  { repo: "throxy/falcon", number: 1951, add: 265, del: 48, changedFiles: 6, conflicts: false, createdAt: ago(9 * 3_600_000) },
+  { repo: "throxy/falcon", number: 1960, add: 88, del: 12, changedFiles: 3, conflicts: false, createdAt: ago(2 * 3_600_000) },
+  { repo: "throxy/claude0", number: 418, add: 171, del: 14, changedFiles: 4, conflicts: false, createdAt: ago(3 * 3_600_000) },
+  { repo: "throxy/claude0", number: 409, add: 212, del: 40, changedFiles: 7, conflicts: false, createdAt: ago(52 * 3_600_000) },
+  { repo: "throxy/falcon", number: 431, add: 290, del: 38, changedFiles: 8, conflicts: false, createdAt: ago(60 * 3_600_000) },
+  { repo: "throxy/claude0", number: 412, add: 134, del: 11, changedFiles: 3, conflicts: false, createdAt: ago(30 * 3_600_000) },
+  { repo: "throxy/dotfiles", number: 88, add: 4, del: 3, changedFiles: 1, conflicts: false, createdAt: ago(200 * 3_600_000) },
+];
+const FIXTURE_ASKS: Record<string, SessionAsk> = {
+  "o-links": { kind: "ask", text: "Should the link expire after one use, or after a day?" },
+  "o-registry": { kind: "ask", text: "Refresh all 14 lists now? (I recommend yes)" },
+  "o-accuracy": { kind: "ask", text: "Which 200 photos should the second read start with?" },
+  "release-plan": { kind: "ask", text: "Did the first release candidate hold up?" },
+  "o-routing": { kind: "ask", text: "Keep both devices on for approvals?" },
+  "o-icons": { kind: "done", text: "Close me." },
+  "o-notes": { kind: "ask", text: "Move Thursday's notes to Saturday?" },
+  "o-queue": { kind: "ask", text: "Drain the backlog overnight? (I recommend yes)" },
+  "o-handoff": { kind: "ask", text: "Merge #409? (I recommend yes)" },
+  "o-quota": { kind: "done", text: "Close me." },
+  "o-domains": { kind: "done", text: "Close me." },
+  "fix-auth": { kind: "ask", text: "Which storage should the token use?" },
+  "fix-dialog": { kind: "note", text: "Claude Code is asking whether to switch models" },
+  "fix-approval": { kind: "note", text: "Wants to run the backfill script" },
+  "fix-wakeups": { kind: "ask", text: "Merge #418 and run the first cleanup now? (I recommend yes)" },
+  "fix-wakeups-long": { kind: "ask", text: "Merge all six? ink is still waiting on your pin-or-wait answer" },
+  "push-retry": { kind: "ask", text: "Apply the migration, then merge #431? (I recommend doing both today)" },
 };
 
 // Latest-modified first.
@@ -913,31 +1027,10 @@ const FIXTURE_HISTORY_SEARCH: HistoryPayload = {
   repos: [{ repo: "claude0", count: 3 }],
 };
 
-const FIXTURE_FAILED_RUN: ShellRun = {
-  command: "git -C ~/dev/claude0 stauts",
-  exit: 1,
-  stdout: "",
-  stderr: "git: 'stauts' is not a git command. See 'git --help'.\n",
-  ms: 12,
-  truncated: false,
-  at: Date.now() - 30_000,
-};
-const FIXTURE_SHELL_RUNS: ShellRun[] = [
-  {
-    command:
-      'd=$CLAUDE_CONFIG_DIR; [ -n "$d" ] || d=$HOME/.claude; f=$d/.credentials.json; n=\'{"claudeAiOauth":{"accessToken":"sk-ant-…"}}\'; echo \'switched to vibes.claudio5@throxy.us\'',
-    exit: 0,
-    stdout: "switched to vibes.claudio5@throxy.us\n",
-    stderr: "",
-    ms: 41,
-    truncated: false,
-    at: Date.now() - 90_000,
-  },
-  FIXTURE_FAILED_RUN,
-];
-
 export function fixtureSessions(): SessionsPayload {
-  return { sessions: FIXTURE_SESSIONS, inboxStale: false };
+  // A live one has its pane, which the menu's Model and effort needs.
+  const asked = (s: SessionRow, i: number) => ({ ...s, paneId: s.status === "archived" ? undefined : `%${i}`, ask: FIXTURE_ASKS[s.id] });
+  return { sessions: [...OLDER_ROWS, ...FIXTURE_SESSIONS].map(asked), inboxStale: false };
 }
 
 const call = (id: string, name: string, input: Record<string, unknown>, head: string) => ({
@@ -1051,7 +1144,6 @@ const FIXTURE_WAKEUPS: TranscriptPayload = {
   usage: { tokens: 64_000 },
   approval: null,
   dialog: null,
-  macDraft: null,
 };
 
 // Eight replies in one exchange. An older one asks a question nobody answered: it folds too.
@@ -1076,7 +1168,7 @@ repos.forEach((r, n) => {
   });
   const tail =
     n === 5
-      ? "Needs you: merge all six PRs? (I recommend yes)"
+      ? "Needs you: **Merge all six?** They passed review and nothing else changed. (I recommend yes)"
       : `Running: ${5 - n} agent${5 - n === 1 ? "" : "s"}, armed: task notifications`;
   const body =
     n === 2
@@ -1112,36 +1204,17 @@ export function fixtureTranscript(id: string): TranscriptPayload {
     FIXTURE_SESSIONS.find((s) => s.id === id)?.status === "running"
       ? FIXTURE_TRANSCRIPT
       : { ...FIXTURE_TRANSCRIPT, queuedPending: undefined };
+  if (id === "o-orders")
+    return {
+      ...tx,
+      openQuestion: undefined,
+      pendingScripts: tx.pendingScripts?.filter((script) => script.kind === "script").slice(0, 2),
+      subagents: [],
+    };
   if (id === "fix-wakeups") return FIXTURE_WAKEUPS;
   if (id === "fix-wakeups-long") return FIXTURE_FANOUT;
   if (id === "fix-dialog") return { ...tx, openQuestion: undefined, dialog: FIXTURE_DIALOG };
   if (id === "fix-approval") return { ...tx, openQuestion: undefined, approval: FIXTURE_APPROVAL };
-  if (id === "push-retry") {
-    return {
-      ...tx,
-      openQuestion: undefined,
-      macDraft: {
-        text: "skip #1. how would you do #2? and keep the retry budget per device, not global",
-        stashed: false,
-        shell: false,
-        macOnly: false,
-      },
-    };
-  }
-  if (id === "ingest") {
-    return {
-      ...tx,
-      openQuestion: undefined,
-      macDraft: { text: "here's the trace [Pasted text #1 +48 lines] what's failing?", stashed: false, shell: false, macOnly: true },
-    };
-  }
-  if (id === "docs-pass") return { ...tx, openQuestion: undefined, macDraft: { text: "", stashed: true, shell: false, macOnly: false } };
-  if (id === "api-refactor")
-    return {
-      ...tx,
-      openQuestion: undefined,
-      macDraft: { text: "git push --force-with-lease", stashed: false, shell: true, macOnly: false },
-    };
   return id === "fix-auth" ? tx : { ...tx, openQuestion: undefined };
 }
 
@@ -1152,9 +1225,8 @@ type FixtureBody =
   | PendingApproval[]
   | BranchChanges
   | SessionPrs
+  | PrRead
   | FileDiff
-  | ShellScrollback
-  | ShellRunReply
   | ActionReply
   | DictationAvailability
   | DictateResponse
@@ -1172,13 +1244,15 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   if (method === "GET" && path === "/history") {
     const id = params?.get("id");
     if (id) return { ...FIXTURE_HISTORY, rows: FIXTURE_HISTORY.rows.filter((row) => row.id === id) };
-    return params?.get("q") ? FIXTURE_HISTORY_SEARCH : FIXTURE_HISTORY;
+    const found = params?.get("q") ? FIXTURE_HISTORY_SEARCH : FIXTURE_HISTORY;
+    const repo = params?.get("repo");
+    return repo ? { ...found, rows: found.rows.filter((row) => row.repo === repo) } : found;
   }
   if (method === "GET" && /^\/sessions\/[^/]+\/changes$/.test(path)) return FIXTURE_CHANGES;
-  if (method === "GET" && /^\/sessions\/[^/]+\/pr$/.test(path)) return FIXTURE_PRS;
+  if (method === "GET" && path === "/pr-read")
+    return FIXTURE_PR_READS.find((p) => p.repo === params?.get("repo") && String(p.number) === params.get("number"));
+  if (method === "GET" && /^\/sessions\/[^/]+\/pr$/.test(path)) return WIDE_PRS[path.split("/")[2] ?? ""] ?? only();
   if (method === "GET" && /^\/sessions\/[^/]+\/diff$/.test(path)) return FIXTURE_DIFF;
-  if (method === "GET" && path === "/shell") return { runs: FIXTURE_SHELL_RUNS } satisfies ShellScrollback;
-  if (method === "POST" && path === "/shell") return { ok: true, run: FIXTURE_FAILED_RUN } satisfies ShellRunReply;
   if (method === "POST" && path === "/sessions/new") return { ok: true, sessionId: FIXTURE_SESSIONS[0]!.id } satisfies ActionReply;
   if (method === "GET" && path === "/dictation") return { available: true } satisfies DictationAvailability;
   if (method === "POST" && /^\/sessions\/[^/]+\/dictate$/.test(path))

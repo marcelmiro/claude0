@@ -1,4 +1,5 @@
 import { useMemo, useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { effect } from "@preact/signals";
 import { isCompactCommand, newestTurnAt } from "/sync.js";
 import { html } from "./markup.js";
 import {
@@ -15,44 +16,107 @@ import {
   rewindFloor,
   searchJump,
   selectedId,
-  sessionMenu,
+  openMenu,
+  hideRail,
+  railHidden,
+  showAgents,
   sessions,
   transcript,
-  threadAtEnd,
+  endInView,
   tick,
   transcriptFresh,
+  redesign,
+  wide,
 } from "./state.js";
+import { landProps } from "./press.js";
 import { dialogSig, EDIT_TOOLS, isPromptTurn, upCountByIndex } from "./transcript.js";
-import { attentionSessions, dotStyle, listTitle, shortMode, usageColor } from "./session-format.js";
-import { back, gotoNextAttention, listUnconfirmedSince, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
+import {
+  activityAt,
+  attentionSessions,
+  dotStyle,
+  isAway,
+  listTitle,
+  nextAttention,
+  plural,
+  shortMode,
+  usageColor,
+} from "./session-format.js";
+import { back, goOn, listUnconfirmedSince, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { lastTranscriptPushAt, streamLive } from "./stream.js";
-import { useSwipeBack } from "./swipe-back.js";
-import { CompactingRow, RunningTool, Working } from "./turn.js";
+import { SwipeActions } from "./swipe-actions.js";
+import { CompactingRow, RunningTool, SendState } from "./turn.js";
 import { Thread } from "./report.js";
 import { foldAnchor } from "./state.js";
-import { matchTop, reportBounds, topIn, topInset, turnsEnd } from "./reading-position.js";
+import {
+  drift,
+  keepPlace,
+  matchTop,
+  keepOverReload,
+  openingBounds,
+  placeOf,
+  readingMark,
+  topIn,
+  topInset,
+  turnsEnd,
+  underBox,
+} from "./reading-position.js";
 import { resolveSearchHit } from "./search-jump.js";
 import { failedSends, reviewFrom } from "./failed-sends.js";
-import { liveOwned, startsExchange } from "./exchanges.js";
+import { answered, liveOwned, startsExchange } from "./exchanges.js";
 import { ConnPill, ThreadSkeleton } from "./waiting.js";
 import { ApprovalCard, DialogCard, HandoffCard, QuestionCard } from "./cards.js";
 import { Composer, PendingComposer } from "./composer.js";
 import { answerFor, closingReply } from "./quick-answer.js";
 import { FailedSend, SendNotice } from "./send-failures.js";
 import { ChangesCard, PrCard } from "./files.js";
-import { AgentsPill, backgroundWork } from "./agents.js";
+import { awayState } from "./rows.js";
+import { AgentsPill, backgroundWork, workflowCount } from "./agents.js";
+import { PrBlock, PrLink } from "./pr.js";
+import { Onward } from "./next-page.js";
 import { Outgoing, outgoingSends } from "./outgoing.js";
 import { DockBanner } from "./dock-banner.js";
+import { readDrafts } from "./drafts.js";
+import { traceNet } from "./net.js";
 
 /**
- * @typedef {{ unread: boolean, settled: boolean, fresh: boolean, returned: boolean, moved: boolean, shown: string | null | undefined }} Opened
+ * @typedef {{ unread: boolean, settled: boolean, fresh: boolean, returned: boolean, moved: boolean, shown: string | null | undefined, place: import("./reading-position.js").Place | null }} Opened
  *   `shown`: the report the open position last went to
  * @typedef {NonNullable<typeof searchJump.value>} SearchJump
- * @typedef {{ partial: boolean, turnsEnd: number, start: number, card: Element | null, sending: boolean, report: string | undefined,
+ * @typedef {{ partial: boolean, turnsEnd: number, start: number, card: Element | null, sends: number, report: string | undefined,
  *   matched: SearchJump | null, moved: boolean | undefined, top: number }} Paint what the last paint positioned the thread by
  */
 /** @type {Opened} */
-const OPENED = { unread: false, settled: false, fresh: false, returned: false, moved: false, shown: null };
+const OPENED = { unread: false, settled: false, fresh: false, returned: false, moved: false, shown: null, place: null };
+
+const CONTEXT_WARN = 30; // percent
+const CONTEXT_CRITICAL = 40;
+
+/** Typing, the reader is past the reply it opened on: the room the keyboard and the message box take must not bring its start back. */
+const writing = () => document.documentElement.classList.contains("kb");
+
+const REPLY_LAG_MS = 1000;
+/**
+ * The list says Claude is done a moment before its reply is in the thread, or before a stopped message is out
+ * of it. The live row stays that long, or the thread would shrink and grow again.
+ * @param {boolean} owned @param {import("../../types").TranscriptPayload | null} t @param {boolean} can
+ */
+function useHeldLive(owned, t, can) {
+  // Not the array itself: the thread is read again as the turn ends, whether or not anything was added.
+  const turns = `${t?.turns.length} ${t?.turns.at(-1)?.at} ${hiddenInterrupts.value.length}`;
+  const last = useRef({ turns: "", until: 0 }); // `until`: 0 while Claude works
+  const [, again] = useState(0);
+  if (!owned && !last.current.until) last.current.until = Date.now() + REPLY_LAG_MS;
+  const held = !owned && can && last.current.turns === turns && Date.now() < last.current.until;
+  useLayoutEffect(() => {
+    if (owned) last.current = { turns, until: 0 };
+  });
+  useEffect(() => {
+    if (!held) return;
+    const id = setTimeout(() => again((n) => n + 1), REPLY_LAG_MS);
+    return () => clearTimeout(id);
+  }, [held]);
+  return owned || held;
+}
 
 export function Detail() {
   const t = transcript.value;
@@ -63,7 +127,9 @@ export function Detail() {
     review?.session ||
     (historySession.value && historySession.value.id === selectedId.value ? historySession.value : null);
   const missing = !!review && !session;
-  const status = session ? session.status : "";
+  // Claude isn't there yet while a message resumes it: nothing is working, and there is nothing to stop.
+  const resuming = [...pendingSends.value, ...pendingImageSends.value].some((p) => p.restoring);
+  const status = !session ? "" : resuming ? "archived" : session.status;
   const turns = t ? t.turns : []; // the full branch: Claude's /rewind picker counts over it
   // The turns before the rewound message, until the resend lands. upCount/canCode still use the full
   // branch, since Claude's picker is un-rewound until then, so a second rewind targets correctly.
@@ -80,19 +146,18 @@ export function Detail() {
   const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || null;
   const rawQuestions = t && (t.openQuestions || (t.openQuestion ? [t.openQuestion] : null));
   // Hides the card at once, before the server resolves and the transcript catches up.
-  const optimisticHide =
-    clarifying.value === selectedId.value ||
-    deciding.value === selectedId.value ||
-    (decidingQuestion.value && decidingQuestion.value.id === selectedId.value);
-  const questions = optimisticHide ? null : rawQuestions;
-  const approval = optimisticHide ? null : t && t.approval;
+  const decided = deciding.value?.id === selectedId.value ? deciding.value : null;
+  const answeredIt = clarifying.value === selectedId.value || decidingQuestion.value?.id === selectedId.value;
+  const optimisticHide = answeredIt || !!decided;
+  const questions = answeredIt ? null : rawQuestions;
+  const approval = answeredIt || (decided && decided.toolUseId === t?.approval?.tool_use_id) ? null : t && t.approval;
   const dd = decidingDialog.value;
   const dialog =
     optimisticHide || !t || !t.dialog || (dd && dd.id === selectedId.value && dd.sig === dialogSig(t.dialog)) ? null : t.dialog;
   const asked = questions || approval;
   const blocked = asked || dialog;
   const sending = outgoing.texts.some((p) => p.fresh) || pendingImageSends.value.some((p) => p.fresh);
-  const ownsLive = liveOwned(
+  const owned = liveOwned(
     displayTurns,
     {
       status,
@@ -104,15 +169,17 @@ export function Detail() {
     },
     isPromptTurn,
   );
+  const ownsLive = useHeldLive(owned, t, !sending && !blocked && !compactingLive);
   // Until its tool_use record is in the thread, a stand-in chip (RunningTool) shows at the bottom.
   const liveInThread =
     !!(t && t.pendingTool) &&
     displayTurns.some((turn) => (turn.content || []).some((b) => b.type === "tool_use" && b.id === t.pendingTool?.toolUseId));
-  // An archived session has no pane to send to. A blocked one stays answerable: discovery can mislabel
-  // a live blocked session as archived.
+  // An archived session has no pane: a message resumes it first. A blocked one stays answerable:
+  // discovery can mislabel a live blocked session as archived.
   const archived = status === "archived" && !blocked;
+  const away = redesign.value && !!session && !resuming && isAway(session);
+  const readOnly = archived && (!redesign.value || session?.restorable === "no");
 
-  const { rootRef } = useSwipeBack(back);
   const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null)); // the ONLY scroll region
   const follow = useRef(true);
   const [showJump, setShowJump] = useState(false);
@@ -130,18 +197,24 @@ export function Detail() {
   // Thread window: drawing all 2,400 turns of a long thread froze the main thread for ~300ms. `from`
   // is an absolute turn index, so turns arriving at the bottom never pull turns out from above someone
   // reading history. It is set again on the first bridge-confirmed copy, since the cached copy painted
-  // at open can be far behind.
-  /** @type {{ id: string | null, from: number, fresh: boolean, grown: boolean }} */
-  const winStart = { id: null, from: 0, fresh: false, grown: false };
+  // at open can be far behind. `size`: how many turns it holds before the reader asks for more. An open
+  // draws the last few and has the rest once the page is in place, or a phone misses its first frames.
+  /** @type {{ id: string | null, from: number, size: number, fresh: boolean, grown: boolean }} */
+  const winStart = { id: null, from: 0, size: THREAD_WINDOW, fresh: false, grown: false };
   const win = useRef(winStart);
+  const tailOf = useRef(/** @type {string | null} */ (null)); // the session whose tail was drawn
   const gap = useRef(/** @type {{ search: SearchJump | null, from: number, to: number } | null} */ (null));
   const filledAbove = useRef(false);
   const [, setWinGrown] = useState(0);
   if (!searchHit || gap.current?.search !== search) gap.current = null;
+  // A tail is drawn whole, and what is drawn stays.
+  if (t?.partial) tailOf.current = selectedId.value;
   if (t && !t.partial) {
-    const newest = Math.max(0, keepTurns - THREAD_WINDOW);
     const w = win.current;
-    if (w.id !== selectedId.value) win.current = { id: selectedId.value, from: newest, fresh: transcriptFresh.value, grown: false };
+    const opens = w.id !== selectedId.value;
+    const size = !opens ? w.size : search || tailOf.current === selectedId.value ? THREAD_WINDOW : THREAD_WINDOW_FIRST;
+    const newest = Math.max(0, keepTurns - size);
+    if (opens) win.current = { id: selectedId.value, from: newest, size, fresh: transcriptFresh.value, grown: false };
     // Removes turns above, so only safe while pinned to the bottom.
     else if (!w.fresh && transcriptFresh.value)
       win.current = { ...w, from: w.grown || !follow.current ? Math.min(w.from, newest) : newest, fresh: true };
@@ -190,6 +263,24 @@ export function Detail() {
     setWinGrown((n) => n + 1);
   }
 
+  const filling = start > 0 && win.current.size < THREAD_WINDOW;
+  const fill = () => {
+    win.current.size += THREAD_WINDOW_PART;
+    setWinGrown((n) => n + 1);
+  };
+  useEffect(() => {
+    if (!filling) return;
+    /** @type {number | undefined} */
+    let timer;
+    const again = () => {
+      const quiet = Date.now() - lastScrollAt.current;
+      if (quiet < SCROLL_SETTLE_MS) timer = setTimeout(again, SCROLL_SETTLE_MS - quiet);
+      else fill();
+    };
+    timer = setTimeout(again, win.current.size === THREAD_WINDOW_FIRST ? OPENED_MS : FILL_MS);
+    return () => clearTimeout(timer);
+  }, [filling, win.current.size, selectedId.value]);
+
   const otherAttention = attentionSessions().filter((s) => s.id !== selectedId.value).length;
 
   const work = backgroundWork(t);
@@ -231,7 +322,77 @@ export function Detail() {
   }, [sendsInFlight > 0, queuedCount > 0]);
 
   const lastTop = useRef(0); // to tell an upward scroll
-  const reading = useRef(/** @type {ReturnType<typeof reportBounds>} */ (null));
+  // What a reader away from the end is looking at. It stays where it is on the screen when something
+  // above it changes size: an image arriving, earlier turns, a fold that closes.
+  const held = useRef(/** @type {import("./reading-position.js").ReadingMark | null} */ (null));
+  /** @param {HTMLElement} el @returns {boolean} false when it is gone */
+  function holdPlace(el) {
+    const moved = drift(el, held.current);
+    if (moved === null || !held.current) return false;
+    if (Math.abs(moved) < 1) return true;
+    el.scrollTop += moved;
+    held.current.at += moved;
+    if (prevPaint.current) prevPaint.current.top = el.scrollTop;
+    return true;
+  }
+  /**
+   * A scroll reaches the page before its event does, and a draw between the two would take the reader back to
+   * the end. Content that shrank moves the thread up too, but then it is at its end.
+   * @param {HTMLElement} el
+   */
+  function noticeScroll(el) {
+    const prev = prevPaint.current;
+    if (!prev || !follow.current || el.scrollTop > prev.top - 2 || el.scrollHeight - el.clientHeight - el.scrollTop < 2) return;
+    follow.current = false;
+    prev.moved = true;
+    opened.current.moved = true;
+    prev.top = el.scrollTop;
+    held.current = readingMark(el);
+  }
+  // The signal changes before the page is drawn again: what is on screen is still the session being left.
+  useEffect(() => {
+    let was = selectedId.peek();
+    return effect(() => {
+      const now = selectedId.value;
+      if (was && was !== now && scrollRef.current) keepPlace(was, scrollRef.current);
+      was = now;
+    });
+  }, []);
+  useEffect(() => {
+    const leaving = () => {
+      if (selectedId.peek() && scrollRef.current) keepOverReload(selectedId.peek() ?? "", scrollRef.current);
+    };
+    window.addEventListener("pagehide", leaving);
+    return () => window.removeEventListener("pagehide", leaving);
+  }, []);
+  // PROTOTYPE: a reload that ends away from the end was reported on the Mac and not reproduced. One line in the bridge's
+  // journal says how it got there; goes once that is understood.
+  useEffect(() => {
+    if (performance.now() > 8000) return;
+    const from = performance.now();
+    /** @type {string[]} */
+    const steps = [];
+    let last = "";
+    let hands = "";
+    const touched = (/** @type {Event} */ e) => (hands ||= `${e.type}@${Math.round(performance.now())}`);
+    const kinds = ["wheel", "pointerdown", "keydown"];
+    for (const k of kinds) document.addEventListener(k, touched, { capture: true, passive: true });
+    const look = () => {
+      const el = scrollRef.current;
+      const now = performance.now();
+      const gap = el ? Math.round(el.scrollHeight - el.clientHeight - el.scrollTop) : -1;
+      const o = opened.current;
+      const at = el
+        ? `${Math.round(el.scrollTop)}/${gap}${follow.current ? "f" : ""}${o.unread ? "u" : ""}${o.place ? "p" : ""}${o.moved ? "m" : ""}`
+        : "";
+      if (at && at !== last) steps.push(`${Math.round(now)}:${(last = at)}`);
+      if (now - from < 7000) return void requestAnimationFrame(look);
+      for (const k of kinds) document.removeEventListener(k, touched, { capture: true });
+      if (gap > 16) traceNet({ kind: "scroll", at: new Date().toISOString(), gap, hands, steps: steps.slice(-14).join(" ") });
+    };
+    look();
+  }, []);
+  const reading = useRef(/** @type {ReturnType<typeof openingBounds>} */ (null));
   const showOnScroll = useRef(false);
   // Only a session opened unread starts at its newest reply. Per open, or per return to it.
   const opened = useRef({ ...OPENED });
@@ -242,7 +403,7 @@ export function Detail() {
     if (!mark) return setJumpLabel("");
     const box = el.getBoundingClientRect();
     const pos = mark.getBoundingClientRect();
-    setJumpLabel(pos.bottom < box.top ? "↑ Match" : pos.top > box.bottom ? "↓ Match" : "");
+    setJumpLabel(pos.bottom < box.top ? "↑ Match" : pos.top > box.bottom - underBox(el) ? "↓ Match" : "");
   }
   function jumpWithinThread() {
     showOnScroll.current = false;
@@ -260,19 +421,45 @@ export function Detail() {
     el.scrollTop = topIn(el, card) - topInset(el);
     follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 2;
   }
+  // What Claude stopped to ask, while its card is off the screen.
+  const askKey = questions
+    ? `q:${t?.pendingTool?.toolUseId || questions[0]?.question}`
+    : approval
+      ? `a:${approval.tool_use_id}`
+      : dialog
+        ? `d:${dialogSig(dialog)}`
+        : "";
+  const [askBelow, setAskBelow] = useState(/** @type {{ label: string, title: string } | null} */ (null));
+  useLayoutEffect(() => {
+    setAskBelow(null);
+    const el = scrollRef.current;
+    const card = el?.querySelector(".decision");
+    if (!askKey || !el || !card) return;
+    const text = (/** @type {string} */ selector) => card.querySelector(selector)?.textContent ?? "";
+    const io = new IntersectionObserver(
+      (es) => setAskBelow(es.at(-1)?.isIntersecting ? null : { label: text(".decision-cue strong"), title: text("h2") }),
+      { root: el, rootMargin: "0px 0px -72px 0px" }, // the strip the line itself covers
+    );
+    io.observe(card);
+    return () => io.disconnect();
+  }, [askKey, selectedId.value]);
   /** @param {boolean | null} [scrolled] */
   function syncFloat(scrolled = false) {
     const el = scrollRef.current;
     if (!el) return;
     updateJump(el);
-    threadAtEnd.value = atEnd(el);
+    noteEnd(el);
     // Following live output allows slack; a reading or decision target needs an exact position.
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < (reading.current || blocked || searchHit ? 2 : 80);
     // Only scrolling UP stops following. Content that grows between a pin and its scroll event (an
     // image decoding, a card landing) also reads as "off the bottom", and unpinning on that left a
     // session opened from a stale cached copy at the old last message.
-    if (atBottom) follow.current = true;
-    else if (el.scrollTop < lastTop.current) follow.current = false;
+    // The slack is for coming back down. A reader who moves up inside it means to leave the end, and a
+    // live turn would pull them back at its next line.
+    const up = el.scrollTop < lastTop.current;
+    if (atBottom && !(up && scrolled && el.scrollHeight - el.scrollTop - el.clientHeight > 2)) follow.current = true;
+    else if (up) follow.current = false;
+    if (!follow.current) held.current = readingMark(el);
     lastTop.current = el.scrollTop;
     // The buttons sit over the text's right edge, so they show only while the reader scrolls.
     if (!follow.current) {
@@ -363,14 +550,16 @@ export function Detail() {
     if (lastId.current !== selectedId.value) {
       lastId.current = selectedId.value;
       prevPaint.current = null;
-      opened.current = { ...OPENED };
+      opened.current = { ...OPENED, place: placeOf(selectedId.value) };
       showOnScroll.current = false;
       follow.current = true;
       clearTimeout(hideJump.current);
       hideJump.current = undefined;
       setShowJump(false);
     }
+    noticeScroll(el);
     const prev = prevPaint.current;
+    if (prev) prev.moved ||= writing();
     // The saved list painted at a cold open can predate the turn that made the session unread, so the
     // flag is read from confirmed lists until the thread is confirmed too or the reader scrolls. A
     // foreground or a re-tap (`resync`, `open`) unconfirms the open thread: a return to it. It waits
@@ -381,13 +570,15 @@ export function Detail() {
     o.fresh = threadFresh;
     if (!o.settled) {
       const left = o.moved && !follow.current;
-      if (!left && session?.unread && !listUnconfirmedSince && (!o.returned || threadFresh)) o.unread = true;
+      if (!left && session?.unread && !listUnconfirmedSince && (!o.returned || threadFresh)) {
+        o.unread = true;
+      }
       o.settled = left || (!listUnconfirmedSince && threadFresh);
     } else if (!finished) {
       o.unread = false;
       o.returned = false;
     }
-    const report = o.unread && finished && t && !t.partial && !search && !reviewing ? reportBounds(el) : null;
+    const report = finished && t && !search && !reviewing ? openingBounds(el, o.unread, o.place) : null;
     reading.current = report;
     const card = el.querySelector(".decision");
     const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
@@ -404,11 +595,11 @@ export function Detail() {
       follow.current = false;
       el.scrollTop = report.start;
       placed = true;
-    } else if (follow.current || (opening && !o.returned && !mark && !card && !report) || (sending && !prev?.sending)) {
+    } else if (follow.current || (opening && !o.returned && !mark && !card && !report) || (prev && sendsInFlight > prev.sends)) {
       follow.current = true;
       el.scrollTop = el.scrollHeight;
-    } else if (prev && ((prev.partial && t && !t.partial) || start < prev.start || filledAbove.current)) {
-      // History was added above the viewport: shift by its height so the turn being read doesn't move.
+    } else if (!holdPlace(el) && prev && ((prev.partial && t && !t.partial) || start < prev.start || filledAbove.current)) {
+      // What was being read has been redrawn under added history: shift by its height.
       el.scrollTop += turnsEnd(el) - prev.turnsEnd;
     }
     filledAbove.current = false;
@@ -418,7 +609,7 @@ export function Detail() {
       turnsEnd: turnsEnd(el),
       start,
       card,
-      sending,
+      sends: sendsInFlight,
       report: report?.report,
       matched: mark ? search : null,
       moved: !placed && prev?.moved,
@@ -426,6 +617,8 @@ export function Detail() {
     };
     // New content can push us off the bottom without firing a scroll event.
     syncFloat();
+    // Before the paint: turns above that a screen has room for would move what is on it.
+    if (filling && el.scrollTop < FILL_ABOVE) fill();
   });
 
   // The thread also changes size without a Detail render: the changes card's fetch landing (its first
@@ -440,8 +633,10 @@ export function Detail() {
       const now = `${el.scrollHeight} ${el.clientHeight}`;
       if (now === size) return;
       size = now;
+      noticeScroll(el);
       updateJump(el); // the dock growing can cover the match without a scroll
       const prev = prevPaint.current;
+      if (prev) prev.moved ||= writing();
       // A fold toggle keeps its header in place (anchorFold). One in the subagent overlay isn't in
       // this scroller, so it must not move the thread underneath.
       if (foldAnchor.el && Date.now() < foldAnchor.until && el.contains(foldAnchor.el)) {
@@ -450,7 +645,7 @@ export function Detail() {
         if (prev) prev.moved = true;
         return;
       }
-      const report = reading.current && reportBounds(el);
+      const report = reading.current && openingBounds(el, opened.current.unread, opened.current.place);
       if (report && prev && !prev.moved) {
         // A reply that fit until a card or its figures loaded was at the bottom, so this comes before
         // following: the bottom would now cut off its start.
@@ -464,13 +659,13 @@ export function Detail() {
         // File and PR counts can arrive after a tall decision card was positioned.
         el.scrollTop = topIn(el, prev.card) - topInset(el);
         prev.top = el.scrollTop;
-      }
+      } else holdPlace(el);
     };
     // `.turnlist` is `display: contents`, so it has no box and its turns are watched directly.
     const list = el.querySelector(":scope > .turnlist");
     const resized = new ResizeObserver(() => {
       pin();
-      threadAtEnd.value = atEnd(el); // after the pin: measured before, a keyboard opening reads as scrolled away
+      noteEnd(el); // after the pin: measured before, a keyboard opening reads as scrolled away
     });
     const watch = () => {
       resized.disconnect();
@@ -496,15 +691,97 @@ export function Detail() {
   const tokens = usage ? usage.tokens : null;
   const size = t && t.contextWindow;
   const percent = tokens != null && size ? Math.round((tokens * 100) / size) : null;
-  // From a thread the bridge has confirmed: a cached copy can end on a question already answered.
-  const usualAnswer = finished && threadFresh && !floor && !reviewing && !outgoing.texts.length ? answer : "";
-  const changes = !archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`;
+  // A copy the bridge hasn't confirmed can end on a question already answered, unless the list says nothing came after it.
+  const current = threadFresh || (!listUnconfirmedSince && !!session && Date.parse(activityAt(session)) === closing.at);
+  const usualAnswer = finished && !away && current && !floor && !reviewing && !outgoing.texts.length ? answer : "";
+  const changes =
+    !redesign.value && !archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`;
   const beforeLive = blocked && ownsLive;
+  // The card says what is wanted; a locked box under it would only say so again. A draft stays in view.
+  const bare = redesign.value && !!blocked && !(selectedId.value && readDrafts()[selectedId.value]);
+  // The iPhone's bar is a row of the list: the name has the first line, everything else the second.
+  const twoLines = redesign.value && !wide.value;
+  const first = work.workflows[0];
+  const working = [
+    first && (first.progress ? `workflow ${workflowCount(first.progress)}` : "workflow"),
+    work.running > 0 && plural(work.running, "agent"),
+    work.waits > 0 && plural(work.waits, "script"),
+  ].filter(Boolean);
+  const links = html`<${PrLink} key=${`p${selectedId.value}`}>
+            ${
+              activeWork > work.services &&
+              html`<button class="navitem work" onClick=${() => (showAgents.value = true)}>
+              ${
+                working[0] // the iPhone has room for one; the page behind it has them all
+              }
+            </button>`
+            }
+            <//>`;
+  const repo =
+    session &&
+    html`<span class="navrepo">${session.repo === "~" ? "home" : session.repo}</span>${away && html`<span class="navaway">${awayState(session)}</span>`}`;
+  // It says nothing until a third is used; from 40% on, a long session is worth ending or compacting.
+  const context =
+    percent != null &&
+    (redesign.value
+      ? percent >= CONTEXT_WARN && html`<span class=${`navctx${percent >= CONTEXT_CRITICAL ? " critical" : ""}`}>${percent}%</span>`
+      : html`<span class="navctx" style=${`color:${usageColor(tokens ?? 0)}`}>${percent}%</span>`);
+  const sub =
+    wide.value &&
+    html`<div class="navsub">
+      ${repo}
+      ${
+        activeWork > work.services &&
+        html`<button class="navwork" onClick=${() => (showAgents.value = true)}>${working.join(", ")} running</button>`
+      }
+    </div>`;
+  const navbar = html`<div class="navbar">
+            ${
+              wide.value &&
+              railHidden.value &&
+              html`<button class="iconbtn railbtn" onClick=${() => hideRail(false)} aria-label="Show the sidebar">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><path d="M9.5 5v14" /></svg>
+            </button>`
+            }
+            <button class="iconbtn backbtn" onClick=${back} aria-label=${search ? "Back to results" : "Back to sessions"}>‹</button>
+            <div class="navtitle">
+              <div class="navline">
+                ${session && html`<span class="dot" style=${dotStyle(session)}></span>`}
+                <span class="navname">${session ? listTitle(session) : "session"}</span>
+                ${context}
+                ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
+                <${ConnPill} />
+              </div>
+              ${twoLines && html`<div class="navsub">${repo}${links}</div>`}
+              ${sub}
+            </div>
+            <!-- Right-aligned cluster, most changeable first: an item only moves when something
+                 to its right changes, so ⚡ (driven by other sessions) leads and ⋯ stays put. -->
+            ${
+              !redesign.value &&
+              otherAttention > 0 &&
+              html`<button class="attn" onClick=${() => goOn(nextAttention())} aria-label="Next session needing attention">
+              ⚡ ${otherAttention} ›
+            </button>`
+            }
+            ${twoLines && html`<${Onward} />`}
+            ${wide.value && html`<${PrBlock} key=${selectedId.value} />`}
+            ${!redesign.value && html`<${AgentsPill} work=${work} />`}
+            ${
+              session &&
+              html`<button
+              class="iconbtn morebtn"
+              ...${landProps(() => openMenu(session))}
+              aria-label="Session actions"
+            >
+              ${redesign.value ? html`<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="14" cy="8" r="1.4" /></svg>` : "⋯"}
+            </button>`
+            }
+            ${twoLines && session && html`<${SwipeActions} s=${session} />`}
+          </div>`;
   return html`
-    <div
-      class="screen detail"
-      ref=${rootRef}
-    >
+    <div class="screen detail" onInput=${() => prevPaint.current && (prevPaint.current.moved = true)}>
+      ${redesign.value && navbar}
       <div
         class="scroll thread"
         ref=${scrollRef}
@@ -553,12 +830,40 @@ export function Detail() {
           // starts; while it runs, the live row stands for it.
           const lastTurn = turns[keepTurns - 1];
           if (compactingLive && lastTurn && lastTurn.command && isCompactCommand(lastTurn.command)) hiddenIdx.add(keepTurns - 1);
+          const waitsAlone =
+            !ownsLive &&
+            (sending || !answered(displayTurns)) &&
+            !!t &&
+            status === "running" &&
+            !blocked &&
+            !t.pendingTool &&
+            !compactingLive;
+          // Part of the list, so a message takes the place at once that it has when Claude Code records it.
+          const going = html`${compactingLive && !blocked && html`<${CompactingRow} since=${compactingFrom} />`}
+            <${Outgoing} sends=${outgoing} />
+            ${!ownsLive && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
+            ${(waitsAlone || outgoing.unconfirmed) && html`<${SendState} since=${outgoing.opensAt ?? Date.parse(t?.lastPromptAt ?? "")} waiting=${outgoing.unconfirmed} working=${waitsAlone} />`}
+        ${failures.map(
+          (m) => html`<${FailedSend}
+          key=${m.id}
+          message=${m}
+          retry=${retry}
+          disabled=${blocked || readOnly || !session}
+          landed=${outgoing.arrived(m)}
+        />`,
+        )}`;
+          const isGoing =
+            waitsAlone ||
+            (compactingLive && !blocked) ||
+            (!ownsLive && !!t?.pendingTool && !blocked && !liveInThread) ||
+            outgoing.queued.length + outgoing.texts.length + outgoing.images.length + failures.length > 0;
           /** @param {number} from @param {number} to */
           function thread(from, to) {
             const items = [];
             for (let i = from; i < Math.min(turns.length, to); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
             return html`<${Thread}
                 items=${items}
+                earlier=${turns.slice(0, from)}
                 live=${to === keepTurns && ownsLive}
                 beforeLive=${beforeLive && changes}
                 searchHit=${searchHit}
@@ -567,6 +872,8 @@ export function Detail() {
                 upBy=${upByIndex}
                 editAfter=${editAfter}
                 partial=${!!(t && t.partial)}
+                going=${to === keepTurns && isGoing && going}
+                goingAt=${outgoing.opensAt ?? failures[0]?.at ?? null}
               />`;
           }
           if (!gap.current || !skip) return thread(start, keepTurns);
@@ -574,21 +881,8 @@ export function Detail() {
             <${EarlierTurns} root=${scrollRef} onNear=${fillGap} key=${`${skip.from}:${skip.to}`} gap />
             ${thread(skip.to, keepTurns)}`;
         })()}</div>
-        ${compactingLive && !blocked && html`<${CompactingRow} since=${compactingFrom} />`}
-        <${Outgoing} sends=${outgoing} />
-        ${!ownsLive && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
-        ${!ownsLive && t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
         ${!beforeLive && changes}
         ${!archived && session && html`<${HandoffCard} key=${`handoff-${session.id}`} current=${session.inbox?.handoff} sessionId=${session.id} />`}
-        ${failures.map(
-          (m) => html`<${FailedSend}
-          key=${m.id}
-          message=${m}
-          retry=${retry}
-          disabled=${blocked || archived || !session}
-          landed=${outgoing.arrived(m)}
-        />`,
-        )}
         ${
           review?.from &&
           html`<button class="failure-back" onClick=${() => review.from && open(review.from)}>
@@ -608,7 +902,15 @@ export function Detail() {
               : dialog && html`<${DialogCard} key=${dialogSig(dialog)} dialog=${dialog} />`
         }
       </div>
-      <div class="dock">
+      <div class=${`dock${bare ? " bare" : ""}`}>
+        ${
+          redesign.value &&
+          askBelow &&
+          html`<button class="askbelow" onClick=${showDecision}>
+          <b>${askBelow.label}</b><span>${askBelow.title}</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>`
+        }
         <div class="dockbtns">
           ${
             displayTurns.filter(isPromptTurn).length >= 2 &&
@@ -643,7 +945,6 @@ export function Detail() {
           ${
             search &&
             html`<div class="search-nav">
-            <button onClick=${back}>‹ Results</button>
             ${
               jumpLabel
                 ? html`<button class="match-jump" onClick=${jumpWithinThread}>${jumpLabel} · ${search.query}</button>`
@@ -652,45 +953,13 @@ export function Detail() {
             <button onClick=${jumpToBottom}>Latest ⌄</button>
           </div>`
           }
-          <${SendNotice} />
-          <div class="navbar">
-            <button class="iconbtn" onClick=${back} aria-label=${search ? "Back to results" : "Back to sessions"}>‹</button>
-            <div class="navtitle">
-              ${session && html`<span class="dot" style=${dotStyle(session)}></span>`}
-              <span class="navname">${session ? listTitle(session) : "session"}</span>
-              ${
-                percent != null &&
-                html`<span class="navctx" style=${`color:${usageColor(tokens ?? 0)}`} title=${`${percent}% of the context window`}
-                >${percent}%</span
-              >`
-              }
-              ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
-              <${ConnPill} />
-            </div>
-            <!-- Right-aligned cluster, most changeable first: an item only moves when something
-                 to its right changes, so ⚡ (driven by other sessions) leads and ⋯ stays put. -->
-            ${
-              otherAttention > 0 &&
-              html`<button class="attn" onClick=${gotoNextAttention} aria-label="Next session needing attention">
-              ⚡ ${otherAttention} ›
-            </button>`
-            }
-            <${AgentsPill} work=${work} />
-            ${
-              session &&
-              html`<button
-              class="iconbtn morebtn"
-              onClick=${() => (sessionMenu.value = session)}
-              aria-label="Session actions"
-            >
-              ⋯
-            </button>`
-            }
-          </div>
+          ${(!wide.value || railHidden.value) && html`<${SendNotice} />` /* else the list beside it has it */}
+          ${!redesign.value && navbar}
           ${
             blocked
-              ? html`<${PendingComposer} kind=${questions ? "question" : approval ? "approval" : "dialog"} />`
-              : html`<${Composer} disabled=${archived || missing} status=${status} retry=${retry} usualAnswer=${usualAnswer} />`
+              ? !bare && html`<${PendingComposer} kind=${questions ? "question" : approval ? "approval" : "dialog"} />`
+              : !(redesign.value && readOnly) &&
+                html`<${Composer} disabled=${readOnly || missing} status=${status} away=${away} retry=${retry} usualAnswer=${usualAnswer} />`
           }
         </div>
       </div>
@@ -698,10 +967,24 @@ export function Detail() {
   `;
 }
 
-// Less than the space under a reply's last line: any more and the answer is offered before its question shows.
-const atEnd = (/** @type {HTMLElement} */ el) => el.scrollHeight - el.scrollTop - el.clientHeight < 16;
+// `END` is less than the space under a reply's last line: any more and the answer is offered before its question
+// shows. It takes more to leave: the question still shows, and the box doesn't change at the first touch.
+const END = 16;
+const LEFT_END = 64;
+/** @param {HTMLElement} el */
+function noteEnd(el) {
+  const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+  const thread = `${selectedId.value} ${newestTurnAt(transcript.value?.turns)}`;
+  if (below < END) endInView.value = thread;
+  else if (below > LEFT_END || endInView.value !== thread) endInView.value = "";
+}
 
 const THREAD_WINDOW = 100;
+const THREAD_WINDOW_FIRST = 20;
+const THREAD_WINDOW_PART = 10;
+const OPENED_MS = 500; // the page has slid in (pages.js)
+const FILL_MS = 50; // a pause between the parts, for a finger that came down meanwhile
+const FILL_ABOVE = 700; // px: more than `EarlierTurns` looks ahead, or it would ask for 200 more
 const THREAD_WINDOW_STEP = 200;
 const SCROLL_SETTLE_MS = 150;
 

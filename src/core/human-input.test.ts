@@ -48,6 +48,10 @@ describe("humanInput", () => {
     ["another session's message", user('Another Claude session sent a message:\n<teammate-message teammate_id="x">hi</teammate-message>')],
     ["the same cut short", user('Another Claude session sent a message:\n<teammate-message teammate_id="x">')],
     ["a queued one", queued('<cross-session-message from="uds:/x.sock" from-name="a">\nhi\n</cross-session-message>')],
+    [
+      "a queued notice about one",
+      queued('[Cross-session idle notice] "Arena", which you asked to be notified about, is idle now — it finished a turn at 09:57.'),
+    ],
     ["a subagent's record", user("hi", { isSidechain: true })],
     ["a reply", { type: "assistant", message: { role: "assistant", content: "hi" } }],
     ["a local command", { type: "system", subtype: "local_command", content: "<command-name>/model</command-name>" }],
@@ -57,7 +61,12 @@ describe("humanInput", () => {
 });
 
 test("isInjectedText: hook and queue text Claude Code put there; blank text is an image a person sent", () => {
-  for (const t of ["<task-notification>x", '<agent-message from="a">r</agent-message>', "<system-reminder>x</system-reminder>"])
+  for (const t of [
+    "<task-notification>x",
+    '<agent-message from="a">r</agent-message>',
+    "<system-reminder>x</system-reminder>",
+    "[Cross-session delivery notice] x",
+  ])
     expect(isInjectedText(t)).toBe(true);
   for (const t of ["fix it", "/review 12", "", "<div> renders twice"]) expect(isInjectedText(t)).toBe(false);
 });
