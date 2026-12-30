@@ -16,6 +16,7 @@ import {
   openSubagent,
   railHidden,
   railPeek,
+  redesign,
   selectedId,
   sessionMenu,
   sessions,
@@ -565,7 +566,7 @@ function closeTop() {
 }
 /** Closes what is open; with nothing open it stops Claude, held until Stop fills; and with Claude stopped it leaves the message box. @param {KeyboardEvent} e */
 function escape(e) {
-  if (closeTop()) return;
+  if (closeTop() || !wide.value) return;
   if (place === "list") return void (railPeek.value && backToSession());
   if (liveComposer.recording?.())
     return startHold(one(".detail .takex"), { code: e.code, short: () => notify("Hold Escape to drop the recording") });
@@ -748,6 +749,9 @@ function boxKey(e) {
   return false;
 }
 
+/** The keys that work at any width: a menu and the offered answer are there in a narrow window too. @param {KeyboardEvent} e */
+const closesOrFills = (e) => /^(Escape|Tab)$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.shiftKey;
+
 /** Whether a key came from a real keyboard: iOS never says one is connected, but its on-screen one has no ⌘ and types only into a field. @param {KeyboardEvent} e */
 const realKeyboard = (e) => e.metaKey || (Date.now() - typedAt > TYPING_MS && !document.activeElement?.matches("input, textarea"));
 
@@ -757,7 +761,7 @@ if (typeof document !== "undefined") {
   document.addEventListener(
     "keydown",
     (e) => {
-      if (!wide.value) return;
+      if (!wide.value && !(redesign.value && closesOrFills(e))) return;
       if (e.metaKey || e.ctrlKey || e.key.length > 1 || place !== "box") byKeys = true;
       const handled = onKey(e) || browsersOwn(e);
       if (!e.repeat) taken = handled ? e.code : "";

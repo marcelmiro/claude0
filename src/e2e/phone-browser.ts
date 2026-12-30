@@ -51,6 +51,8 @@ export const DEVICES = {
     ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
   },
 };
+/** The Mac's window made as narrow as a phone. */
+export const NARROW_MAC = { ...DEVICES.mac, width: 760 };
 type Device = (typeof DEVICES)[keyof typeof DEVICES];
 
 // installedApp and iosTracking run inside the page, before the app's own scripts. They are sent as
@@ -213,7 +215,7 @@ export class CDP {
 }
 
 async function emulate(cdp: CDP, d: Device) {
-  const touch = d !== DEVICES.mac;
+  const touch = d !== DEVICES.mac && d !== NARROW_MAC;
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: d.width,
     height: d.height,

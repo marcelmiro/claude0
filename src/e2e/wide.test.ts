@@ -14,6 +14,7 @@ import {
   hold,
   keyboard,
   launchChrome,
+  NARROW_MAC,
   navigate,
   pressChord,
   readFromTop,
@@ -601,8 +602,8 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
 });
 
 describe("the keyboard, on a Mac", () => {
-  async function screen(s: ClaudeSession, answers?: Record<string, unknown>) {
-    const cdp = await chrome.phone(DEVICES.mac);
+  async function screen(s: ClaudeSession, answers?: Record<string, unknown>, device = DEVICES.mac) {
+    const cdp = await chrome.phone(device);
     if (answers) await answerFor(cdp, answers);
     await until("the session to be listed", async () => (await s.row()).id === s.id); // a link to one that isn't opens the list
     await navigate(cdp, `${box.url}/?s=${s.id}`);
@@ -796,6 +797,40 @@ describe("the keyboard, on a Mac", () => {
     await p.sees(".answer-swipe.hint", "go with your recommendation");
     await p.press("Tab");
     await p.is("the answer in the box, from the box", `${IN_BOX} && document.activeElement.value === "go with your recommendation"`);
+  });
+
+  scenario("in a narrow window Escape closes what is open and Tab takes the answer on offer; no other key is taken", async () => {
+    const s = await box.open();
+    await s.message("Reply with exactly this line: Needs you: merge it? (I recommend yes.)");
+    const p = await screen(s, undefined, NARROW_MAC);
+    await p.sees(".answer-swipe.on", "go with your recommendation");
+    expect(await p.run(`document.documentElement.classList.contains("wide")`)).toBe(false);
+    await p.click(".morebtn");
+    await p.sees(".pm-row", "Archive");
+    await p.press("Escape");
+    await p.gone(".pm-stage");
+    await p.click(".morebtn");
+    await p.click(".pm-row", "Block");
+    await p.sees(".pm-block");
+    await p.press("Escape"); // back to the menu, as at any width
+    await p.sees(".pm-row", "Archive");
+    await p.click(".pm-row", "Changed files");
+    await p.sees(".page:not([inert]) .files-view");
+    await p.press("Escape");
+    await p.is("the files gone", `!document.querySelector(".files-view:not([inert] *)")`);
+    await p.run(`import("/state.js").then((s) => (s.lightbox.value = { src: "/icon-512.png" }))`);
+    await p.sees(".lightbox img");
+    await p.press("Escape");
+    await p.is("the image closed", `!document.querySelector(".lightbox")`);
+    await p.run(
+      `document.querySelector("${BOX}").focus(); window.left = []; addEventListener("keydown", (e) => setTimeout(() => e.defaultPrevented || window.left.push(e.key)), true)`,
+    );
+    await p.press("Escape"); // nothing to close: the cursor stays
+    await p.sees(".answer-swipe.hint", "go with your recommendation");
+    await p.is("the box", IN_BOX);
+    await p.press("Meta+g", "Meta+b", "Tab");
+    await p.is("the answer in the box", `${IN_BOX} && document.activeElement.value === "go with your recommendation"`);
+    expect(await p.run(`import("/state.js").then((s) => window.left.join() + s.filesView.value)`)).toBe("g,bfalse");
   });
 
   scenario("a row says its question in the few words Claude wrote for it, before its background work, white while unread", async () => {

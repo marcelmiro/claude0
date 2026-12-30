@@ -934,7 +934,8 @@ back with the reason when it is refused (`moveRow`).
 ## A real keyboard
 
 `keys.js` takes every key on a wide screen (Mac, or an iPad with a keyboard) before the page does, and a
-letter does what the place it lands in says: the list, the messages or the message box.
+letter does what the place it lands in says: the list, the messages or the message box. In a window under 900px only two
+work (`closesOrFills`): Escape closes a menu, an image or a page over the conversation, and Tab takes the offered answer.
 
 - **Escape** closes what is open; with nothing open it stops Claude, from the messages or the box, held
   until the Stop button fills (a tap says so); with Claude stopped it leaves the box. It never goes to the list: ⌘B does, and back.
