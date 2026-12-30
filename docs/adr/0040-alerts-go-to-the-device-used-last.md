@@ -22,6 +22,8 @@ connected in an empty room, so it held its alerts back and marked its open conve
   connects by itself is not, and says when it was last used.
 - **Someone is there for 2 minutes after a use.** Until then the alert waits, and the monitor offers it again
   every tick.
+- **An alert ignored for 5 minutes is passed on to the phone.** Ignored means nothing was used since it went
+  out: its owner has left that device behind, and the phone is the one they carry.
 - **On a desk, a reply is read once something is done after it arrived.** A phone that is on has someone looking.
 - **Each push names the sessions still waiting**, and the device closes the notifications of all others. Only
   a push can do that: iOS wakes the worker for nothing else.
@@ -35,7 +37,7 @@ How it works is in [docs/notifications.md § Where an alert goes](../notificatio
 
 ## Consequences
 
-- After leaving a desk without touching the phone, alerts go to the desk until the phone is used.
+- After leaving a desk without touching the phone, alerts reach the phone 5 minutes late until it is used.
 - An alert can come up to 2 minutes after a session stops, when its owner had just been active elsewhere in
   the app.
 - A device still running an older page doesn't report use, so it is alerted while open until it updates.

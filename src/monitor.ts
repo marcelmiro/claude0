@@ -26,6 +26,7 @@ import {
   detectTransitions,
   dispatchNotifications,
   dispatchHeldApprovalPushes,
+  passOnAlerts,
   dispatchAttentionPushes,
   clearWindowAttention,
   ATTENTION_PREFIX,
@@ -365,6 +366,7 @@ async function main(): Promise<void> {
     (key) => state.sessions[key]?.phonePushed === true && state.sessions[key]?.needsAttention === true,
   );
   await dispatchHeldApprovalPushes(alerts);
+  await passOnAlerts(alerts, attentionTypes);
 
   const windowMap = new Map<
     string,
