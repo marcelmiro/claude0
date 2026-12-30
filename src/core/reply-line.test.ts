@@ -1,7 +1,7 @@
 // The `home` helper comes first: EVENTS_DIR and the projects dir are fixed at import, under its temp HOME.
 import { TEST_HOME } from "../../test/helpers/home";
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
 import { askOf, pendingQuestion, replyLine, turnEndLine } from "./reply-line";
 
@@ -60,6 +60,14 @@ test("a finished turn's line comes from its transcript, and a missing one gives 
   ];
   writeFileSync(`${dir}/${id}.jsonl`, records.map((r) => JSON.stringify(r)).join("\n") + "\n");
   expect(await turnEndLine(id)).toEqual({ asks: false, text: "It works now." });
+
+  // The status can read ready before the reply is written.
+  const late = "22222222-2222-4333-8444-555555555555";
+  writeFileSync(`${dir}/${late}.jsonl`, JSON.stringify(records[0]) + "\n");
+  const line = turnEndLine(late);
+  await Bun.sleep(100);
+  appendFileSync(`${dir}/${late}.jsonl`, JSON.stringify(records[1]) + "\n");
+  expect(await line).toEqual({ asks: false, text: "It works now." });
   expect(await turnEndLine("99999999-2222-4333-8444-555555555555")).toEqual({ asks: false, text: "" });
 });
 

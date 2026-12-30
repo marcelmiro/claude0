@@ -84,8 +84,16 @@ async function landedReply(path: string): Promise<string | null> {
   return null;
 }
 
-/** What the turn that just ended says, or nothing when it can't be read. */
+/**
+ * What the turn that just ended says, or nothing when it can't be read. Waits for the reply: the status can read
+ * `ready` up to 2.2s before it is written.
+ */
 export async function turnEndLine(sessionId: string): Promise<{ asks: boolean; text: string }> {
   const path = await resolveTranscriptPath(sessionId);
-  return replyLine((path && (await landedReply(path))) || "");
+  let reply = path && (await landedReply(path));
+  for (let tries = 0; path && reply === null && tries < 3; tries++) {
+    await Bun.sleep(800);
+    reply = await landedReply(path);
+  }
+  return replyLine(reply || "");
 }
