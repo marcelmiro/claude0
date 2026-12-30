@@ -11,7 +11,7 @@ import type { SessionAsk } from "../types";
 const MAX = 80;
 
 /** Markdown to the plain words of one line. */
-export const plain = (s: string) =>
+const plain = (s: string) =>
   s
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[`*]|^#+\s+|^>\s?|^[-•]\s+/g, "")
@@ -41,26 +41,35 @@ export function askOf(reply: string): SessionAsk | null {
   return lines[0] ? { kind: "note", text: lines[0] } : null;
 }
 
-/** One sentence at most, without its links and the recommendation behind it: read on a lock screen, before opening the app. */
-export const brief = (s: string) => {
-  const bare = s.replace(/\s*\(I (recommend|lean)[^)]*\)\.?$/i, "").replace(/( (at|on|in))? ?https?:\/\/\S+/g, "");
+/** Without code, comments and URLs. Code of one word stays, since it is a name; anything longer can be a command. */
+const words = (s: string) =>
+  s
+    .replace(/```[\s\S]*?(```|$)|<!--[\s\S]*?-->/g, "")
+    .replace(/`([^`\n]*)`/g, (code, inner: string) => (/[\s=]/.test(inner.trim()) ? "…" : code))
+    .replace(/( (at|on|in))? ?(?<!\]\()https?:\/\/[^\s)]*[^\s).,;:!?]/g, "");
+
+/** One sentence at most, without the recommendation behind it: read on a lock screen, before opening the app. */
+const brief = (s: string) => {
+  const bare = s.replace(/\s*\(I (recommend|lean)[^)]*\)\.?$/i, "");
   const sentence = bare.match(/^.+?[.?!](?=\s|$)/)?.[0] ?? bare;
   if (sentence.length <= MAX) return sentence;
   return `${sentence.slice(0, MAX).replace(/\s+\S*$/, "")}…`;
 };
 
+export const oneLine = (text: string) => brief(plain(words(text)));
+
 /** The next step when the reply asks for one, else what it says was done: its first line that isn't a heading. */
 export function replyLine(reply: string): { asks: boolean; text: string } {
-  const prose = reply.replace(/```[\s\S]*?```/g, "").replace(/<!--[\s\S]*?-->/g, "");
-  const ask = askOf(prose);
+  const said = words(reply);
+  const ask = askOf(said);
   if (ask?.kind === "ask") return { asks: true, text: brief(ask.text) };
-  const first = prose.split("\n").find((line) => plain(line) && !/^\s*(#|\|)/.test(line));
+  const first = said.split("\n").find((line) => plain(line) && !/^\s*(#|\|)/.test(line));
   return { asks: false, text: brief(plain(first ?? "")) };
 }
 
 /** The question on screen, or "" when the session isn't stopped on one. */
 export function pendingQuestion(sessionId: string): string {
-  return brief(plain(pendingToolCall(sessionId)?.question?.question ?? ""));
+  return oneLine(pendingToolCall(sessionId)?.question?.question ?? "");
 }
 
 /** What the turn that just ended says, or nothing when it can't be read. */

@@ -6,7 +6,7 @@ import { clientActivityPresence } from "./presence";
 import { configCache, DEFAULT_CONFIG, writeAtomic } from "./config";
 import { lastDevice, phoneElsewhere } from "./last-device";
 import { pendingToolCall } from "./hook-events";
-import { brief, pendingQuestion, plain, turnEndLine } from "./reply-line";
+import { oneLine, pendingQuestion, turnEndLine } from "./reply-line";
 import { promptIsFor } from "./dialogs";
 import { str } from "./parse";
 import { listPendingApprovals, PENDING_DIR } from "./approval";
@@ -381,7 +381,7 @@ export function pushAction(session: Session): string {
   if (name === "Bash") {
     // Of calls made side by side, the newest open one isn't always the one that asks.
     const said = held ? str(held.input?.description) : call && promptIsFor(session.lastCapture ?? "", call) ? call.description : undefined;
-    return brief(plain(said ?? "")) || "Run a command";
+    return oneLine(said ?? "") || "Run a command";
   }
   if (name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit") return "Make an edit";
   return name === "AskUserQuestion" ? "Answer a question" : "Needs your OK";

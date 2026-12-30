@@ -22,6 +22,8 @@ test.each([
   ],
   ["the first words under a heading", "## Result\n\nThe [build](https://x.example) is `green`.", false, "The build is green."],
   ["prose, not a code block or a chart hint", "```sh\nrm -rf x\n```\n<!-- chart: bar -->\nCleaned up.", false, "Cleaned up."],
+  ["the name in code, not a command", "`lock.ts` is fixed: `rm -rf x` and `KEY=abc` ran.", false, "lock.ts is fixed: … and … ran."],
+  ["the ask, not its link", "Needs you: open https://x.example/a?b=1", true, "Open"],
   ["a long line, cut between words", "word ".repeat(100), false, `${"word ".repeat(15)}word…`],
   ["nothing for an empty reply", "", false, ""],
 ])("a notification shows %s", (_, reply, asks, text) => expect(replyLine(reply)).toEqual({ asks, text }));
