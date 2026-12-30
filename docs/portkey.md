@@ -948,7 +948,8 @@ letter does what the place it lands in says: the list, the messages or the messa
 - **From the message box** ⌃ with h, j, k and l moves the mark while the cursor stays in the box (`boxKey`).
   Typing takes the mark away; Enter acts on it only while the box is empty.
 - **In search** ⌃L opens the repos and ⌃H closes them; ⌃H, macOS's backspace, never edits the words.
-- **In the list** a row takes its own menu's letters (`listKey`): e archive, s snooze, b block, f fork, y copy ID,
+- **In the list** a row takes its own menu's letters (`runLetter`, as ⌘ does: what a letter does and when is only in
+  `actionsOf`): e archive, s snooze, b block, f fork, y copy ID,
   u restore.
 - **⌘ with a letter does what that letter does in the session's menu**, from anywhere: E, S, U and Y to the highlighted row or
   else the open session, G (changed files), W (background work) and M (model and effort) to the open one. ⌘F opens the

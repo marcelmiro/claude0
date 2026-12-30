@@ -1358,6 +1358,40 @@ describe("the keyboard, on a Mac", () => {
     await p.is("the ID twice", `window.copied.join() === "${s.id},${s.id}"`);
   });
 
+  scenario("a letter does with a row what it does in its menu, and says why where it can do nothing", async () => {
+    const s = await box.open();
+    const p = await screen(s);
+    await p.press("Space", `"Run exactly this Bash command in the background: sleep 60`, "Enter");
+    await p.sees(".btn-allow");
+    await Bun.sleep(900); // sooner, a letter is taken for typing
+    await p.press("Meta+m");
+    await p.sees(".toast", "once it has your answer");
+    await p.press("y");
+    await p.sees(REPLY, "Done.");
+    await p.sees(`.frow[data-id="${s.id}"]`);
+    await p.press("Meta+w");
+    await p.sees(".page:not([inert]) .work-view");
+    await p.press("Meta+w");
+    await p.is("the background work gone", `!document.querySelector(".work-view:not([inert] *)")`);
+    await p.press("Meta+b");
+    await p.is("its row", `document.activeElement?.dataset.id === "${s.id}"`);
+    await p.press("e");
+    await p.sees(".pm-told .pm-why", "still runs in the background");
+    await p.press("Escape", "s");
+    await p.sees('.pm-open[data-item="snooze"]');
+    await p.press("Escape");
+    await p.gone(".pm-stage");
+    await p.run(
+      `window.asked = []; const real = window.fetch; window.fetch = (u, o) => (/fork$/.test(String(u)) ? (window.asked.push(String(u)), Promise.reject(new Error("not here"))) : real(u, o))`,
+    );
+    await p.press("Meta+f");
+    await p.sees('.pm-row[data-item="fork"]');
+    await p.press("Escape");
+    expect(await p.run("window.asked.length")).toBe(0);
+    await p.press("f");
+    await p.is("a fork asked for", `window.asked.length === 1 && window.asked[0].includes("${s.id}")`);
+  });
+
   scenario("back returns to the session just left, and the list can be put away", async () => {
     const [a, b] = await Promise.all([box.open(), box.open()]);
     for (const [s, w] of [

@@ -25,9 +25,9 @@ import {
   transcript,
   wide,
 } from "./state.js";
-import { homeRows, homeSection, losesWork, upNext } from "./session-format.js";
+import { homeRows, homeSection, upNext } from "./session-format.js";
 import { closeSubagent, open } from "./data.js";
-import { archiveSession, canPutBack, forkSession, putBack } from "./actions.js";
+import { canPutBack } from "./actions.js";
 import { copyImage, copyText } from "./clipboard.js";
 import { liveComposer } from "./dictation.js";
 import { flashNotice, notify } from "./feedback.js";
@@ -36,10 +36,9 @@ import { openHistory, repoMenuKey } from "./history.js";
 import { lightboxKey } from "./lightbox.js";
 import { openNewSession } from "./new-session.js";
 import { underBox } from "./reading-position.js";
-import { backgroundWork, hasWork } from "./agents.js";
 import { showPrs } from "./pr.js";
-import { holdLit, menuKey, menuTakes } from "./press-menu.js";
-import { openMenuFrom, openMessageMenu, pressOn } from "./session-menu.js";
+import { menuKey, menuTakes } from "./press-menu.js";
+import { openMenuFrom, openMessageMenu, pressOn, runLetter } from "./session-menu.js";
 
 /** @typedef {import("../../types").SessionRow} SessionRow */
 /** @typedef {"list" | "messages" | "box"} Place */
@@ -165,6 +164,7 @@ function listKey(e) {
     return false;
   }
   const s = sessionOf(row);
+  if (/^[esubfy]$/.test(e.key)) return (s && runLetter(e.key, s, row ?? null, e), true); // G, W and M are the open session's
   switch (e.key) {
     case "j":
       return (moveInList(1), true);
@@ -178,18 +178,6 @@ function listKey(e) {
       return (standOnRow(listRows()[0]), true);
     case "G":
       return (standOnRow(listRows().at(-1)), true);
-    case "e":
-      return (s && archive(e), true);
-    case "u":
-      return (s && canPutBack(s) && void putBack(s), true);
-    case "s":
-      return (s && openMenuFrom(s, row, { page: "snooze" }), true);
-    case "b":
-      return (s && ["needs-you", "running", "parked"].includes(homeSection(s) ?? "") && openMenuFrom(s, row, { page: "block" }), true);
-    case "f":
-      return (s && void forkSession(s), true);
-    case "y":
-      return (s && void copyText(s.id), true);
     case ".":
       return (s && openMenuFrom(s, row, { row: firstOf(s) }), true);
     case "/":
@@ -590,19 +578,6 @@ function unmark() {
   shown = false;
   stand(null);
 }
-/** @param {KeyboardEvent} e */
-function archive(e) {
-  const s = target();
-  if (!s) return;
-  if (homeSection(s) === "done") return void putBack(s); // the same key undoes itself, as in the tmux sidebar
-  if (s.status === "archived" && !s.inbox) return; // older than Recent
-  if (!losesWork(s)) return void archiveSession(s);
-  // It takes a turn, a script or a question with it, so the key has to be held. A Mac never reports letting go of a letter while ⌘ is
-  // down, so from ⌘E it is E or Enter in the menu that is held.
-  openMenuFrom(s, menuFrom(), { row: "archive" });
-  holdLit(e);
-}
-
 /** @type {string[]} */
 const past = [];
 /** @type {string[]} */
@@ -648,6 +623,8 @@ function commandKey(e) {
     if (railHidden.value && place === "list") backToSession();
     return true;
   }
+  const s = target();
+  if (/^[esuy]$/.test(key)) return (s && runLetter(key, s, menuFrom(), e), true);
   switch (key) {
     case "b":
       return (switchSides(), true);
@@ -659,51 +636,35 @@ function commandKey(e) {
       return (goBack(), true);
     case "]":
       return (goForward(), true);
-    case "e":
-      return (archive(e), true);
-    case "s":
-      return (openMenuFrom(target(), menuFrom(), { page: "snooze" }), true);
     case ".":
-      return (openMenuFrom(target(), menuFrom(), { row: firstOf(target()) }), true);
+      return (openMenuFrom(s, menuFrom(), { row: firstOf(s) }), true);
     case "f":
       // Not at once: a hand looking for find would start a session.
-      return (openMenuFrom(target(), menuFrom(), { row: "fork" }), true);
+      return (openMenuFrom(s, menuFrom(), { row: "fork" }), true);
     case "w":
       return (toggleWork(), true);
     case "m":
-      return (openModel(), true);
+      return (runOpen("m"), true);
     case "d":
       return (dictate(), true);
     case "g":
       return (toggleFiles(), true);
-    case "u": {
-      const s = target();
-      return (s && canPutBack(s) && void putBack(s), true);
-    }
     case "c":
       return copyHighlighted();
-    case "y": {
-      const s = target();
-      return (s && void copyText(s.id), true);
-    }
     case "enter":
       return pressCard(".btn-allow", e) || pressCard(".opt-submit:not(:disabled)", e);
   }
   return false;
 }
-function openModel() {
+/** A letter for the open session, whatever row the list stands on. @param {string} letter */
+function runOpen(letter) {
   const s = openSession();
-  if (!s) return;
-  if (s.pending) return notify("Claude can switch model once it has your answer");
-  if (!s.paneId) return notify("Claude isn’t running in this session");
-  openMenuFrom(s, one(".detail .morebtn"), { page: "model" });
+  if (s) runLetter(letter, s, one(".detail .morebtn"));
 }
 function toggleWork() {
   if (showAgents.value) return void (showAgents.value = false);
-  if (!selectedId.value) return;
-  if (!hasWork(backgroundWork(transcript.value))) return notify("No background work in this session");
-  showAgents.value = true;
-  place = "messages";
+  runOpen("w");
+  if (showAgents.value) place = "messages";
 }
 function toggleFiles() {
   if (!selectedId.value) return;

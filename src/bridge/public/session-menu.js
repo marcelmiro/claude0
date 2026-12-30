@@ -6,9 +6,10 @@ import { filesView, menuStep, menuText, openMenu, selectedId, sessionMenu, sessi
 import { archiveSession, blockSession, configured, forkSession, rewind, setConfig, snoozeSession, canPutBack, putBack } from "./actions.js";
 import { backgroundWork, hasWork } from "./agents.js";
 import { copyText } from "./clipboard.js";
+import { notify } from "./feedback.js";
 import { openLink } from "./links.js";
 import { prList } from "./pr.js";
-import { openPressMenu } from "./press-menu.js";
+import { holdLit, openPressMenu } from "./press-menu.js";
 import { listTitle, losesWork } from "./session-format.js";
 import { configLabel, EFFORT_OPTS, SNOOZE_PRESETS } from "./sheets.js";
 import { repoLabel } from "./rows.js";
@@ -200,10 +201,30 @@ const menuFor = (asked, open) =>
 menuFor(sessionMenu, openSessionMenu);
 menuFor(menuText, openMessage);
 
-/** By keyboard. @param {SessionRow | null | undefined} s @param {Element | null | undefined} from what it opens at @param {{ page?: string, row?: string }} at */
+/** By keyboard. @param {SessionRow | null | undefined} s @param {Element | null | undefined} from what it opens at @param {{ page?: string, row?: string }} [at] */
 export function openMenuFrom(s, from, at) {
   pressOn(from);
   openMenu(s, at);
+}
+/** What a letter does where its row isn't there. @type {Record<string, (s: SessionRow, from: Element | null) => unknown>} */
+const WITHOUT = {
+  e: (s, from) => canPutBack(s) && runLetter("u", s, from), // the same key undoes itself, as in the tmux sidebar
+  s: (s, from) => openMenuFrom(s, from, { page: "snooze" }),
+  w: () => notify("No background work in this session"),
+  m: (s) => notify(s.pending ? "Claude can switch model once it has your answer" : "Claude isn’t running in this session"),
+};
+/**
+ * A letter of a session's menu, without the menu: what has to be picked from or held opens it there.
+ * @param {string} letter @param {SessionRow} s @param {Element | null} from what a menu opens at @param {KeyboardEvent} [e] what goes on holding it
+ */
+export function runLetter(letter, s, from, e) {
+  const a = actionsOf(s).find((x) => x.key === letter);
+  if (!a) return void WITHOUT[letter]?.(s, from);
+  if (a.choices || a.asks || a.settings) return openMenuFrom(s, from, { page: a.id });
+  if (!a.hold) return a.run?.();
+  // A Mac never reports letting go of a letter while ⌘ is down, so from ⌘E it is E or Enter in the menu that is held.
+  openMenuFrom(s, from, { row: a.id });
+  if (e) holdLit(e);
 }
 /** What to do about a message, beside it. @param {HTMLElement} el @param {NonNullable<typeof menuText.value>} message */
 export function askAbout(el, message) {
