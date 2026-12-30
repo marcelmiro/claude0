@@ -2194,9 +2194,6 @@ html.redesign .sibnav {
 .sibnav.prev .chev {
   transform: rotate(135deg);
 }
-.search-nav {
-  justify-content: space-between;
-}
 html.wide .subagent-head {
   padding: 0 var(--gut) var(--lift) calc(var(--gut) - 48px); /* the words on the conversation's edge, the arrow outside it */
 }
@@ -2294,7 +2291,10 @@ html.redesign .detail:has(> .dock.bare > .dock-inner:empty) > .scroll.thread {
 .askbelow ~ .dockbtns {
   margin-bottom: calc(64px + max(16px, var(--safe-bottom)));
 }
-.askbelow ~ .dockbtns .scrollbtn {
+.matchbtn {
+  color: var(--peach);
+}
+.askbelow ~ .dockbtns .scrollbtn:not(.matchbtn) {
   display: none; /* it goes to the same place */
 }
 /* the numbers are what a key presses; a finger has the whole line */

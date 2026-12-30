@@ -99,7 +99,8 @@ can mark the reply but has no inline word.
 
 For distant hits, `Detail` renders two windows, one at the match and one at the live end.
 They meet as the reader approaches the gap from either side. Window edges fall on exchange
-boundaries. Latest and Match jump between them without rendering the intervening turns.
+boundaries. The round buttons at the thread's lower right jump between them without rendering the intervening
+turns: down to the end as in any thread, and a magnifier back to the match, there while it is off screen.
 
 The sidebar's preview seeds its find with each result's lit words, not the query: a typo isn't in the
 conversation to be found.

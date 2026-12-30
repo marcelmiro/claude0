@@ -975,10 +975,10 @@ scenario("whatever covers a search match brings up the button back to it", async
       await frames();
       ${change};
       await frames();
-      return document.querySelector(".match-jump")?.textContent ?? "";
+      return !!document.querySelector(".matchbtn.show");
     })()`);
-  expect(await after('write("one\\ntwo\\nthree\\nfour")')).toStartWith("↓ Match");
-  expect(await after('write("")')).toBe("");
+  expect(await after('write("one\\ntwo\\nthree\\nfour")')).toBe(true);
+  expect(await after('write("")')).toBe(false);
 });
 
 scenario("/model opens the menu's own models", async () => {

@@ -55,7 +55,7 @@ interface Loaded {
   doc?: { width: number; doc: Doc };
 }
 
-export interface Match {
+interface Match {
   line: number;
   from: number;
   to: number;

@@ -396,16 +396,28 @@ export function Detail() {
   const showOnScroll = useRef(false);
   // Only a session opened unread starts at its newest reply. Per open, or per return to it.
   const opened = useRef({ ...OPENED });
-  const [jumpLabel, setJumpLabel] = useState("");
+  const [matchAway, setMatchAway] = useState(false);
+  const wasAway = useRef(false); // the resize observer's callback holds an old render's state
+  /** @param {number} ms */
+  function showButtons(ms) {
+    setShowJump(true);
+    clearTimeout(hideJump.current);
+    hideJump.current = setTimeout(() => {
+      hideJump.current = undefined;
+      setShowJump(false);
+    }, ms);
+  }
   /** @param {HTMLElement} el */
   function updateJump(el) {
     const mark = el.querySelector(".search-mark") || el.querySelector(".search-target");
-    if (!mark) return setJumpLabel("");
+    if (!mark) return setMatchAway((wasAway.current = false));
     const box = el.getBoundingClientRect();
     const pos = mark.getBoundingClientRect();
-    setJumpLabel(pos.bottom < box.top ? "↑ Match" : pos.top > box.bottom - underBox(el) ? "↓ Match" : "");
+    const away = pos.bottom < box.top || pos.top > box.bottom - underBox(el);
+    if (away && !wasAway.current) showButtons(1800);
+    setMatchAway((wasAway.current = away));
   }
-  function jumpWithinThread() {
+  function jumpToMatch() {
     showOnScroll.current = false;
     setShowJump(false);
     const el = scrollRef.current;
@@ -464,18 +476,8 @@ export function Detail() {
     // The buttons sit over the text's right edge, so they show only while the reader scrolls.
     if (!follow.current) {
       if (!scrolled || !showOnScroll.current) return;
-      setShowJump(true);
-      clearTimeout(hideJump.current);
-      hideJump.current = setTimeout(() => {
-        hideJump.current = undefined;
-        setShowJump(false);
-      }, 1800);
-    } else if (showJump && !hideJump.current) {
-      hideJump.current = setTimeout(() => {
-        hideJump.current = undefined;
-        setShowJump(false);
-      }, 3000);
-    }
+      showButtons(1800);
+    } else if (showJump && !hideJump.current) showButtons(3000);
   }
   useEffect(() => () => clearTimeout(hideJump.current), []);
 
@@ -913,6 +915,12 @@ export function Detail() {
         }
         <div class="dockbtns">
           ${
+            search &&
+            html`<button class=${`scrollbtn matchbtn${showJump && matchAway ? " show" : ""}`} onClick=${jumpToMatch} aria-label="Back to the match">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
+          </button>`
+          }
+          ${
             displayTurns.filter(isPromptTurn).length >= 2 &&
             html`<div class=${`promptnav${showJump ? " show" : ""}`}>
             <button onClick=${() => jumpPrompt(-1)} aria-label="Previous prompt">
@@ -930,7 +938,7 @@ export function Detail() {
           </div>`
           }
           <button
-            class=${`scrollbtn${showJump && !search ? " show" : ""}`}
+            class=${`scrollbtn${showJump ? " show" : ""}`}
             onClick=${jumpToBottom}
             aria-label="Scroll to latest"
           >
@@ -942,17 +950,6 @@ export function Detail() {
         </div>
         <div class="dock-inner">
           <${DockBanner} session=${session} archived=${archived} missing=${missing ? review.notice || "Session unavailable for retry." : null} />
-          ${
-            search &&
-            html`<div class="search-nav">
-            ${
-              jumpLabel
-                ? html`<button class="match-jump" onClick=${jumpWithinThread}>${jumpLabel} · ${search.query}</button>`
-                : html`<span>${search.query}</span>`
-            }
-            <button onClick=${jumpToBottom}>Latest ⌄</button>
-          </div>`
-          }
           ${(!wide.value || railHidden.value) && html`<${SendNotice} />` /* else the list beside it has it */}
           ${!redesign.value && navbar}
           ${
