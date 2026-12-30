@@ -65,14 +65,8 @@ export function sessionsRunning(panes: PaneInfo[], processes: ClaudeProcess[], p
   return new Set(ids.filter((id) => id !== undefined));
 }
 
-/**
- * Writes the attention into state.json, which the monitor carries until focus or a new turn: a
- * ⚡ in the window name alone loses to the monitor's rename within seconds. Waits for `ready`,
- * because the monitor clears attention on running panes and Claude's boot spinner reads as
- * running. Returns whether the session came up, not whether the stamp was saved: a failed save
- * must not silence an alarm the user set. `phonePushed`: the wake sends its own push, so the monitor sends none.
- */
-async function stampWakeAttention(paneId: string, phonePushed: boolean): Promise<boolean> {
+/** The monitor clears attention on running panes, and Claude's boot spinner reads as running. */
+async function comesUp(paneId: string): Promise<boolean> {
   let ready = false;
   for (let i = 0; i < 30; i++) {
     try {
@@ -87,7 +81,15 @@ async function stampWakeAttention(paneId: string, phonePushed: boolean): Promise
     }
     await Bun.sleep(1000);
   }
-  if (!ready) return false; // not ready after 30s: a stamp would be cleared anyway
+  return ready;
+}
+
+/**
+ * Writes the attention into state.json, which the monitor carries until focus or a new turn: a
+ * ⚡ in the window name alone loses to the monitor's rename within seconds. `phonePushed`: the wake's own
+ * push went out. After a failed one the monitor sends its own, so the stamp follows the push.
+ */
+export function stampWakeAttention(paneId: string, phonePushed: boolean): void {
   updateState(({ sessions }) => {
     const prev = sessions[paneId];
     if (prev?.needsAttention) return false;
@@ -101,7 +103,6 @@ async function stampWakeAttention(paneId: string, phonePushed: boolean): Promise
     };
     return true;
   });
-  return true;
 }
 
 function snapshotRow(store: InboxStore, sessionId: string): Partial<Pick<InboxSession, "repo" | "repoPath" | "name">> {
@@ -133,14 +134,16 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       // `notifications.native` gates every medium on purpose: it means "alert me on wake". A Mac host alerts
       // through its banner, and through the phone too when the snooze was set there.
       const phone = config.notifications.native && (w.deviceId || process.platform !== "darwin") ? lastDevice() : null;
-      const stamped = await stampWakeAttention(win.paneId, phone !== null);
       // Alert only once the session is ready: a resume that never boots must not announce itself.
-      if (stamped && config.notifications.native) {
+      if (!(await comesUp(win.paneId))) continue;
+      let pushed = false;
+      if (config.notifications.native) {
         const title = `⏰ Woke — ${row.name ?? row.repo ?? w.sessionId.slice(0, 8)}`;
         const body = `snoozed ${snoozeSpan(w.snoozedAt, now)} ago — due now`;
         if (process.platform === "darwin") sendNativeNotification(title, body, win, config.notifications.terminalBundleId);
-        if (phone) await sendWebPush(phone, { title, body, sessionId: w.sessionId });
+        pushed = phone !== null && (await sendWebPush(phone, { title, body, sessionId: w.sessionId }));
       }
+      stampWakeAttention(win.paneId, pushed);
     } catch (err) {
       traceCatch(err);
       // The claim stands, so a failed wake isn't retried; the row still shows in Needs You.
