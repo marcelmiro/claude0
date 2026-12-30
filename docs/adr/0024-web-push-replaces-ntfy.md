@@ -1,7 +1,7 @@
 # 24. Web Push replaces ntfy — pushes route to the device that drove the turn
 
 Date: 2026-07-22
-Status: accepted; amended 2026-10-01 (tier 4 retries off the attention set); amended 2026-12-07 (opening the thread on another device hands it the push); routing and the Mac takeover superseded by ADR 40 (2026-12-30)
+Status: accepted; amended 2026-10-01 (tier 4 retries off the attention set); amended 2026-12-07 (opening the thread on another device hands it the push); amended 2026-12-30 (a push carries a line of session text); routing and the Mac takeover superseded by ADR 40 (2026-12-30)
 
 How attribution, suppression, delivery and the service worker work is in
 [docs/notifications.md](../notifications.md).
@@ -44,8 +44,10 @@ notifications):
   suppression never spends it. Tiers 2 and 3 stay on the edge: they are desk surfaces, and
   repeating them would be spam.
 - **No dependency.** VAPID (ES256 JWT) and RFC 8291 aes128gcm payload encryption are
-  hand-rolled on Bun's WebCrypto, pinned byte-for-byte by the RFC's own test vector. Payloads
-  stay non-sensitive (label + tool category) despite the end-to-end encryption.
+  hand-rolled on Bun's WebCrypto, pinned byte-for-byte by the RFC's own test vector. A payload
+  carries the session's title and one line of its text: the question it is stopped on, what its reply
+  asks or says, or what Claude wrote that a command does. The owner chose that over a label alone, knowing
+  it shows on a lock screen. A command, a diff and tool output never go in.
 
 ## Rejected
 

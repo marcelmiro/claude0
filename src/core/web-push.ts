@@ -1,6 +1,6 @@
 /**
- * Web Push (RFC 8030/8291/8292) on Bun's WebCrypto. Payloads stay non-sensitive (label and
- * category) even though Web Push is end-to-end encrypted.
+ * Web Push (RFC 8030/8291/8292) on Bun's WebCrypto. What may go in a payload: `pushPayloadFor`
+ * (core/notifications.ts).
  */
 
 import { readFileSync } from "node:fs";
