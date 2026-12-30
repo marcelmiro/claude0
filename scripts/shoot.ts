@@ -163,12 +163,12 @@ async function standardScreens(cdp: CDP, base: string) {
   await tap(cdp, ".frow");
   await shoot(cdp, "detail.png", ".screen.detail", 900);
 
-  await tap(cdp, ".navitem.work");
-  await shoot(cdp, "agents.png", '[aria-labelledby="bgwork-title"]');
+  await tap(cdp, ".navitem.work, .navwork");
+  await shoot(cdp, "agents.png", ".screen.work-view");
 
   await home(cdp, base);
-  await tap(cdp, '[aria-label="Session history"]');
-  await shoot(cdp, "history.png", ".listpage .fhead", 600);
+  await tap(cdp, ".fsearch");
+  await shoot(cdp, "history.png", ".fhead", 600);
 
   await type(cdp, ".fsearch input", "resurrect");
   await shoot(cdp, "history-search.png", ".hl", 800); // 250ms debounce + fetch
