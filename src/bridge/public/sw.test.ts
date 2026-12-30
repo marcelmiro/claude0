@@ -142,8 +142,8 @@ async function loadWorker(opts: { fetch?: (req: unknown) => Promise<Response> } 
   return h;
 }
 
-const push = (sessionId: string, title = "✅ repo · Name", open?: string[]) => ({
-  data: { json: () => ({ title, body: "", sessionId, open }) },
+const push = (sessionId: string, title = "✅ repo · Name", open?: string[], sentAt?: number) => ({
+  data: { json: () => ({ title, body: "", sessionId, open, sentAt }) },
 });
 
 const click = (sessionId: string) => ({
@@ -172,8 +172,10 @@ test("a push closes the notifications of sessions already dealt with elsewhere",
   const h = await loadWorker();
   await h.dispatch("push", push("handled"));
   await h.dispatch("push", push("waiting"));
-  await h.dispatch("push", push("new", "✅ new", ["waiting", "new"]));
-  expect(h.shown.map((n) => n.tag.split("|")[0])).toEqual(["waiting", "new"]);
+  await h.dispatch("push", push("new", "✅ new", ["waiting", "new"], 2_000));
+  // Sent before that one and handled after it: it says nothing of a session that stopped since.
+  await h.dispatch("push", push("waiting", "✅ late", ["waiting"], 1_000));
+  expect(h.shown.map((n) => n.tag.split("|")[0]).sort()).toEqual(["new", "waiting"]);
 });
 
 test("cleanup never closes a newer same-session notification", async () => {

@@ -267,7 +267,7 @@ export async function sendWebPush(deviceId: string, payload: PushPayload): Promi
     if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) return false;
 
     const body = await encryptPayload(
-      new TextEncoder().encode(JSON.stringify(payload)),
+      new TextEncoder().encode(JSON.stringify({ ...payload, sentAt: Date.now() } satisfies PushPayload)),
       fromB64url(sub.keys.p256dh),
       fromB64url(sub.keys.auth),
     );

@@ -133,6 +133,8 @@ export interface PushPayload {
   sessionId: string;
   /** Every session an alert still stands for: the device closes its others. Left out, it closes none. */
   open?: string[];
+  /** Epoch ms, set as it is sent: `open` says nothing of a push sent after it. */
+  sentAt?: number;
 }
 
 /** Test seam for RFC 8291 encryption: the §5 vector fixes salt + sender keypair. */

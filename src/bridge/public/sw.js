@@ -199,6 +199,7 @@ function pushPayload(v) {
     body: "body" in v && typeof v.body === "string" ? v.body : "",
     sessionId: "sessionId" in v && typeof v.sessionId === "string" ? v.sessionId : "",
     open: open?.flatMap((id) => (typeof id === "string" ? [id] : [])),
+    sentAt: "sentAt" in v && typeof v.sentAt === "number" ? v.sentAt : 0,
   };
 }
 
@@ -223,15 +224,16 @@ self.addEventListener("push", (event) => {
       await self.registration.showNotification(p.title || "portkey", {
         body: p.body || "",
         tag,
-        data: { sessionId },
+        data: { sessionId, sentAt: p.sentAt },
       });
       // Then close the session's older ones. The badge counts sessions, not pushes.
       try {
         const prefix = tag.slice(0, tag.indexOf("|") + 1);
         for (const n of await self.registration.getNotifications()) {
-          // Dealt with on another device. Only a push can say so: iOS wakes the worker for nothing else.
-          const its = pushPayload(n.data).sessionId;
-          if (its && p.open && !p.open.includes(its)) n.close();
+          // Dealt with on another device. Only a push can say so: iOS wakes the worker for nothing else. Several can
+          // arrive at once after an outage, handled in any order, and an older one doesn't know of a newer one's session.
+          const its = pushPayload(n.data);
+          if (its.sessionId && p.open && !p.open.includes(its.sessionId) && (its.sentAt ?? 0) < (p.sentAt ?? 0)) n.close();
           // Strictly older only: two same-session cleanups that interleave would close each
           // other's and empty the shade, which the page reads as a tap.
           if ((n.tag || "").startsWith(prefix) && Number((n.tag || "").slice(prefix.length)) < ts) n.close();
