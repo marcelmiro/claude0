@@ -9,6 +9,8 @@
   would (`src/e2e/phone-browser.ts`, which `bun run shoot` shares). It needs Chrome or Chromium on PATH
   or `CHROME` set, and fails without one. Dictation speaks into Chrome's fake microphone, and the test
   answers for the host (`answerFor`), since the real answers come from OpenAI.
+- **`src/e2e/wide.test.ts`**: the same screens with the list beside the conversation, on an iPad by touch and on a Mac by
+  mouse and keyboard.
 - **`src/e2e/devices.test.ts`**: what sync promises (docs/sync.md), in the same Chrome: two devices on one session, a
   device back from a sleep, the bridge restarting under an open page, a message whose session was left before it landed.
 - **`src/e2e/app-shell.test.ts`**: the installed app's saved copy, in the same Chrome: taking an update, and

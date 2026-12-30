@@ -25,23 +25,12 @@ import {
   endInView,
   tick,
   transcriptFresh,
-  redesign,
   wide,
 } from "./state.js";
 import { landProps } from "./press.js";
 import { dialogSig, EDIT_TOOLS, isPromptTurn, upCountByIndex } from "./transcript.js";
-import {
-  activityAt,
-  attentionSessions,
-  dotStyle,
-  isAway,
-  listTitle,
-  nextAttention,
-  plural,
-  shortMode,
-  usageColor,
-} from "./session-format.js";
-import { back, goOn, listUnconfirmedSince, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
+import { activityAt, isAway, listTitle, plural, shortMode } from "./session-format.js";
+import { back, listUnconfirmedSince, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { lastTranscriptPushAt, streamLive } from "./stream.js";
 import { SwipeActions } from "./swipe-actions.js";
 import { CompactingRow, RunningTool, SendState } from "./turn.js";
@@ -68,9 +57,8 @@ import { ApprovalCard, DialogCard, HandoffCard, QuestionCard } from "./cards.js"
 import { Composer, PendingComposer } from "./composer.js";
 import { answerFor, closingReply } from "./quick-answer.js";
 import { FailedSend, SendNotice } from "./send-failures.js";
-import { ChangesCard, PrCard } from "./files.js";
 import { awayState } from "./rows.js";
-import { AgentsPill, backgroundWork, workflowCount } from "./agents.js";
+import { backgroundWork, workflowCount } from "./agents.js";
 import { PrBlock, PrLink } from "./pr.js";
 import { Onward } from "./next-page.js";
 import { Outgoing, outgoingSends } from "./outgoing.js";
@@ -177,8 +165,8 @@ export function Detail() {
   // An archived session has no pane: a message resumes it first. A blocked one stays answerable:
   // discovery can mislabel a live blocked session as archived.
   const archived = status === "archived" && !blocked;
-  const away = redesign.value && !!session && !resuming && isAway(session);
-  const readOnly = archived && (!redesign.value || session?.restorable === "no");
+  const away = !!session && !resuming && isAway(session);
+  const readOnly = archived && session?.restorable === "no";
 
   const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null)); // the ONLY scroll region
   const follow = useRef(true);
@@ -281,8 +269,6 @@ export function Detail() {
     return () => clearTimeout(timer);
   }, [filling, win.current.size, selectedId.value]);
 
-  const otherAttention = attentionSessions().filter((s) => s.id !== selectedId.value).length;
-
   const work = backgroundWork(t);
   const activeWork = work.active;
 
@@ -365,7 +351,7 @@ export function Detail() {
     window.addEventListener("pagehide", leaving);
     return () => window.removeEventListener("pagehide", leaving);
   }, []);
-  // PROTOTYPE: a reload that ends away from the end was reported on the Mac and not reproduced. One line in the bridge's
+  // Temporary: a reload that ends away from the end was reported on the Mac and not reproduced. One line in the bridge's
   // journal says how it got there; goes once that is understood.
   useEffect(() => {
     if (performance.now() > 8000) return;
@@ -696,13 +682,10 @@ export function Detail() {
   // A copy the bridge hasn't confirmed can end on a question already answered, unless the list says nothing came after it.
   const current = threadFresh || (!listUnconfirmedSince && !!session && Date.parse(activityAt(session)) === closing.at);
   const usualAnswer = finished && !away && current && !floor && !reviewing && !outgoing.texts.length ? answer : "";
-  const changes =
-    !redesign.value && !archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`;
-  const beforeLive = blocked && ownsLive;
   // The card says what is wanted; a locked box under it would only say so again. A draft stays in view.
-  const bare = redesign.value && !!blocked && !(selectedId.value && readDrafts()[selectedId.value]);
+  const bare = !!blocked && !(selectedId.value && readDrafts()[selectedId.value]);
   // The iPhone's bar is a row of the list: the name has the first line, everything else the second.
-  const twoLines = redesign.value && !wide.value;
+  const twoLines = !wide.value;
   const first = work.workflows[0];
   const working = [
     first && (first.progress ? `workflow ${workflowCount(first.progress)}` : "workflow"),
@@ -725,9 +708,8 @@ export function Detail() {
   // It says nothing until a third is used; from 40% on, a long session is worth ending or compacting.
   const context =
     percent != null &&
-    (redesign.value
-      ? percent >= CONTEXT_WARN && html`<span class=${`navctx${percent >= CONTEXT_CRITICAL ? " critical" : ""}`}>${percent}%</span>`
-      : html`<span class="navctx" style=${`color:${usageColor(tokens ?? 0)}`}>${percent}%</span>`);
+    percent >= CONTEXT_WARN &&
+    html`<span class=${`navctx${percent >= CONTEXT_CRITICAL ? " critical" : ""}`}>${percent}%</span>`;
   const sub =
     wide.value &&
     html`<div class="navsub">
@@ -748,7 +730,6 @@ export function Detail() {
             <button class="iconbtn backbtn" onClick=${back} aria-label=${search ? "Back to results" : "Back to sessions"}>‹</button>
             <div class="navtitle">
               <div class="navline">
-                ${session && html`<span class="dot" style=${dotStyle(session)}></span>`}
                 <span class="navname">${session ? listTitle(session) : "session"}</span>
                 ${context}
                 ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
@@ -757,18 +738,8 @@ export function Detail() {
               ${twoLines && html`<div class="navsub">${repo}${links}</div>`}
               ${sub}
             </div>
-            <!-- Right-aligned cluster, most changeable first: an item only moves when something
-                 to its right changes, so ⚡ (driven by other sessions) leads and ⋯ stays put. -->
-            ${
-              !redesign.value &&
-              otherAttention > 0 &&
-              html`<button class="attn" onClick=${() => goOn(nextAttention())} aria-label="Next session needing attention">
-              ⚡ ${otherAttention} ›
-            </button>`
-            }
             ${twoLines && html`<${Onward} />`}
             ${wide.value && html`<${PrBlock} key=${selectedId.value} />`}
-            ${!redesign.value && html`<${AgentsPill} work=${work} />`}
             ${
               session &&
               html`<button
@@ -776,14 +747,14 @@ export function Detail() {
               ...${landProps(() => openMenu(session))}
               aria-label="Session actions"
             >
-              ${redesign.value ? html`<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="14" cy="8" r="1.4" /></svg>` : "⋯"}
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="14" cy="8" r="1.4" /></svg>
             </button>`
             }
             ${twoLines && session && html`<${SwipeActions} s=${session} />`}
           </div>`;
   return html`
     <div class="screen detail" onInput=${() => prevPaint.current && (prevPaint.current.moved = true)}>
-      ${redesign.value && navbar}
+      ${navbar}
       <div
         class="scroll thread"
         ref=${scrollRef}
@@ -867,7 +838,6 @@ export function Detail() {
                 items=${items}
                 earlier=${turns.slice(0, from)}
                 live=${to === keepTurns && ownsLive}
-                beforeLive=${beforeLive && changes}
                 searchHit=${searchHit}
                 background=${to === keepTurns ? work.waitedOn : null}
                 needsYou=${!!blocked}
@@ -883,7 +853,6 @@ export function Detail() {
             <${EarlierTurns} root=${scrollRef} onNear=${fillGap} key=${`${skip.from}:${skip.to}`} gap />
             ${thread(skip.to, keepTurns)}`;
         })()}</div>
-        ${!beforeLive && changes}
         ${!archived && session && html`<${HandoffCard} key=${`handoff-${session.id}`} current=${session.inbox?.handoff} sessionId=${session.id} />`}
         ${
           review?.from &&
@@ -906,7 +875,6 @@ export function Detail() {
       </div>
       <div class=${`dock${bare ? " bare" : ""}`}>
         ${
-          redesign.value &&
           askBelow &&
           html`<button class="askbelow" onClick=${showDecision}>
           <b>${askBelow.label}</b><span>${askBelow.title}</span>
@@ -951,12 +919,11 @@ export function Detail() {
         <div class="dock-inner">
           <${DockBanner} session=${session} archived=${archived} missing=${missing ? review.notice || "Session unavailable for retry." : null} />
           ${(!wide.value || railHidden.value) && html`<${SendNotice} />` /* else the list beside it has it */}
-          ${!redesign.value && navbar}
           ${
             blocked
               ? !bare && html`<${PendingComposer} kind=${questions ? "question" : approval ? "approval" : "dialog"} />`
-              : !(redesign.value && readOnly) &&
-                html`<${Composer} disabled=${readOnly || missing} status=${status} away=${away} retry=${retry} usualAnswer=${usualAnswer} />`
+              : !readOnly &&
+                html`<${Composer} disabled=${missing} status=${status} away=${away} retry=${retry} usualAnswer=${usualAnswer} />`
           }
         </div>
       </div>

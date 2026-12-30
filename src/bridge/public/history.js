@@ -2,12 +2,11 @@ import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { fmtDay } from "/time-ago.js";
 import { CHEVRON, html } from "./markup.js";
-import { historySession, redesign, selectedId, sessions, showHistory, tick, wide } from "./state.js";
+import { historySession, selectedId, sessions, showHistory, tick } from "./state.js";
 import { slowTimeout, traceNet } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
-import { archivedSession, formatAge, homeRows, listTitle, plural, repoRank } from "./session-format.js";
+import { archivedSession, homeRows, listTitle, repoRank } from "./session-format.js";
 import { open } from "./data.js";
-import { plainText } from "./exchanges.js";
 import { SessionFailures } from "./send-failures.js";
 import { traceCatch } from "./trace.js";
 import { age, PlainRow, repoLabel, Row } from "./rows.js";
@@ -205,9 +204,6 @@ export function History() {
   const typed = historyQuery.value.trim();
   const stale = h && (q !== typed || h.repo !== historyRepo.value);
 
-  // The server counts only your own repos (`historyPayload`), so temp and scratch clones get no chip.
-  const chips = byUse(h?.repos ?? [], q);
-
   const loadMore = async () => {
     if (!h || stale || !h.next || historyMore.value) return;
     historyMore.value = true;
@@ -217,26 +213,6 @@ export function History() {
   const onScroll = (/** @type {import("./markup.js").ElementEvent} */ e) => {
     const el = e.target;
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) void loadMore();
-  };
-
-  /** @param {HistoryRow} row */
-  const renderRow = (row) => {
-    const title = listTitle(row);
-    const sub = found(row) || (q ? row.branch : plainText(row.lastAssistant || "") || row.branch);
-    return html`
-      <button type="button" class=${wide.value && selectedId.value === row.id ? "row sel" : "row"} key=${row.id} onClick=${() => h && openHistoryRow(row, h)}>
-        <span
-          class="dot"
-          style=${`background:${row.isActive ? "var(--mint)" : "transparent"};box-shadow:inset 0 0 0 1.5px ${
-            row.isActive ? "var(--mint)" : "rgba(180,180,180,0.55)"
-          }`}
-        ></span>
-        <span class="grow">
-          <span class="name">${row.name ? lit(title, row.match?.name) : title}<span class="repotag">${row.repo === "~" ? "home" : row.repo}</span></span>
-          ${sub && html`<span class="sub">${sub}</span>`}
-        </span>
-        <span class="age">${formatAge(row.modified)}</span>
-      </button>`;
   };
 
   // Search results stay flat: relevance order isn't chronological. The counts are of loaded rows, so
@@ -252,101 +228,45 @@ export function History() {
     }
   }
 
-  if (redesign.value) {
-    // What the inbox holds answers at once by name; the server then adds every other session that matches.
-    const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
-    const says = (/** @type {string} */ text) => words.length > 0 && words.every((w) => text.toLowerCase().includes(w));
-    const only = historyRepo.value;
-    const named = homeRows(sessions.value).filter((s) => (!only || s.repo === only) && says(`${listTitle(s)} ${repoLabel(s.repo)}`));
-    const rest = rows.filter((r) => !named.some((s) => s.id === r.id));
-    /** @param {HistoryRow} row */
-    const line = (row) => {
-      const where = found(row);
-      return html`<${PlainRow}
-        key=${row.id}
-        title=${row.name ? lit(listTitle(row), row.match?.name) : listTitle(row)}
-        end=${age(row.modified)}
-        sel=${selectedId.value === row.id}
-        late=${stale}
-        sub=${html`${repoLabel(row.repo)}${where ? html` · ${where}` : gist(row.lastAssistant)}`}
-        onClick=${() => h && openHistoryRow(row, h)}
-      />`;
-    };
-    const note = historyError.value
-      ? ""
-      : h === null || historySlow.value
-        ? "Searching…"
-        : !stale && !rows.length && !named.length
-          ? "Nothing found"
-          : "";
-    return html`<div class="screen listpage">
-      <div class="scroll" ref=${scroller} onScroll=${onScroll}>
-        ${pushEligible.value && says("turn on notifications") && html`<div class="fgroup"><${PlainRow} title="Turn on notifications" onClick=${() => void enablePush()} /></div>`}
-        ${named.length > 0 && html`<div class="fgroup">${named.map((s) => html`<${Row} s=${s} key=${s.id} />`)}</div>`}
-        ${
-          q
-            ? rest.length > 0 &&
-              html`<div class="fgroup">${named.length > 0 && html`<div class="fhead">Other sessions</div>`}${rest.map(line)}</div>`
-            : groups.map((g) => html`<div class="fgroup" key=${g.label}><div class="fhead">${g.label}</div>${g.rows.map(line)}</div>`)
-        }
-        ${historyError.value && html`<${PlainRow} title="Couldn’t load results. Try again" onClick=${() => refreshHistory()} />`}
-        ${note && html`<div class="fnote">${note}</div>`}
-      </div>
-      <${SessionFailures} />
-    </div>`;
-  }
-
-  let count = "";
-  if (historySlow.value || (!h && !historyError.value)) count = typed ? "searching…" : "loading history…";
-  else if (h && !historyError.value) count = h.total ? plural(h.total, "session") : q ? "no matching sessions" : "no sessions";
-
-  return html`
-    <div class="screen">
-      <div class="listhead">
-        <button class="iconbtn" onClick=${() => (showHistory.value = false)} aria-label="Back">‹</button>
-        <h1 style="margin:0">history</h1>
-      </div>
-      <div class="histsearch">
-        <input
-          type="search"
-          placeholder="search sessions…"
-          value=${historyQuery.value}
-          onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setHistoryQuery(e.currentTarget.value)}
-        />
-      </div>
+  // What the inbox holds answers at once by name; the server then adds every other session that matches.
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const says = (/** @type {string} */ text) => words.length > 0 && words.every((w) => text.toLowerCase().includes(w));
+  const only = historyRepo.value;
+  const named = homeRows(sessions.value).filter((s) => (!only || s.repo === only) && says(`${listTitle(s)} ${repoLabel(s.repo)}`));
+  const rest = rows.filter((r) => !named.some((s) => s.id === r.id));
+  /** @param {HistoryRow} row */
+  const line = (row) => {
+    const where = found(row);
+    return html`<${PlainRow}
+      key=${row.id}
+      title=${row.name ? lit(listTitle(row), row.match?.name) : listTitle(row)}
+      end=${age(row.modified)}
+      sel=${selectedId.value === row.id}
+      late=${stale}
+      sub=${html`${repoLabel(row.repo)}${where ? html` · ${where}` : gist(row.lastAssistant)}`}
+      onClick=${() => h && openHistoryRow(row, h)}
+    />`;
+  };
+  const note = historyError.value
+    ? ""
+    : h === null || historySlow.value
+      ? "Searching…"
+      : !stale && !rows.length && !named.length
+        ? "Nothing found"
+        : "";
+  return html`<div class="screen listpage">
+    <div class="scroll" ref=${scroller} onScroll=${onScroll}>
+      ${pushEligible.value && says("turn on notifications") && html`<div class="fgroup"><${PlainRow} title="Turn on notifications" onClick=${() => void enablePush()} /></div>`}
+      ${named.length > 0 && html`<div class="fgroup">${named.map((s) => html`<${Row} s=${s} key=${s.id} />`)}</div>`}
       ${
-        chips.length > 1 &&
-        html`<div class="chips">
-        <button class=${historyRepo.value === "" ? "chip on" : "chip"} onClick=${() => setHistoryRepo("")}>all</button>
-        ${chips.map(
-          (c) => html`<button
-            key=${c.repo}
-            class=${historyRepo.value === c.repo ? "chip on" : "chip"}
-            onClick=${() => setHistoryRepo(historyRepo.value === c.repo ? "" : c.repo)}
-          >
-            ${c.repo === "~" ? "home" : c.repo}<span class="chipcount">${c.count}</span>
-          </button>`,
-        )}
-      </div>`
+        q
+          ? rest.length > 0 &&
+            html`<div class="fgroup">${named.length > 0 && html`<div class="fhead">Other sessions</div>`}${rest.map(line)}</div>`
+          : groups.map((g) => html`<div class="fgroup" key=${g.label}><div class="fhead">${g.label}</div>${g.rows.map(line)}</div>`)
       }
-      <div class="histcount">${count}</div>
-      <div class="scroll" ref=${scroller} onScroll=${onScroll}>
-        ${historyError.value && html`<button class="row" onClick=${() => refreshHistory()}>Couldn’t load results. Tap to retry.</button>`}
-        ${
-          q
-            ? rows.map(renderRow)
-            : groups.map(
-                (g) => html`
-                <div class="group" key=${g.label}>
-                  <div class="repo">${g.label}<span class="daycount">${g.rows.length}</span></div>
-                  ${g.rows.map(renderRow)}
-                </div>
-              `,
-              )
-        }
-        ${historyMore.value && html`<div class="sub" style="padding:8px">loading…</div>`}
-      </div>
-      <${SessionFailures} />
+      ${historyError.value && html`<${PlainRow} title="Couldn’t load results. Try again" onClick=${() => refreshHistory()} />`}
+      ${note && html`<div class="fnote">${note}</div>`}
     </div>
-  `;
+    <${SessionFailures} />
+  </div>`;
 }

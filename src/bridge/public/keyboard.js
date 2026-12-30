@@ -1,6 +1,4 @@
-// PROTOTYPE (branch prototype/wide-screens): iOS's on-screen keyboard coming and going
-// (docs/portkey.md § iOS keyboard). The message box rides up on it; nothing else moves.
-import { redesign } from "./state.js";
+// iOS's on-screen keyboard coming and going (docs/portkey.md § iOS keyboard). The message box rides up on it; nothing else moves.
 import { still } from "./pages.js";
 
 const RIDE = /** @type {const} */ ({ duration: 280, easing: "cubic-bezier(0.38, 0.7, 0.125, 1)", fill: "both" }); // close to the keyboard's own
@@ -40,7 +38,7 @@ function change(h) {
   const up = riders();
   const from = up.map((r) => r.at()); // also of a ride this one interrupts
   stop();
-  if (!redesign.peek() || still() || between || !up.length) return fit(h);
+  if (still() || between || !up.length) return fit(h);
   const before = up.map((r) => r.at());
   fit(h);
   const after = up.map((r) => r.at());
@@ -85,7 +83,7 @@ if (typeof document !== "undefined") {
     (e) => {
       const p = e.changedTouches[0];
       const field = e.target instanceof Element ? e.target.closest("textarea, input:not([type=checkbox], [type=file])") : null;
-      if (!redesign.peek() || !p || !e.cancelable || e.timeStamp - down.t > TAP_MS) return;
+      if (!p || !e.cancelable || e.timeStamp - down.t > TAP_MS) return;
       if (Math.hypot(p.clientX - down.x, p.clientY - down.y) > TAP_PX) return;
       if (
         !(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) ||

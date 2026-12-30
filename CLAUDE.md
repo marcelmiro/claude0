@@ -113,7 +113,7 @@ Each area: its decisions (ADRs), the doc that holds its mechanism, and its entry
 - **Bash `!` commands, composer bash mode, shell-mode guard**: ADR [12](docs/adr/0012-bang-commands.md); doc [bang-commands](docs/bang-commands.md); code `core/transcript.ts`, `core/input-box.ts` (`shellModeInput`).
 - **AskUserQuestion hold, "Chat about this"**: ADR [8](docs/adr/0008-question-hold-not-send-keys.md); doc [questions-and-dialogs](docs/questions-and-dialogs.md); code `core/tmux.ts`.
 - **Dialogs covering the input box (model-switch confirm, pickers): detection, card, answering**: ADR [31](docs/adr/0031-dialogs-covering-the-input-box.md); doc [questions-and-dialogs](docs/questions-and-dialogs.md); code `core/dialogs.ts`, `bridge/server.ts`.
-- **Background scripts/agents surface (⏳, 🤖 pill), runner liveness**: ADR [26](docs/adr/0026-background-work-is-visibility-only.md); doc [background-work](docs/background-work.md); code `core/script-wait.ts`, `core/background-tasks.ts`, `core/runner-verdicts.ts`.
+- **Background scripts/agents surface (⏳), runner liveness**: ADR [26](docs/adr/0026-background-work-is-visibility-only.md); doc [background-work](docs/background-work.md); code `core/script-wait.ts`, `core/background-tasks.ts`, `core/runner-verdicts.ts`.
 - **Fork sessions, transcript seeding**: ADR [25](docs/adr/0025-fork-transcript-seeding.md); code `core/launch-session.ts` (`openFork`).
 - **Launching Claude: one command, one way to open a window**: code `core/launch-command.ts` (`claudeCommand`), `core/tmux.ts` (`openClaudeWindow`).
 - **Done, snooze and block, from the phone and the sidebar**: doc [inbox](docs/inbox.md); code `core/inbox-verbs.ts`.

@@ -1,7 +1,7 @@
 # 26. Background work is one visibility-only surface
 
 Date: 2026-08-24 (records decisions made when the feature shipped, 2026-07-21 → 27)
-Status: accepted; amended 2026-10-24 (a script Claude waits on holds inbox placement), 2026-11-06 (the hold lasts 12h, not 2h), 2026-11-08 (a Monitor is a script, live until its deadline), 2026-11-12 (scripts the session's agents launched count too, read from the agents' transcripts), 2026-11-17 (a running workflow is a wait: its runner is the session's own Claude process), 2026-12-16 (a turn ending on the session's own wait holds its ⚡ and push until the wait ends, at most 60m), 2026-12-27 (a turn that asks something or ends on `Done:` hands the turn back, whatever still runs)
+Status: accepted; amended 2026-10-24 (a script Claude waits on holds inbox placement), 2026-11-06 (the hold lasts 12h, not 2h), 2026-11-08 (a Monitor is a script, live until its deadline), 2026-11-12 (scripts the session's agents launched count too, read from the agents' transcripts), 2026-11-17 (a running workflow is a wait: its runner is the session's own Claude process), 2026-12-16 (a turn ending on the session's own wait holds its ⚡ and push until the wait ends, at most 60m), 2026-12-27 (a turn that asks something or ends on `Done:` hands the turn back, whatever still runs), 2026-12-30 (words in the header and a page of its own, not a pill and a sheet)
 
 How detection, the runner-liveness probe, the caches and the phone sheet work:
 [docs/background-work.md](../background-work.md).

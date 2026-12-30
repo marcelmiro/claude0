@@ -16,7 +16,6 @@ import {
   goneOn,
   historySession,
   imageSends,
-  inboxAware,
   inboxStale,
   launchNotice,
   openSubagent,
@@ -284,7 +283,7 @@ setTimeout(
 // A verb the server hasn't observed yet overlays the status. Overlays go over every incoming payload,
 // so a snapshot computed BEFORE the verb landed can't undo them; they retire on confirmation or expiry
 // (`overlayResolved`), never on contradiction. `unblock` (answer/approve) also hides the pending and
-// unread flags, because the dot draws `pending` over status (`dotStyle`).
+// unread flags, which a row draws over its status.
 /** @type {Map<string, { status: "running" | "ready", at: number, until: number, unblock?: boolean }>} */
 const statusOverlays = new Map(); // by session id
 /**
@@ -441,7 +440,6 @@ function applySessions(data, asOf = Date.now(), fresh = true) {
   endWait("boot");
   if (!selectedId.value) endWait("resume");
   inboxStale.value = !!data.inboxStale;
-  inboxAware.value = true;
   followClearedSession();
   // On every payload: a session that turns unread while its detail is showing, or whose row was stale
   // at open(), still gets its ⚡ cleared.

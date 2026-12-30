@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototype/wide-screens): the keyboard, on a Mac or an iPad with one. Keys go to
+// The keyboard, on a Mac or an iPad with one. Keys go to
 // one of three places, the list, the messages or the message box, and what a letter does depends on
 // it. ⌘ combinations work from all three. Space goes into the box, ⌘B to the list and back, and Escape
 // closes what is open or stops Claude. ⌃ with h, j, k or l moves the highlight from the box too.
@@ -16,7 +16,6 @@ import {
   openSubagent,
   railHidden,
   railPeek,
-  redesign,
   selectedId,
   sessionMenu,
   sessions,
@@ -762,7 +761,7 @@ if (typeof document !== "undefined") {
   document.addEventListener(
     "keydown",
     (e) => {
-      if (!wide.value && !(redesign.value && closesOrFills(e))) return;
+      if (!wide.value && !closesOrFills(e)) return;
       if (e.metaKey || e.ctrlKey || e.key.length > 1 || place !== "box") byKeys = true;
       const handled = onKey(e) || browsersOwn(e);
       if (!e.repeat) taken = handled ? e.code : "";

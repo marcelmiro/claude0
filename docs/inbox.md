@@ -368,7 +368,7 @@ key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
 
 ## Portkey Home
 
-- Home is the sectioned inbox; section header counts replace the navbar ⚡/🔄 chips. The
+- Home is the sectioned inbox, a count beside each section's name. The
   bridge serves sections pre-derived from the store (`composeSessions` →
   `deriveSections`); its own discovery adds row detail only (pending, unread, scripts,
   names), joined by id.
@@ -391,7 +391,7 @@ key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
 - **Done, snooze and block refuse `no-pane`**, filing nothing, when discovery lists the session
   on a pane that can't be found (`closeSession`, `bridge/server.ts`): filed anyway, it would
   look closed while its Claude ran on. A row with no pane files as usual.
-- Recently done keeps its 24h window; the History screen is the windowless archive.
+- Recently done ("Recent" there) keeps its 24h window; search is the windowless archive.
 
 ### Freshness around the snapshot
 

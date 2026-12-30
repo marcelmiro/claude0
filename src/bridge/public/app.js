@@ -3,48 +3,51 @@
 import { render } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { html } from "./markup.js";
-import {
-  authed,
-  connected,
-  error,
-  goneOn,
-  loadingAuth,
-  redesign,
-  screenOnTop,
-  selectedId,
-  showHistory,
-  showNewSession,
-  toast,
-  wide,
-} from "./state.js";
+import { authed, connected, error, goneOn, loadingAuth, screenOnTop, selectedId, toast, wide } from "./state.js";
 import { refreshRepos } from "./repos.js";
 import { NO_RESPONSE, onRequestSettled, startWait } from "./net.js";
 import { installCrashReport } from "./crash.js";
 import { back, paintSavedSessions, refreshSessions, restoreLastOpen } from "./data.js";
 import { applyDeepLink, followNotificationTap, initPush } from "./push.js";
-import { connectStream } from "./stream.js";
+import { connect, connectStream } from "./stream.js";
 import { Lightbox } from "./lightbox.js";
 import "./session-menu.js";
-import { History, preloadHistory } from "./history.js";
-import { NewSession } from "./new-session.js";
-import { List, Spinner, Unavailable } from "./list.js";
+import { preloadHistory } from "./history.js";
 import { Detail } from "./detail.js";
 import { applyUpdate, updateReady, updating } from "./update.js";
-import { Home, sessionPages, WideApp, WideOverlays } from "./wide.js";
+import { Home, sessionPages, WideApp } from "./wide.js";
 import { leave, Pages } from "./pages.js";
 import { onward } from "./next-page.js";
 import { notify, toastHover } from "./feedback.js";
 import { confirmSends } from "./confirm-sends.js";
 import { traceCatch } from "./trace.js";
 
+// Mirrors the static boot spinner in index.html exactly, so it doesn't jump or restart
+// mid-spin when Preact mounts over it.
+function Spinner() {
+  return html`
+    <div class="center">
+      <div class="spinner"></div>
+      <div class="loadtext">connecting</div>
+    </div>
+  `;
+}
+
+function Unavailable() {
+  return html`
+    <div class="center login">
+      <h1 class="brand">portkey</h1>
+      <div class="err">${error.value || NO_RESPONSE}</div>
+      <button class="primary" onClick=${connect}>Retry</button>
+    </div>
+  `;
+}
+
 /** One page at a time: the list, the session over it, and what opens over that. */
 function PhoneApp() {
-  const old = !redesign.value;
   return html`<${Pages} pages=${[
-    { key: "home", view: html`<${old ? List : Home} />` },
-    old && showHistory.value && { key: "history", view: html`<${History} />`, back: () => (showHistory.value = false) },
-    old && showNewSession.value && { key: "new", view: html`<${NewSession} />`, back: () => (showNewSession.value = false) },
-    selectedId.value && { key: `session${goneOn.value}`, view: html`<${Detail} />`, back, ...(!old && { onward }) },
+    { key: "home", view: html`<${Home} />` },
+    selectedId.value && { key: `session${goneOn.value}`, view: html`<${Detail} />`, back, onward },
     ...sessionPages(),
   ]} />`;
 }
@@ -64,7 +67,7 @@ function App() {
     ? html`<${Toast} key="said" text=${t.text} failed=${t.failed} button=${t.undo && { label: "Undo", run: () => (notify(""), t.undo?.()) }} hover=${toastHover} />`
     : updateReady.value &&
       html`<${Toast} key="update" text=${updating.value ? "Updating…" : "Portkey updated"} button=${!updating.value && { label: "Reload", run: applyUpdate }} />`;
-  return html`${screen}${banner && html`<div class="offline">${banner}</div>`}${said}<${Lightbox} /><${WideOverlays} />`;
+  return html`${screen}${banner && html`<div class="offline">${banner}</div>`}${said}<${Lightbox} />`;
 }
 
 /** @param {{ text: string, failed?: boolean, button?: { label: string, run: () => unknown } | null | false, hover?: typeof toastHover }} props */
@@ -147,7 +150,7 @@ void refreshSessions()
       void followNotificationTap(); // also clears the shade + badge
       connectStream(); // its open fetches the composer button's config (refreshComposerConfig)
       void initPush();
-      if (redesign.value) setTimeout(preloadHistory, PRELOAD_AFTER_MS);
+      setTimeout(preloadHistory, PRELOAD_AFTER_MS);
     }
   })
   .finally(boot);

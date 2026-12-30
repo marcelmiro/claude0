@@ -65,7 +65,6 @@ export const pickerLaunch = signal(/** @type {{ path: string, label: string, err
 export const launchNotice = signal(
   /** @type {{ label: string, repo: import("../../types").RepoEntry, sessionId?: string, error?: string } | null} */ (null),
 );
-export const restoring = signal(false);
 // The long-pressed message.
 export const menuText = signal(
   /**
@@ -113,10 +112,6 @@ export const tick = signal(Date.now());
 export const inboxStale = signal(false);
 export const dictationAvailable = signal(false); // the host has an OpenAI key
 export const skillPins = signal(/** @type {string[]} */ ([])); // config ui.composerSkills
-
-// True once a live sessions payload has been applied, so the saved list painted at boot never
-// shows "inbox zero".
-export const inboxAware = signal(false);
 
 // Shows only `keepTurns` turns while a rewind is committed on the pane but not in the JSONL:
 // Claude's /rewind is an in-memory checkpoint until the next send, so the transcript still
@@ -169,32 +164,16 @@ export function anchorFold(el, top) {
   for (const ev of ["touchstart", "wheel", "keydown"]) root.addEventListener(ev, release, { passive: true, once: true });
 }
 
-// --- PROTOTYPE (branch prototype/wide-screens): one design for iPhone, iPad and Mac, `?variant=now|new`.
-// `redesign` is false for "now" (today's app). `wide` adds the list beside the conversation.
 const inBrowser = typeof window !== "undefined" && typeof localStorage !== "undefined";
-const VARIANT_KEY = "proto-wide-variant";
-/** @typedef {"now" | "new"} Variant */
-/** @returns {Variant} */
-function firstVariant() {
-  if (!inBrowser) return "now";
-  const asked = new URLSearchParams(location.search).get("variant") || localStorage.getItem(VARIANT_KEY);
-  return asked === "now" ? "now" : "new";
-}
-const protoVariant = signal(firstVariant());
-/** @param {Variant} v */
-export function setVariant(v) {
-  protoVariant.value = v;
-  localStorage.setItem(VARIANT_KEY, v);
-}
 export const windowWidth = signal(inBrowser ? innerWidth : 0);
 if (inBrowser) addEventListener("resize", () => (windowWidth.value = innerWidth));
-export const redesign = computed(() => protoVariant.value === "new");
-export const wide = computed(() => windowWidth.value >= 900 && redesign.value);
+/** Room for the list beside the conversation: iPad and Mac. */
+export const wide = computed(() => windowWidth.value >= 900);
 // A Mac: no touch screen, so Enter sends there.
 export const isDesk = inBrowser && navigator.maxTouchPoints === 0;
 
 // The list put away for good (⇧⌘B), and shown again over the thread while the keyboard is in it (⌘B).
-const RAIL_KEY = "proto-rail-hidden";
+const RAIL_KEY = "rail-hidden";
 export const railHidden = signal(inBrowser && localStorage.getItem(RAIL_KEY) === "1");
 /** @param {boolean} hidden */
 export function hideRail(hidden) {

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { parseDiffLines, narrowIndent } from "/diff-lines.js";
 import { html } from "./markup.js";
-import { connected, diffView, filesView, redesign, selectedId, transcript } from "./state.js";
+import { connected, diffView, filesView, selectedId, transcript } from "./state.js";
 import { PageHead } from "./pages.js";
 import { slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
@@ -15,29 +15,16 @@ import { traceCatch } from "./trace.js";
  * @typedef {import("../../types").ChangeTier} ChangeTier
  * @typedef {import("../../types").FileDiff} FileDiff
  * @typedef {import("../../types").SessionPr} SessionPr
- * @typedef {import("../../types").SessionPrs} SessionPrs
  * @typedef {{ error: true }} RequestFailed the bridge answered, but not with the body
  * @typedef {{ offline: true }} Unreachable the request never got an answer
  */
 
 /** @type {Map<string, BranchChanges>} */
 const changesDataCache = new Map(); // by session id
-/** @type {Map<string, SessionPrs>} */
-const prDataCache = new Map(); // by session id
 
 // Any other status is muted.
 /** @type {Record<string, string>} */
 const STATUS_CLASS = { A: "st-a", M: "st-m", D: "st-d", R: "st-r" };
-
-// The list is everything this BRANCH changed, your own edits and other sessions' included. Naming the
-// baseline keeps "+248 −301" from reading as "the agent wrote all that".
-/** @param {Pick<BranchChanges, "branch" | "base"> | null} d */
-const baseline = (d) => (d && d.branch ? `${d.branch}${d.base && d.base !== d.branch ? ` vs ${d.base}` : ""}` : "");
-// The namespace (`marcelmiro/`, `feature/`) and "vs main" are the same on nearly every branch, and
-// take the width the ticket slug needs.
-/** @param {BranchChanges | null} d */
-const stripBaseline = (d) =>
-  d && d.branch ? baseline({ ...d, branch: d.branch.slice(d.branch.lastIndexOf("/") + 1), base: d.base === "main" ? "" : d.base }) : "";
 
 // Peach means "hasn't left this machine"; the landed tier is muted.
 const TIER_META = {
@@ -51,18 +38,11 @@ function tierHead(tier) {
   const m = TIER_META[tier.key];
   const n = tier.files.length;
   return html`<div class=${"tier-head " + m.tone}>
-    <!-- The landed tier keeps the dot's SPACE but not its ink, so all three group labels
-         start on the same column — otherwise "ON GITHUB" hangs left of the others. -->
-    <span class=${"sync-dot" + (tier.key === "pushed" ? " dot-off" : "")}></span>
     <span class="tier-name">${m.label}</span>
     <span class="tier-n">${n} file${n === 1 ? "" : "s"}</span>
     <span class="tier-loc"><span class="cadd">+${tier.add}</span> <span class="cdel">−${tier.del}</span></span>
   </div>`;
 }
-
-// Null when everything is on GitHub.
-/** @param {BranchChanges | null} d */
-const syncChip = (d) => (!d || !d.tiers ? null : !d.pushed ? "never pushed" : d.unpushedCount ? `${d.unpushedCount} not pushed` : null);
 
 /** @param {ChangedFile} f */
 function fileLine(f) {
@@ -73,21 +53,8 @@ function fileLine(f) {
     <span class=${"fl-badge " + (STATUS_CLASS[f.status] || "st-o")}>${f.status || "M"}</span>
     <span class="fl-path"><span class="fl-dir">${dir}</span><span class="fl-base">${base}</span></span>
     <span class="fl-stat">
-      ${f.binary ? html`<span class="cbin">bin</span>` : html`${(f.add > 0 || !redesign.value) && html`<span class="cadd">+${f.add}</span>`} ${(f.del > 0 || !redesign.value) && html`<span class="cdel">−${f.del}</span>`}`}
+      ${f.binary ? html`<span class="cbin">bin</span>` : html`${f.add > 0 && html`<span class="cadd">+${f.add}</span>`} ${f.del > 0 && html`<span class="cdel">−${f.del}</span>`}`}
     </span>`;
-}
-
-// Always at least one colored cell for a side that isn't zero.
-/** @param {number} add @param {number} del */
-function diffBar(add, del) {
-  const total = add + del;
-  let g = total ? Math.round((add / total) * 5) : 0;
-  let r = total ? 5 - g : 0;
-  if (add > 0 && g === 0) ((g = 1), (r = 4));
-  if (del > 0 && r === 0) ((r = 1), (g = Math.min(g, 4)));
-  const cells = [];
-  for (let i = 0; i < 5; i++) cells.push(html`<span class=${"db " + (i < g ? "db-a" : i < g + r ? "db-d" : "db-o")}></span>`);
-  return html`<span class="diffbar">${cells}</span>`;
 }
 
 /** What the open session's branch changes, kept up with the thread. The component using it is keyed by session. */
@@ -140,64 +107,6 @@ const sizeOf = (/** @type {BranchChanges | null} */ data) => {
   return add + del > 0 ? { add, del } : null;
 };
 export const useBranchSize = () => sizeOf(useChanges().data);
-
-// Totals only, no file preview: the list is ordered latest-modified, so its first three files are an
-// arbitrary sample that reads as a summary. ONE action, opening the list.
-export function ChangesCard() {
-  const { data } = useChanges();
-  const branchLine = stripBaseline(data);
-  // On the default branch untracked files are scratch (throxy main: 7,398 of 7,536 under .plans/), so
-  // they are counted apart. On a feature branch they're new work not yet committed (ADR 2).
-  const onDefault = !!data && (!data.base || data.base === data.branch);
-  const all = (data && data.files) || [];
-  const untracked = onDefault ? all.filter((f) => f.untracked).length : 0;
-  const files = untracked ? all.filter((f) => !f.untracked) : all;
-  const openList = () => (filesView.value = true);
-  // The card stays with no changes: it is this screen's only branch label.
-  if (files.length === 0)
-    return branchLine
-      ? html`<div class="changes-card empty" role=${untracked ? "button" : undefined} onClick=${untracked ? openList : undefined}>
-          <span class="cc-base">${branchLine}</span><span class="cc-count">${untracked ? `${untracked} untracked` : "No changes"}</span>
-        </div>`
-      : null;
-  const totAdd = files.reduce((s, f) => s + f.add, 0);
-  const totDel = files.reduce((s, f) => s + f.del, 0);
-  const chip = syncChip(
-    untracked && data && data.tiers
-      ? {
-          ...data,
-          unpushedCount: new Set(
-            data.tiers
-              .filter((t) => t.key !== "pushed")
-              .flatMap((t) => t.files)
-              .filter((f) => !f.untracked)
-              .map((f) => f.path),
-          ).size,
-        }
-      : data,
-  );
-  // Not a <button>: WebKit (iOS Safari) refuses to render block/flex children inside one, collapsing
-  // it to an empty padded box.
-  return html`
-    <div class="changes-card" role="button" tabindex="0" onClick=${openList}>
-      ${branchLine && html`<div class="cc-branch">${branchLine}</div>`}
-      <div class="cc-main">
-        <span class="cc-count">${files.length} file${files.length === 1 ? "" : "s"}</span>
-        <span class="cadd">+${totAdd}</span>
-        <span class="cdel">−${totDel}</span>
-        ${diffBar(totAdd, totDel)}
-        <span class="cc-chev">→</span>
-      </div>
-      ${
-        (chip || untracked > 0) &&
-        html`<div class="cc-meta">
-        ${chip && html`<span class="sync-chip"><span class="sync-dot"></span>${chip}</span>`}
-        ${untracked > 0 && html`<span class="cc-untracked">${untracked} untracked</span>`}
-      </div>`
-      }
-    </div>
-  `;
-}
 
 const DIFF_COLLAPSE = 380;
 // Keeps only git's trailing context, the enclosing function: line numbers are noise on a phone.
@@ -299,84 +208,8 @@ export function DiffView() {
   `;
 }
 
-/** @param {string | null} sid */
-function useSessionPrs(sid) {
-  const rev = transcript.value && transcript.value.rev;
-  const online = connected.value;
-  const [d, setD] = useState(() => (sid && prDataCache.get(sid)) || null);
-  useEffect(() => {
-    setD((sid && prDataCache.get(sid)) || null);
-    if (!sid) return;
-    let stale = false;
-    void (async () => {
-      try {
-        const r = await fetch(`/sessions/${encodeURIComponent(sid)}/pr`, { signal: slowTimeout() });
-        if (!r.ok) return;
-        /** @type {SessionPrs} */
-        const fresh = await bridgeJson(r);
-        boundedSet(prDataCache, sid, fresh);
-        if (!stale) setD(fresh);
-      } catch (err) {
-        traceCatch(err);
-      }
-    })();
-    return () => (stale = true);
-  }, [sid, rev, online]);
-  return d && Array.isArray(d.prs) ? d : null;
-}
-
 /** @param {SessionPr} p */
 export const isOpen = (p) => p.state === "open" || p.state === "draft";
-// The number's colour is the PR's state. A word shows only when it changes the next step or names a
-// state the colour doesn't; checks running and approved both mean "nothing to do yet".
-/** @type {Record<SessionPr["state"], string>} */
-const NUM_TONE = { open: "prl-open", draft: "prl-dim", merged: "prl-merged", closed: "prl-dim" };
-/** @param {SessionPr} p */
-const prStatus = (p) =>
-  p.state === "merged"
-    ? ["merged", "prl-merged"]
-    : p.state === "closed"
-      ? ["closed", "prl-dim"]
-      : p.state === "draft"
-        ? ["draft", "prl-dim"]
-        : p.changesRequested
-          ? ["changes req.", "prl-bad"]
-          : null;
-// Dims the conventional-commit prefix, so the words that tell PRs apart lead.
-/** @param {string} t */
-const titleParts = (t) => {
-  const m = /^(\w+(?:\([^)]*\))?!?:\s*)(.*)$/.exec(t);
-  return m ? html`<span class="prl-cc">${m[1]}</span>${m[2]}` : t;
-};
-// Every line or none: a line without a repo beside ones that name theirs reads as ambiguous.
-/** @param {SessionPr[]} prs @param {string} repo */
-const repoShown = (prs, repo) => prs.some((p) => p.repo !== repo);
-/** @param {{ p: SessionPr, showRepo: boolean }} props */
-function PrLine({ p, showRepo }) {
-  const st = prStatus(p);
-  return html`<a class="prl" href=${p.url} target="_blank" rel="noreferrer">
-    <span class="prl-ref">${showRepo && html`<span class="prl-repo">${p.repo.split("/")[1]} </span>`}<span class=${NUM_TONE[p.state]}>#${p.number}</span></span>
-    <span class="prl-title">${titleParts(p.title)}</span>
-    ${st && html`<span class=${"prl-st " + st[1]}>${st[0]}</span>`}
-  </a>`;
-}
-
-// Its own card, so a tap that misses a PR line lands on nothing. Merged PRs show once nothing is open:
-// the work has landed.
-export function PrCard() {
-  const d = useSessionPrs(selectedId.value);
-  if (!d || !d.prs.length) return null;
-  const open = d.prs.filter(isOpen);
-  const merged = d.prs.filter((p) => p.state === "merged");
-  // A failed lookup can hide an open PR, so don't show only the merged ones.
-  if (!open.length && d.complete === false) return null;
-  const shown = open.length ? open : merged.length === 1 ? merged : [];
-  if (!shown.length && !merged.length) return null;
-  return html`<div class="pr-card" aria-label="Pull requests">
-    ${shown.map((p) => html`<${PrLine} p=${p} showRepo=${repoShown(shown, d.repo)} key=${p.url} />`)}
-    ${!shown.length && html`<div class="prl prl-inert"><span class="prl-merged">all ${merged.length} PRs merged</span></div>`}
-  </div>`;
-}
 
 /** @param {{ prs: import("./markup.js").Markup }} props `prs`: the session's pull requests (`PrRows`) */
 export function FilesView({ prs }) {

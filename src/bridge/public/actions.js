@@ -1,21 +1,12 @@
 import { effect, signal } from "@preact/signals";
 import { formatWakeAbs, presetWakeAt } from "/wake-abs.js";
-import { afterLeaving, composerPrefill, launching, restoring, rewindFloor, selectedId, sessions, transcript, wide } from "./state.js";
+import { afterLeaving, composerPrefill, launching, rewindFloor, selectedId, sessions, transcript, wide } from "./state.js";
 import { keepTurnsForUpCount } from "./transcript.js";
 import { slowTimeout } from "./net.js";
 import { flashError, notify } from "./feedback.js";
 import { postVerb } from "./request.js";
 import { homeSection, isAway, listTitle, losesWork } from "./session-format.js";
-import {
-  back,
-  cancelReadTimer,
-  moveRow,
-  open,
-  refreshSessions,
-  refreshSessionsSoon,
-  refreshTranscript,
-  refreshTranscriptSoon,
-} from "./data.js";
+import { back, cancelReadTimer, moveRow, open, refreshSessions, refreshSessionsSoon, refreshTranscriptSoon } from "./data.js";
 import { streamLive } from "./stream.js";
 import { traceCatch } from "./trace.js";
 
@@ -51,26 +42,6 @@ export async function action(
   if (!(pushed && streamLive())) refreshTranscriptSoon();
   refreshSessionsSoon();
   return reply;
-}
-
-export async function restoreSession() {
-  const id = selectedId.value;
-  if (!id || restoring.value) return;
-  restoring.value = true;
-  notify("");
-  try {
-    await movesDone(id);
-    // Blocks until Claude's prompt is live (~7-12s).
-    const reply = await postVerb(id, "restore", {}, { signal: slowTimeout() });
-    if (reply.ok) {
-      await refreshSessions();
-      if (id === selectedId.value) await refreshTranscript();
-    } else {
-      flashError(`Restore failed: ${reply.reason}`);
-    }
-  } finally {
-    restoring.value = false;
-  }
 }
 
 /**

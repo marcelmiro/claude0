@@ -1,7 +1,7 @@
 # Search
 
 How search finds a session from what you remember of it. One engine, two callers: the sidebar's
-`/` mode (through `claude0 search-worker`, [inbox](inbox.md)) and portkey's History
+`/` mode (through `claude0 search-worker`, [inbox](inbox.md)) and portkey's search
 (`/history` on the bridge). Decision: [ADR 36](adr/0036-search-matches-prose-through-an-fts5-index.md).
 Code: `core/search.ts` (the sessions), `core/search-words.ts` (matching), `core/search-rank.ts`
 (ranking), `core/search-index.ts` (the index).

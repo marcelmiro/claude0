@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototype/wide-screens): the menus, on every device. One opens where it was asked for, its first
+// The menus, on every device. One opens where it was asked for, its first
 // action next to it, and the same press can go on onto a row and let go (docs/portkey.md § Menus). Drawn by hand,
 // not by Preact: it is one gesture from press to release.
 import { HOLD_MS } from "./hold.js";

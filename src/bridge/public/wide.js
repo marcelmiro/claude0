@@ -1,7 +1,6 @@
-// PROTOTYPE (branch prototype/wide-screens): the large-screen layout, one app for iPad and Mac.
-// Left, the inbox as the tmux sidebar has it (src/sidebar/rows.ts: its sections, order, marks and
-// ages), plus what a terminal can't draw. The rest of the screen is the conversation. A pull
-// request is a glance in the header. `?variant=now` is today's layout, to compare.
+// The list, and the pages over it. It is the inbox as the tmux sidebar has it (src/sidebar/rows.ts: its
+// sections, order, marks and ages), plus what a terminal can't draw. On an iPad and a Mac it stands left of
+// the conversation; on the iPhone it is a page of its own.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { effect, signal } from "@preact/signals";
 import { html } from "./markup.js";
@@ -17,10 +16,8 @@ import {
   pickerLaunch,
   railHidden,
   railPeek,
-  redesign,
   selectedId,
   sessions,
-  setVariant,
   showHistory,
   showNewSession,
   wide,
@@ -49,7 +46,6 @@ import "./keyboard.js";
 if (typeof document !== "undefined") {
   effect(() => {
     const root = document.documentElement;
-    root.classList.toggle("redesign", redesign.value);
     root.classList.toggle("wide", wide.value);
     root.classList.toggle("desk", isDesk);
     root.classList.toggle("norail", railHidden.value);
@@ -133,7 +129,7 @@ function Sections() {
 }
 
 // Asked once, at the list's foot, where it moves no row; put away, a search for it still finds it.
-const ASKED_KEY = "proto-notifications-put-away";
+const ASKED_KEY = "notifications-put-away";
 const asked = signal(typeof document !== "undefined" && localStorage.getItem(ASKED_KEY) === "1");
 function NotifyAsk() {
   if (!pushEligible.value || asked.value) return null;
@@ -210,12 +206,4 @@ export function WideApp() {
       <${Pages} of=${selectedId.value} pages=${[{ key: "session", view: selectedId.value ? html`<${Detail} />` : html`<${Empty} />` }, ...sessionPages()]} />
     </main>
   </div>`;
-}
-
-export function WideOverlays() {
-  return (
-    windowWidth.value >= 900 &&
-    !wide.value &&
-    html`<button class="proto-switch" onClick=${() => setVariant("new")}>Back to the new layout</button>`
-  );
 }

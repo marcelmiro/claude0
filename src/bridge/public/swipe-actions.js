@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototype/wide-screens): swipe a session to the left, on its row or on the
+// Swipe a session to the left, on its row or on the
 // iPhone's header, as in iOS Mail: it slides off two round buttons, which stretch as it goes on, until
 // one takes all the room and does its work: Archive, or Restore for one already archived.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";

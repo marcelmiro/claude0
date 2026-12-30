@@ -40,7 +40,7 @@ export const DEVICES = {
     safeBottom: 25,
     ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
   },
-  // PROTOTYPE: the web app in a window on the owner's MacBook, with a mouse and no touch. The width
+  // The web app in a window on the owner's MacBook, with a mouse and no touch. The width
   // follows that Mac's terminal (161 cells x 9pt); the height is an assumption.
   mac: {
     width: 1470,
@@ -390,7 +390,7 @@ export async function swipe(cdp: CDP, selector: string, dx: number, ms = 500) {
   });
 }
 
-// PROTOTYPE: a mouse click (button: left | right).
+// A mouse click (button: left | right).
 export async function click(cdp: CDP, selector: string, button = "left", text = "", heldMs = 0) {
   await until(`the mouse to land on ${selector}`, async () => {
     const { x, y } = await touchPoint(cdp, selector, text);
@@ -402,7 +402,7 @@ export async function click(cdp: CDP, selector: string, button = "left", text = 
   });
 }
 
-// PROTOTYPE: a key press, e.g. `j`, `Meta+KeyK`, `Alt+ArrowDown`, `Enter`, or text typed key by key (`"hello`).
+// A key press, e.g. `j`, `Meta+KeyK`, `Alt+ArrowDown`, `Enter`, or text typed key by key (`"hello`).
 export async function pressChord(cdp: CDP, chord: string, heldMs = 0) {
   if (chord.startsWith('"')) {
     for (const c of chord.slice(1)) await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: c, text: c });

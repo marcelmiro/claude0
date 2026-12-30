@@ -20,18 +20,16 @@ import { ThreadSkeleton } from "./waiting.js";
  *   | { at: string | undefined, workflow: BackgroundTask, agent?: undefined }} Finished
  */
 
-// Without the Tab wrap, focus walks into the session behind the sheet.
+// Without the Tab wrap, focus walks into what is behind the page.
 /**
  * @param {boolean} active
  * @param {import("preact").RefObject<HTMLElement | null>} titleRef
  * @param {string} container
- * @param {() => void} onClose
  */
-function useDialogKeys(active, titleRef, container, onClose) {
+function useTabWrap(active, titleRef, container) {
   useEffect(() => {
     if (!active) return;
     const onKey = (/** @type {KeyboardEvent} */ e) => {
-      if (e.key === "Escape") return onClose();
       if (e.key !== "Tab") return;
       const buttons = [...document.querySelectorAll(`${container} button`)].filter((b) => b instanceof HTMLButtonElement);
       const first = buttons[0];
@@ -114,41 +112,6 @@ export function backgroundWork(t) {
 
 /** Whether there is anything to show for it, running or ended. @param {ReturnType<typeof backgroundWork>} work */
 export const hasWork = (work) => work.active + work.agents.length + work.ended.length > 0;
-
-/**
- * The old header's way into BackgroundWork. With nothing live it shows no count: an all-time total is noise.
- * @param {{ work: ReturnType<typeof backgroundWork> }} props
- */
-export function AgentsPill({ work }) {
-  const { agents, workflows, ended, running, waits, services, active } = work;
-  if (!agents.length && active === 0 && !ended.length) return null;
-  const pillLabel =
-    active > 0
-      ? [
-          workflows.length > 0 && `${plural(workflows.length, "workflow")} running`,
-          running > 0 && `${plural(running, "agent")} running`,
-          waits > 0 && `${plural(waits, "wait")} running`,
-          services > 0 && `${plural(services, "service")} up`,
-        ]
-          .filter(Boolean)
-          .join(", ")
-      : "nothing running";
-  return html`<button
-    class="agentspill${active > 0 ? "" : " archive"}"
-    onClick=${() => (showAgents.value = true)}
-    aria-label=${`Background work: ${pillLabel}`}
-  >
-    ${
-      active > 0
-        ? html`${
-            workflows.length > 0 && html`<span class="slot">🧩<span class="run">${workflows.length}</span></span>`
-          }${running > 0 && html`<span class="slot">🤖<span class="run">${running}</span></span>`}${
-            waits > 0 && html`<span class="slot">⏳<span class="run">${waits}</span></span>`
-          }${services > 0 && html`<span class="slot">◉<span class="run">${services}</span></span>`}`
-        : html`<span class="slot">${agents.length > 0 ? "🤖" : "🧩"}</span>`
-    }<span class="more" aria-hidden="true">+</span>
-  </button>`;
-}
 
 /** A line of output shouted in capitals, as builds and deploys write theirs. @param {string} text */
 const spoken = (text) => text.replace(/^[A-Z]{6,}\b/, (word) => word[0] + word.slice(1).toLowerCase());
@@ -277,7 +240,7 @@ export function SubagentView() {
   useEffect(() => {
     if (o && titleRef.current) titleRef.current.focus();
   }, [o?.agentId]);
-  useDialogKeys(!!o, titleRef, ".subagent-view", closeSubagent);
+  useTabWrap(!!o, titleRef, ".subagent-view");
 
   if (!o) return null;
   const title = o.description || o.agentType;
@@ -296,7 +259,7 @@ export function SubagentView() {
         ${!data && html`<${ThreadSkeleton} />`}
         ${
           turns.length > 0 &&
-          html`<${Thread} key=${o.agentId} agent=${o.agentId} items=${turns.map((turn, i) => ({ turn, i }))} live=${live} beforeLive=${null} needsYou=${false} upBy=${NO_REWINDS} editAfter=${[]} partial=${true} searchHit=${null} background=${null}
+          html`<${Thread} key=${o.agentId} agent=${o.agentId} items=${turns.map((turn, i) => ({ turn, i }))} live=${live} needsYou=${false} upBy=${NO_REWINDS} editAfter=${[]} partial=${true} searchHit=${null} background=${null}
             brief=${(/** @type {import("../../types").SlimTurn} */ turn) => html`<${Brief} turn=${turn} />`} />`
         }
         ${data && !turns.length && html`<div class="sub-none">${data.unavailable ? "Its conversation can’t be read." : "It hasn’t said anything yet."}</div>`}

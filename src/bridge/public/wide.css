@@ -1,5 +1,4 @@
-/* PROTOTYPE (branch prototype/wide-screens): one design on every device (html.redesign), and the
-   list beside the conversation where there is room (html.wide). See wide.js. */
+/* The list and the conversation on every device, side by side where there is room (html.wide). See wide.js. */
 html.wide {
   --head: 50px;
   --lift: 0px;
@@ -33,9 +32,6 @@ html.desk {
     --head: 42px;
     --lift: 6px;
   }
-}
-html.wide #app {
-  max-width: none;
 }
 .wide-root {
   flex: 1;
@@ -133,7 +129,7 @@ html.wide .detail > .scroll.thread {
 html.wide .detail > .dock {
   border-top: 0;
 }
-html.redesign:not(.wide) :is(.detail > .dock, .detail .decision, .detail .handoff) {
+html:not(.wide) :is(.detail > .dock, .detail .decision, .detail .handoff) {
   padding-inline: 12px; /* the conversation's own */
 }
 html.wide .detail .dock-inner {
@@ -142,8 +138,7 @@ html.wide .detail .dock-inner {
 html.wide .detail > .dock > .dockbtns {
   right: max(14px, calc(var(--gut) - 52px));
 }
-html.wide .detail > .navbar > .backbtn,
-html.wide .detail > .navbar .attn {
+html.wide .detail > .navbar > .backbtn {
   display: none;
 }
 /* The header's edges are the conversation's, and everything in it stands on one baseline. */
@@ -158,7 +153,7 @@ html.wide .detail > .navbar {
   border-bottom: 1px solid var(--border);
   padding: 0 var(--gut) var(--lift);
 }
-html.redesign .navtitle {
+.navtitle {
   flex: 1 1 auto;
   flex-wrap: wrap;
   gap: 0;
@@ -166,7 +161,7 @@ html.redesign .navtitle {
 .navline {
   display: contents;
 }
-html.redesign .navline {
+.navline {
   flex: 0 0 100%;
   min-width: 0;
   display: flex;
@@ -177,7 +172,7 @@ html.wide .navname {
   font-size: 15px;
   line-height: 19px;
 }
-html.redesign .navctx {
+.navctx {
   flex: none;
   margin: 0;
   color: var(--peach);
@@ -185,10 +180,10 @@ html.redesign .navctx {
   line-height: 16px;
   white-space: nowrap;
 }
-html.redesign .navctx.critical {
+.navctx.critical {
   color: var(--red);
 }
-html.redesign .navrepo {
+.navrepo {
   color: var(--muted);
 }
 html.wide .detail > .navbar > .morebtn {
@@ -249,7 +244,6 @@ html.desk .approve-btns button:focus {
 }
 /* headers: one line across the screen */
 .fbar,
-html.wide .rail .listhead,
 html.wide .subagent-head {
   flex: none;
   box-sizing: border-box;
@@ -258,9 +252,6 @@ html.wide .subagent-head {
   display: flex;
   align-items: center;
   border-bottom: 1px solid var(--border);
-}
-html.wide .rail .compactbar {
-  display: none;
 }
 :is(.fbar, .nask, .detail > .navbar) .iconbtn {
   flex: none;
@@ -289,56 +280,54 @@ html.desk :is(.fbar, .detail > .navbar) .iconbtn:hover {
 
 /* What a tap shows. iOS paints a grey box over the whole tap area, which is larger than what is seen, and the
    pressed ground of a button fills it too. What has no box of its own dims instead. */
-html.redesign {
+:root {
   -webkit-tap-highlight-color: transparent;
 }
-html.redesign:not(.desk) button:is(.iconbtn, .navitem, .navwork, .onward, .takex, .fbelow):active,
-html.redesign:not(.desk) .nask > button:active {
+html:not(.desk) button:is(.iconbtn, .navitem, .navwork, .onward, .takex, .fbelow):active,
+html:not(.desk) .nask > button:active {
   background-color: transparent;
 }
-html.redesign:not(.desk) button:is(.iconbtn, .navitem, .navwork, .onward, .takex, .fbelow):active,
-html.redesign:not(.desk) :is(.nask > button, .live-tap, .wfold, .prrow):active {
+html:not(.desk) button:is(.iconbtn, .navitem, .navwork, .onward, .takex, .fbelow):active,
+html:not(.desk) :is(.nask > button, .live-tap, .wfold, .prrow):active {
   opacity: 0.5;
 }
 
 /* An open toggle turns white and keeps its size, so its words stay under the finger; what is inside it steps back. */
-html.redesign :is(.wfold-wrap.open > .wfold, .earlier.open > .earlier-row, .live-wrap.open > .live-tap .live-meta) {
+:is(.wfold-wrap.open > .wfold, .earlier.open > .earlier-row, .live-wrap.open > .live-tap .live-meta) {
   color: var(--fg);
 }
-html.redesign
-  :is(.wfold-wrap.open > .wfold, .earlier.open > .earlier-row, .live-wrap.open > .live-tap, .step.open > :is(.step-pin, .step-head))
-  > .chev,
-html.redesign .live-wrap.open > .live-tap .chev {
+:is(.wfold-wrap.open > .wfold, .earlier.open > .earlier-row, .live-wrap.open > .live-tap, .step.open > :is(.step-pin, .step-head)) > .chev,
+.live-wrap.open > .live-tap .chev {
   color: var(--fg);
 }
-html.redesign .composerwrap .thumbs {
+.composerwrap .thumbs {
   padding: 6px 6px 8px;
 }
-html.redesign .dock {
+.dock {
   border-top: 0;
 }
 /* A triple click takes its paragraph's line break too, and Safari paints that over whatever follows: the message box. */
-html.redesign :is(.dock, .pages > .shade) {
+:is(.dock, .pages > .shade) {
   -webkit-user-select: none;
   user-select: none;
 }
-html.redesign .dock :is(textarea, input) {
+.dock :is(textarea, input) {
   -webkit-user-select: text;
   user-select: text;
 }
 /* The conversation runs on under the box and fades out there. By a fixed height, so the box still takes
    its own room and everything that scrolls to the end goes by what can be read. Not under a note above
    the box, nor a card: those need the ground plain. */
-html.redesign .dock:has(> .dock-inner > .composerwrap:first-child):not(:has(.paused)) {
+.dock:has(> .dock-inner > .composerwrap:first-child):not(:has(.paused)) {
   background: linear-gradient(transparent, var(--bg) var(--lap));
 }
-html.redesign {
+:root {
   --lap: 30px;
 }
 html.wide {
   --dock-gap: max(16px, var(--safe-bottom));
 }
-html.redesign .detail:has(> .dock > .dock-inner > .composerwrap:first-child):not(:has(> .dock .paused)) > .scroll.thread {
+.detail:has(> .dock > .dock-inner > .composerwrap:first-child):not(:has(> .dock .paused)) > .scroll.thread {
   isolation: isolate; /* its pinned rows would stand over the box */
   margin-bottom: calc(-1 * var(--lap));
   padding-bottom: calc(var(--lap) + 8px);
@@ -346,7 +335,7 @@ html.redesign .detail:has(> .dock > .dock-inner > .composerwrap:first-child):not
 }
 
 /* the list already says which sessions need the owner */
-html.redesign .navtitle .dot {
+.navtitle .dot {
   display: none;
 }
 
@@ -363,7 +352,7 @@ html.redesign .navtitle .dot {
 /* One grid for every list (inbox, search, new session), on every device. Words start at --x and end
    --end from the edge, whatever the row is; the dot stands in the margin and a family's colour on
    the very edge, so neither moves a word. */
-html.redesign {
+:root {
   --x: 20px;
   --end: 16px;
   --inset: 0px; /* round a row's fill */
@@ -469,11 +458,11 @@ html .wide-root .repofilter:focus-visible {
   overflow-y: auto;
   padding: 12px 0 48px;
 }
-html.redesign :is(.listpage, .home) {
+:is(.listpage, .home) {
   padding: 0;
   max-width: none;
 }
-html.redesign .listpage > .scroll {
+.listpage > .scroll {
   padding: 12px 0 calc(24px + var(--safe-bottom));
 }
 .fgroup + .fgroup {
@@ -698,9 +687,6 @@ html.desk .rail :is(.frow, .nsmain, .nswt, .nsdisc):focus-visible {
 }
 
 /* --- the pull request: its number and size in the header, one card when asked --- */
-html.redesign .detail :is(.changes-card, .pr-card) {
-  display: none;
-}
 /* the header's right side: PR links, then work in flight, then ⋯ */
 .navitem {
   flex: none;
@@ -913,7 +899,7 @@ html.desk :is(.prb, .navwork):hover {
   overflow: clip;
   touch-action: pan-y;
 }
-html.redesign:not(.wide) .detail > .navbar {
+html:not(.wide) .detail > .navbar {
   position: relative;
   overflow-x: clip;
   touch-action: pan-y;
@@ -1516,7 +1502,7 @@ html.wide .scroll.thread :focus:not(button, a, input) {
   border-radius: 1px;
   background: #fff;
 }
-html.redesign .report-figures {
+:is(.detail, .subagent-view) .report-figures {
   margin-inline: 0; /* on the text's own edge */
 }
 .scroll.thread .himg[data-cur] {
@@ -1595,20 +1581,20 @@ html.wide .detail > .navbar > .railbtn {
   margin: 0 2px 0 -10px;
 }
 /* new session: one row per repo, the last used first */
-html.redesign .newsession .nsrow {
+.newsession .nsrow {
   position: static;
   display: flex;
   align-items: stretch;
   margin: 0 var(--inset);
   border: 0;
 }
-html.redesign .newsession :is(.nsmain, .nsdisc, .nswt) {
+.newsession :is(.nsmain, .nsdisc, .nswt) {
   border-radius: 0;
 }
 html.wide .newsession :is(.nsmain, .nsdisc, .nswt) {
   border-radius: 8px;
 }
-html.redesign .newsession .nsmain {
+.newsession .nsmain {
   flex-direction: row;
   align-items: baseline;
   justify-content: flex-start;
@@ -1616,16 +1602,16 @@ html.redesign .newsession .nsmain {
   min-height: 0;
   padding: calc(var(--row-y) + 2px) 8px calc(var(--row-y) + 2px) calc(var(--x) - var(--inset));
 }
-html.redesign .newsession .nsname {
+.newsession .nsname {
   color: var(--doc-fg);
   font-size: var(--name);
   font-weight: 400;
   line-height: 20px;
 }
-html.redesign .newsession .nssub:not(.nserr) {
+.newsession .nssub:not(.nserr) {
   color: var(--dim-text);
 }
-html.redesign .newsession .nssub {
+.newsession .nssub {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -1635,36 +1621,33 @@ html.redesign .newsession .nssub {
   font-size: var(--meta-size);
   line-height: 20px;
 }
-html.redesign .newsession .nsdisc {
+.newsession .nsdisc {
   width: auto;
   gap: 7px;
   padding: 0 calc(var(--end) - var(--inset)) 0 10px;
   color: var(--dim-text);
   font-size: var(--meta-size);
 }
-html.redesign .newsession .nsdisc svg {
+.newsession .nsdisc svg {
   width: 5px;
   height: 9px;
 }
-html.redesign .newsession .nswts {
+.newsession .nswts {
   margin: 0 var(--inset) 6px;
   padding: 0;
   border: 0;
 }
-html.redesign .newsession .nswt {
+.newsession .nswt {
   align-items: baseline;
   min-height: 0;
   padding: var(--row-y) calc(var(--end) - var(--inset)) var(--row-y) calc(var(--x) - var(--inset) + 16px);
 }
-html.redesign .newsession .nswtpre {
-  display: none;
-}
-html.redesign .newsession .nswt .nsname {
+.newsession .nswt .nsname {
   color: var(--muted);
   font-size: 13px;
   line-height: 18px;
 }
-html.redesign .newsession .nsage {
+.newsession .nsage {
   color: var(--dim-text);
   font-size: var(--meta-size);
   line-height: 18px;
@@ -1672,130 +1655,112 @@ html.redesign .newsession .nsage {
 html.desk .newsession :is(.nsmain, .nsdisc, .nswt):hover {
   background: #1a1a1a;
 }
-.proto-switch {
-  position: fixed;
-  left: 12px;
-  bottom: 12px;
-  z-index: 45;
-  height: 36px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 18px;
-  background: #fff;
-  color: #101010;
-  font-size: 13px;
-  font-weight: 600;
-}
 
 /* --- the conversation ---
    One left edge for prose, folds, cards and the message box. */
-html.redesign :is(.detail, .subagent-view) .bubble.md.doc {
+:is(.detail, .subagent-view) .bubble.md.doc {
   padding-left: 0;
   padding-right: 0;
 }
 /* quoted material: its bar on the edge, its words 12px in, whoever said it */
-html.redesign :is(.detail, .subagent-view) .qa-q {
+:is(.detail, .subagent-view) .qa-q {
   padding: 1px 0 1px 10px;
 }
-html.redesign :is(.detail, .subagent-view) .tm-bubble {
+:is(.detail, .subagent-view) .tm-bubble {
   padding: 6px 0 6px 10px;
 }
-html.redesign :is(.detail, .subagent-view) .live-head .ldot {
+:is(.detail, .subagent-view) .live-head .ldot {
   margin-left: 0;
 }
 /* what the owner said: every bubble's words end 14px in */
-html.redesign :is(.detail, .subagent-view) :is(.qa-a, .bang-cmd, .imgmark) {
+:is(.detail, .subagent-view) :is(.qa-a, .bang-cmd, .imgmark) {
   padding-left: 13px;
   padding-right: 13px;
 }
-html.redesign :is(.detail, .subagent-view) .compact-card .compact-head .chev {
+:is(.detail, .subagent-view) .compact-card .compact-head .chev {
   margin-right: 1px;
 }
-html.redesign :is(.detail, .subagent-view) .woke {
+:is(.detail, .subagent-view) .woke {
   margin-left: 0;
   margin-right: 0;
 }
 /* the question the last reply ends on: what the owner answers, so it can't read like one more paragraph */
-html.redesign .reports .bubble.md.doc p.needs {
+:is(.detail, .subagent-view) .bubble.md.doc p.needs {
   margin-top: 20px; /* answered or not: its words don't move as the answer goes */
   font-weight: 550;
 }
-html.redesign .reports .ex:last-child .bubble.md.doc p.needs {
+.reports .ex:last-child .bubble.md.doc p.needs {
   color: #fff;
 }
-html.redesign .reports .ex:last-child .bubble.md.doc p.needs span {
+.reports .ex:last-child .bubble.md.doc p.needs span {
   color: var(--peach);
   font-weight: 650;
 }
 /* --- type ---
    One size for what is read (messages, replies, questions and answers): 15 on every device. Around
    it 14, 13 and 12; headings stand apart. The code font is for code only. */
-html.redesign {
+:root {
   --read: 15px;
   --read-line: 23px;
   --read-code: 13px;
   --sans: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
-  --dim-text: #8a8a8a; /* 5.5:1 on the page: the small grey text has to be read too */
 }
-html.redesign :is(.detail, .subagent-view) :is(.bubble.md.doc, .bubble.user, .qa-q, .qa-a) {
+:is(.detail, .subagent-view) :is(.bubble.md.doc, .bubble.user, .qa-q, .qa-a) {
   font-size: var(--read);
   line-height: var(--read-line);
 }
-html.redesign :is(.detail, .subagent-view) .bubble.md.doc code {
+:is(.detail, .subagent-view) .bubble.md.doc code {
   font-size: var(--read-code);
 }
-html.redesign :is(.detail, .subagent-view) .bubble.md.doc h1 {
+:is(.detail, .subagent-view) .bubble.md.doc h1 {
   font-size: 21px;
 }
-html.redesign :is(.detail, .subagent-view) .bubble.md.doc h2 {
+:is(.detail, .subagent-view) .bubble.md.doc h2 {
   font-size: 18px;
 }
-html.redesign :is(.detail, .subagent-view) .bubble.md.doc h3 {
+:is(.detail, .subagent-view) .bubble.md.doc h3 {
   font-size: 16px;
 }
-html.redesign :is(.detail, .subagent-view) :is(.sysline, .tail-loading, .compact-nums) {
+:is(.detail, .subagent-view) :is(.sysline, .tail-loading, .compact-nums) {
   font-family: var(--sans);
   font-size: 13px;
 }
-html.redesign .connpill {
+.connpill {
   padding: 0;
   background: none;
   border: 0;
   color: var(--muted);
   font: 500 12px/16px var(--sans);
 }
-html.redesign .connpill.down {
+.connpill.down {
   color: var(--red);
 }
-html.redesign :is(.detail, .subagent-view) :is(.tm-body, .ch-table summary) {
+:is(.detail, .subagent-view) :is(.tm-body, .ch-table summary) {
   font-size: 13px;
 }
-html.redesign :is(.detail, .subagent-view) .tdetail {
+:is(.detail, .subagent-view) .tdetail {
   font-size: 12px;
 }
 
 /* --- iPhone: the inbox and the conversation are pages of their own --- */
-html.redesign:not(.wide) #app {
-  max-width: none; /* a page crosses the whole window */
-}
-html.redesign:not(.wide) #app > .pages > .page > .screen {
+html:not(.wide) #app > .pages > .page > .screen {
   position: relative;
   width: 100%;
   max-width: 680px;
   margin: 0 auto;
 }
-html.redesign:not(.wide) :is(.fbar, .detail > .navbar, .subagent-head) {
+html:not(.wide) :is(.fbar, .detail > .navbar, .subagent-head) {
   --head: 52px;
   flex: none;
   box-sizing: content-box;
   height: var(--head);
   border-bottom: 1px solid var(--border);
 }
-.iphone-pwa.redesign #app > .pages > .page > .screen > :is(.fbar, .navbar):first-child {
+.iphone-pwa #app > .pages > .page > .screen > :is(.fbar, .navbar):first-child {
   padding-top: var(--app-top-clearance);
 }
 /* the conversation's bar is a row of the list: the name, then everything else */
-html.redesign:not(.wide) .detail > .navbar {
+html:not(.wide) .detail > .navbar {
   gap: 4px;
   margin: 0;
   padding: 0 4px;
@@ -1819,14 +1784,14 @@ html.redesign:not(.wide) .detail > .navbar {
 .onward.new {
   color: var(--peach);
 }
-html.redesign:not(.wide) .detail > .navbar .morebtn {
+html:not(.wide) .detail > .navbar .morebtn {
   margin-left: -4px;
 }
-html.redesign:not(.wide) .navtitle {
+html:not(.wide) .navtitle {
   flex-wrap: wrap;
   gap: 0 6px;
 }
-html.redesign:not(.wide) .navname {
+html:not(.wide) .navname {
   max-width: 100%;
   font-size: 15px;
   line-height: 20px;
@@ -1862,13 +1827,13 @@ html.redesign:not(.wide) .navname {
   text-overflow: ellipsis;
   color: var(--muted);
 }
-html.redesign .docknote {
+.docknote {
   padding-inline: 0; /* on the message box's edge */
 }
-html.redesign:not(.wide) .navaway {
+html:not(.wide) .navaway {
   margin-left: -5px; /* with the dot, spaced as in the list's rows */
 }
-html.redesign:not(.wide) .navaway::before {
+html:not(.wide) .navaway::before {
   content: "· ";
 }
 .navsub .navitem.pr {
@@ -1885,7 +1850,7 @@ html.redesign:not(.wide) .navaway::before {
 /* --- the Mac app without Chrome's empty title bar: our own top row stands in it, clear of the window's
    buttons (left) and Chrome's (right), and moves the window --- */
 @media (display-mode: window-controls-overlay) {
-  html.redesign {
+  :root {
     --bar-left: calc(env(titlebar-area-x, 0px) + 8px);
     --bar-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
   }
@@ -1926,20 +1891,20 @@ html.redesign:not(.wide) .navaway::before {
   syntax: "*";
   inherits: false; /* keyboard.js gives it to what uses it: inherited, each change restyled the whole page */
 }
-html.kbfit.redesign,
-html.kbfit.redesign :is(body, #app) {
+html.kbfit,
+html.kbfit :is(body, #app) {
   height: var(--visible);
 }
 /* A drag on what doesn't scroll would have iOS pan the whole page under the keyboard, frame by frame
    against the script that puts it back (index.html): the message box shook until the fling ended. What
    scrolls starts afresh (WebKit's computeEffectiveTouchActions), so it still does. */
-html.kb.redesign :is(body, .page, .rail, .screen, .dock, .fbar, .navbar, .subagent-head, textarea.fits) {
+html.kb :is(body, .page, .rail, .screen, .dock, .fbar, .navbar, .subagent-head, textarea.fits) {
   touch-action: none;
 }
-html.kbfit.redesign .toast {
+html.kbfit .toast {
   bottom: calc(70px + 100dvh - var(--visible));
 }
-html.redesign .detail > .navbar {
+.detail > .navbar {
   position: relative;
   z-index: 2; /* the thread passes under it as it rides the keyboard */
   background: var(--bg);
@@ -1947,12 +1912,12 @@ html.redesign .detail > .navbar {
 
 /* --- the pages over a session: its changed files, one of them, an agent. The same bar, edges and type
    as the conversation they came from --- */
-html.redesign .subagent-head {
+.subagent-head {
   gap: 4px;
   margin: 0;
   padding: 0 16px 0 4px;
 }
-html.redesign .subagent-head > .iconbtn {
+.subagent-head > .iconbtn {
   flex: none;
   width: 44px;
   height: 44px;
@@ -1963,17 +1928,17 @@ html.redesign .subagent-head > .iconbtn {
   justify-content: center;
   color: var(--muted);
 }
-html.redesign .subagent-head .grow {
+.subagent-head .grow {
   min-width: 0;
 }
-html.redesign .subagent-head .name {
+.subagent-head .name {
   display: flex;
   font-family: var(--sans);
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
 }
-html.redesign .subagent-head .sub {
+.subagent-head .sub {
   display: block;
   font-size: 13px;
   line-height: 17px;
@@ -1982,28 +1947,28 @@ html.redesign .subagent-head .sub {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-html.redesign .files-view .fl-path {
+.files-view .fl-path {
   font-family: var(--sans);
   font-size: 14px;
 }
-html.redesign .files-view .fl-dir {
+.files-view .fl-dir {
   color: var(--dim-text);
 }
-html.redesign .files-view .fl-stat {
+.files-view .fl-stat {
   font-family: var(--sans);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-html.redesign .files-view :is(.changerow, .guard) {
+.files-view :is(.changerow, .guard) {
   padding-inline: 16px;
 }
-html.redesign .files-view .changerow {
+.files-view .changerow {
   align-items: baseline;
 }
-html.redesign .files-view .fl-badge {
+.files-view .fl-badge {
   width: 16px; /* a pull request's icon's */
 }
-html.redesign .files-view .tier-head {
+.files-view .tier-head {
   padding: 14px 16px 4px;
   background: var(--bg);
   font-size: 13px;
@@ -2012,27 +1977,23 @@ html.redesign .files-view .tier-head {
   letter-spacing: 0;
   text-transform: none;
 }
-html.redesign .files-view .tier {
+.files-view .tier {
   margin: 0;
 }
-html.redesign .files-view .sync-dot {
-  display: none; /* the words are in its colour */
-}
-html.redesign .files-view :is(.tier-n, .tier-loc) {
+.files-view :is(.tier-n, .tier-loc) {
   font-family: var(--sans);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-html.redesign .files-view .tier-body .changerow {
+.files-view .tier-body .changerow {
   border-left: 0;
   padding-left: 16px;
 }
-html.wide .files-view:not(.diff-view) > .scroll,
-html.wide .subagent-view > .scroll {
+html.wide .files-view:not(.diff-view) > .scroll {
   padding-left: calc(var(--gut) - 16px);
   padding-right: calc(var(--gut) - 16px);
 }
-html.redesign .subagent-view > .scroll {
+.subagent-view > .scroll {
   --thread-top: 16px;
   padding: var(--thread-top) 16px 24px;
 }
@@ -2046,18 +2007,18 @@ html.wide .subagent-view > .scroll {
 .sub-none {
   color: var(--muted);
 }
-html.redesign .subagent-head .sub.run {
+.subagent-head .sub.run {
   color: var(--mint);
 }
 /* the agents before and after it, on the words' edges */
-html.redesign .subagent-foot {
+.subagent-foot {
   gap: 24px;
   padding: 0 16px var(--safe-bottom);
 }
 html.wide .subagent-foot {
   padding: 0 var(--gut);
 }
-html.redesign .sibnav {
+.subagent-foot .sibnav {
   flex: 0 1 auto;
   min-width: 0;
   min-height: 44px;
@@ -2127,10 +2088,10 @@ html.desk .changerow:hover,
   border-top: 0;
 }
 /* no message box: the conversation goes to the screen's edge */
-html.redesign .detail > .dock.bare:has(> .dock-inner:empty) {
+.detail > .dock.bare:has(> .dock-inner:empty) {
   padding-bottom: 0;
 }
-html.redesign .detail:has(> .dock.bare > .dock-inner:empty) > .scroll.thread {
+.detail:has(> .dock.bare > .dock-inner:empty) > .scroll.thread {
   padding-bottom: max(16px, var(--safe-bottom));
 }
 /* what Claude stopped to ask, while its card is off the screen: where the message box was */
@@ -2187,20 +2148,20 @@ html.redesign .detail:has(> .dock.bare > .dock-inner:empty) > .scroll.thread {
   display: none; /* it goes to the same place */
 }
 /* the numbers are what a key presses; a finger has the whole line */
-html.redesign .live-wrap.waiting .live-state {
+.live-wrap.waiting .live-state {
   color: var(--muted);
   font-weight: 400;
 }
-html.redesign .live-wrap.waiting.open .live-state {
+.live-wrap.waiting.open .live-state {
   color: var(--fg);
   font-weight: inherit;
 }
-html.redesign .live-wrap.waiting .ldot {
+.live-wrap.waiting .ldot {
   display: none;
 }
 
 /* read as one phrase with what follows it, as a finished one does */
-html.redesign .live-wrap.waiting .live-head {
+.live-wrap.waiting .live-head {
   gap: 4px;
 }
 
@@ -2264,7 +2225,7 @@ button.workrow:active {
   gap: 4px;
   font-size: 14px;
 }
-html.redesign .work-view > .scroll {
+.work-view > .scroll {
   padding-inline: 0;
 }
 html.wide .work-view > .scroll {
@@ -2281,9 +2242,9 @@ html.desk button.workrow:hover,
 }
 
 /* nothing under the card: its own ground goes to the screen's edge */
-html.redesign:not(.wide) .detail:has(> .dock.bare > .dock-inner:empty) > .scroll.thread:has(> .decision) {
+html:not(.wide) .detail:has(> .dock.bare > .dock-inner:empty) > .scroll.thread:has(> .decision) {
   padding-bottom: 0;
 }
-html.redesign:not(.wide) .detail:has(> .dock.bare > .dock-inner:empty) .decision {
+html:not(.wide) .detail:has(> .dock.bare > .dock-inner:empty) .decision {
   padding-bottom: calc(16px + var(--safe-bottom));
 }

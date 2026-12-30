@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototype/wide-screens): what can be done to a session and to a message, by finger, mouse or
+// What can be done to a session and to a message, by finger, mouse or
 // keyboard. press-menu.js draws it, where it was asked for.
 import { effect, untracked } from "@preact/signals";
 import { MODEL_OPTS } from "/models.js";

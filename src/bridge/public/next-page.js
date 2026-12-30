@@ -1,5 +1,4 @@
-// PROTOTYPE (branch prototype/wide-screens): going on to the next session on the iPhone, by a tap in
-// the header or by pulling its page in from the right.
+// Going on to the next session on the iPhone, by a tap in the header or by pulling its page in from the right.
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { html } from "./markup.js";
 import { goOn, heldTranscript } from "./data.js";
@@ -69,7 +68,7 @@ function NextPage({ s }) {
     </div>
     <div class="scroll thread" ref=${ref}>
       <div class="turnlist">
-        <${Thread} items=${items.slice(from)} live=${live} beforeLive=${null} needsYou=${!!card} upBy=${new Map()} editAfter=${[]} partial=${true} searchHit=${null} background=${null} />
+        <${Thread} items=${items.slice(from)} live=${live} needsYou=${!!card} upBy=${new Map()} editAfter=${[]} partial=${true} searchHit=${null} background=${null} />
       </div>
       ${card}
     </div>

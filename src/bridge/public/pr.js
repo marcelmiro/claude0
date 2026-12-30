@@ -1,8 +1,8 @@
-// PROTOTYPE (branch prototype/wide-screens): each session's pull requests: the header's links to them, the list of them
+// Each session's pull requests: the header's links to them, the list of them
 // (`prList`) wherever it is drawn, and what opens them (`showPrs`).
 import { useEffect, useState } from "preact/hooks";
 import { effect, signal } from "@preact/signals";
-import { connected, filesView, openMenu, openSession, redesign, selectedId, sessions } from "./state.js";
+import { connected, filesView, openMenu, openSession, selectedId, sessions } from "./state.js";
 import { landProps } from "./press.js";
 import { openLink } from "./links.js";
 import { notify } from "./feedback.js";
@@ -134,7 +134,6 @@ if (typeof document !== "undefined") {
   let timer;
   let seen = "";
   effect(() => {
-    if (!redesign.value) return;
     if (!online()) return void (seen = ""); // what failed meanwhile is asked for again
     const now = `${selectedId.value} ${sessions.value.map((s) => s.id + s.lastTurn + s.status).join()}`;
     if (now === seen) return;
@@ -142,7 +141,7 @@ if (typeof document !== "undefined") {
     clearTimeout(timer);
     timer = setTimeout(() => void load(), 150);
   });
-  setInterval(() => redesign.value && !document.hidden && void load(), FRESH_MS);
+  setInterval(() => !document.hidden && void load(), FRESH_MS);
 }
 
 /** The colour is only what it is, open or landed: what stands in its way is said in words (`stateOf`), since red read as closed. @param {SessionPr} p */

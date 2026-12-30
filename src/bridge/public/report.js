@@ -32,7 +32,6 @@ import {
   endInView,
   foldAnchor,
   readingWidth,
-  redesign,
   selectedId,
   transcript,
   transcriptFresh,
@@ -368,7 +367,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit, agent }) {
   const inCard = open && count === steps.length;
   return html`<div class=${`live-wrap${needsYou ? " waiting" : ""}${open ? " open" : ""}`}>
     <div class=${`live-tap${count > 0 ? "" : " still"}`} onClick=${count > 0 ? toggle : undefined}>
-      <${LiveHead} state=${needsYou ? (redesign.value ? "Worked" : "Needs you") : "Working"} meta=${[needsYou && active >= 60_000 ? dur(active) : elapsed, !doing && (needsYou || !announced) && count && plural(count, "step")].filter(Boolean).join(" · ")}>
+      <${LiveHead} state=${needsYou ? "Worked" : "Working"} meta=${[needsYou && active >= 60_000 ? dur(active) : elapsed, !doing && (needsYou || !announced) && count && plural(count, "step")].filter(Boolean).join(" · ")}>
         ${doing && html`<span class="live-now">${doing}</span>`}${count > 0 && html`<span class=${`chev${open ? " open" : ""}`}></span>`}
       <//>
     </div>
@@ -467,14 +466,13 @@ const liveItems = (/** @type {Exchange} */ ex) => {
  * call and start in ms (`waitingOn`).
  * `going`: what is on its way to Claude, as the last exchange; `goingAt`: when it was sent, if it opens one.
  * `agent`: a subagent's thread, by its id, with its first prompt drawn by `brief`.
- * @param {{ items: Item[], earlier?: Item["turn"][], live: boolean, beforeLive: Markup | false | null, needsYou: boolean, upBy: Map<number, number>,
+ * @param {{ items: Item[], earlier?: Item["turn"][], live: boolean, needsYou: boolean, upBy: Map<number, number>,
  *   editAfter: boolean[], partial: boolean, searchHit: SearchHit | null, background: { id?: string, at: number }[] | null, agent?: string, brief?: (turn: Item["turn"]) => Markup, going?: Markup | false, goingAt?: number | null }} props
  */
 export function Thread({
   items: all,
   earlier = [],
   live,
-  beforeLive,
   needsYou,
   upBy,
   editAfter,
@@ -543,7 +541,7 @@ export function Thread({
           return html`<div class="ex" key=${key}>
           ${gap}${prompt}<${Replies} segs=${done} k=${key} width=${wide} hitIn=${hitIn} />
           ${now && now.convo.length > 0 && html`<${Plain} items=${now.convo} searchHit=${hitIn(now.convo)} />`}
-          ${beforeLive}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${wide} searchHit=${hitIn(liveItems(ex))} agent=${!!agent} />
+          <${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${wide} searchHit=${hitIn(liveItems(ex))} agent=${!!agent} />
         </div>`;
         }
         const next = exs[n + 1];

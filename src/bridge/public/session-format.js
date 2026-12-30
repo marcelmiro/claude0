@@ -1,49 +1,13 @@
-// How a session reads on every surface: title, subtitle, status dot, age, usage and the
-// attention order.
-import { formatTimeAgo } from "/time-ago.js";
-import { selectedId, sessions, tick } from "./state.js";
+// How a session reads on every surface: its title, its section and the attention order.
+import { selectedId, sessions } from "./state.js";
 import { repos } from "./repos.js";
 import { displaySection } from "/sync.js";
 
 /**
  * @typedef {import("../../types").SessionRow} SessionRow
  * @typedef {import("../../types").HistoryRow} HistoryRow
- * @typedef {SessionRow["status"]} Status
  * @typedef {{ id: string, name?: string, label?: string, branch?: string }} Titled what a title needs: Home and History rows, or a bare id
  */
-
-/** @type {Record<Status, string>} */
-const DOT_COLOR = {
-  waiting: "var(--red)",
-  running: "var(--mint)",
-  ready: "var(--peach)",
-  idle: "var(--dim)",
-  archived: "var(--dim)",
-};
-
-// The glow of an unread session: a completed turn or a block you haven't seen.
-/** @type {Record<Status, string>} */
-const GLOW = {
-  waiting: "rgba(255,128,128,0.65)",
-  running: "rgba(153,255,228,0.6)",
-  ready: "rgba(255,199,153,0.62)",
-  idle: "rgba(180,180,180,0.55)",
-  archived: "rgba(180,180,180,0.55)",
-};
-/** @param {Pick<SessionRow, "pending" | "status" | "unread">} s */
-export function dotStyle(s) {
-  // Blocked on you is the loudest state, whatever the raw status: a question session often
-  // reports `ready`.
-  if (s.pending) {
-    const r = GLOW.waiting;
-    return `background:var(--red);box-shadow:0 0 0 4px ${r}, 0 0 9px 2px ${r}`;
-  }
-  const color = DOT_COLOR[s.status] ?? "var(--dim)";
-  const ring = s.status === "idle" || s.status === "archived";
-  const base = ring ? `border:1.5px solid ${color}` : `background:${color}`;
-  const g = GLOW[s.status] ?? "rgba(255,255,255,0.55)";
-  return s.unread ? `${base};box-shadow:0 0 0 4px ${g}, 0 0 9px 2px ${g}` : base;
-}
 
 // The rank under Recent; a repo without one sorts last.
 /** @param {string} repo */
@@ -59,12 +23,8 @@ function modifiedMs(s) {
   return Number.isFinite(t) ? t : 0; // unknown sorts last
 }
 
-export const HOME_SECTIONS = [
-  ["needs-you", "needs you"],
-  ["running", "running"],
-  ["parked", "parked"],
-  ["done", "recently done"],
-];
+/** In the list's order. */
+export const HOME_SECTIONS = ["needs-you", "running", "parked", "done"];
 
 // null: not on Home (a row without `inbox`).
 /** @param {SessionRow} s */
@@ -78,7 +38,7 @@ export const isAway = (s) => ["parked", "done"].includes(homeSection(s) ?? (s.st
 // Each section keeps the server's order (needs-you: oldest ignored first).
 /** @param {SessionRow[]} all */
 export function homeRows(all) {
-  return HOME_SECTIONS.flatMap(([key]) => all.filter((s) => homeSection(s) === key));
+  return HOME_SECTIONS.flatMap((key) => all.filter((s) => homeSection(s) === key));
 }
 
 /** `c0 next`'s order (`nextTier`, src/cli.ts): what blocks Claude, then its questions, then what it finished unread. @param {SessionRow} s */
@@ -105,13 +65,6 @@ export function upNext() {
 /** Archiving closes Claude's window, and with it a turn, a script or a question that Undo can't bring back. @param {SessionRow} s */
 export const losesWork = (s) => s.status === "running" || !!s.pending || !!s.background || (s.pendingScripts ?? 0) > 0;
 
-// The thresholds are absolute token counts, not percentages: what degrades a session is how much
-// context it carries, and the same percent is a different load on a 200k and a 1M window.
-/** @param {number} tokens */
-export function usageColor(tokens) {
-  return tokens > 500_000 ? "var(--red)" : tokens > 300_000 ? "var(--peach)" : "var(--muted)";
-}
-
 // The pane's mode line ("⏸ plan mode on", "bypass permissions on") as one word: the badge shares
 // the title row. The marker glyph renders as a box in the app's mono font.
 /** @param {string} mode */
@@ -129,13 +82,6 @@ export function shortMode(mode) {
 /** @param {Pick<SessionRow, "lastTurn" | "modified">} s */
 export function activityAt(s) {
   return s.lastTurn || s.modified;
-}
-
-// Reading `tick` re-renders every age on the clock in stream.js, not only when a refetch replaces
-// the session list.
-/** @param {string | undefined} iso */
-export function formatAge(iso) {
-  return formatTimeAgo(iso, { now: tick.value, verbose: true });
 }
 
 // The one title fallback chain: every surface that titles a session goes through it, so they

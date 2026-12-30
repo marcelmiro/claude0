@@ -1,5 +1,5 @@
 /**
- * PROTOTYPE (branch prototype/wide-screens): the large-screen layout as a person uses it, on an iPad
+ * The large-screen layout as a person uses it, on an iPad
  * (touch) and a Mac (mouse and keyboard). The phone's journeys (phone.test.ts) through the wide list,
  * header and session menu.
  */

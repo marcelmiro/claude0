@@ -2,17 +2,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatWakeAbs } from "/wake-abs.js";
 import { editedPath, inWords, mayI, relPath } from "/tool-label.js";
 import { html, md } from "./markup.js";
-import {
-  clarifying,
-  composerPrefill,
-  deciding,
-  decidingDialog,
-  decidingQuestion,
-  redesign,
-  selectedId,
-  sessions,
-  transcript,
-} from "./state.js";
+import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId, sessions, transcript } from "./state.js";
 import { dialogSig } from "./transcript.js";
 import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
@@ -144,7 +134,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
     const selections = picks.map((p) => (p instanceof Set ? [...p].sort((a, b) => a - b) : p));
     if (selections.every((s) => s != null)) void post(selections); // always true once `ready`; this narrows out the nulls
   };
-  const hint = q.multiSelect ? (wizard ? "Choose any" : "Choose one or more") : redesign.value ? "" : "Choose one";
+  const hint = q.multiSelect ? (wizard ? "Choose any" : "Choose one or more") : "";
   const step1 = wizard && `${step + 1} of ${questions.length}`;
   return html`
     <section class=${`decision question${q.multiSelect ? " many" : ""}`}>
@@ -371,7 +361,7 @@ export function DialogCard({ dialog }) {
     `;
   return html`
     <section class="decision dialog">
-      <${DecisionHeading} label=${redesign.value ? "Answer needed" : "Dialog on the terminal"} title=${title ?? ""} />
+      <${DecisionHeading} label="Answer needed" title=${title ?? ""} />
       ${rest.length > 0 && html`<div class="dialog-text">${rest.map((line) => html`<div>${line}</div>`)}</div>`}
       ${risky && html`<${Warning} risks=${risks} hold=${said && "Hold its number until it fills."} />`}
       ${dialog.options.map(
@@ -386,7 +376,7 @@ export function DialogCard({ dialog }) {
           </button>
         `,
       )}
-      ${!(redesign.value && dialog.options.some((label) => /^no\b/i.test(label))) && html`<button class="chat-about" onClick=${() => post({ dismiss: true })}>Dismiss</button>`}
+      ${!dialog.options.some((label) => /^no\b/i.test(label)) && html`<button class="chat-about" onClick=${() => post({ dismiss: true })}>Dismiss</button>`}
     </section>
   `;
 }

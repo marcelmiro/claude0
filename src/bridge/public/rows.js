@@ -1,5 +1,4 @@
-// PROTOTYPE (branch prototype/wide-screens): the rows and the bar every list shares: the inbox,
-// search and new session, beside the conversation or as the iPhone's pages.
+// The rows and the bar every list shares: the inbox, search and new session, beside the conversation or as the iPhone's pages.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { html } from "./markup.js";
 import { isDesk, openMenu, selectedId, sessionMenu, tick } from "./state.js";

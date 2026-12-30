@@ -35,9 +35,8 @@ export function withMove(rows, id, move) {
   const next = rest.findIndex((r) => rank(r) > rank(to) || (rank(r) === rank(to) && !!r.inbox && before(move.inbox, r.inbox)));
   return rest.toSpliced(next < 0 ? rest.length : next, 0, to);
 }
-const SECTIONS = HOME_SECTIONS.map(([key]) => key);
 /** Rows without a section come last. @param {SessionRow} r */
-const rank = (r) => (r.inbox ? SECTIONS.indexOf(homeSection(r) ?? "") : SECTIONS.length);
+const rank = (r) => (r.inbox ? HOME_SECTIONS.indexOf(homeSection(r) ?? "") : HOME_SECTIONS.length);
 
 /** The bridge's own row says it too. @param {SessionRow | undefined} row @param {Move} move */
 export function moveLanded(row, { inbox }) {

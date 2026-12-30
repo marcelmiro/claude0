@@ -8,8 +8,6 @@ dialogs. See [pane-input.md](pane-input.md) for the framed-row and digit hazards
 ## Where the prompt appears
 
 `Detail` puts the active question, approval or terminal dialog after the report in the same scroll region.
-The changes and PR cards sit above the live row during a decision so the agent’s explanation
-stays immediately above the choices.
 `QuestionCard`, `ApprovalCard`, `DialogCard` and `HandoffCard` in `bridge/public/cards.js` have one shape: whose move it
 is, in peach; the question; a grey line; rows with a line over each, whose first 28px hold what marks them (a number,
 a box to tick, the pencil); the command, when there is one, in a dark block; the buttons last, the one that goes on in white. An approval's question is what

@@ -5,6 +5,7 @@ Status: accepted; amended 2026-11-29 for the thread card only: it names the bran
 (base shown only when it isn't main; the file list keeps the full `branch vs base`), and on the
 default branch it counts untracked files apart ("N untracked"), since there they're a shared
 base checkout's scratch, not branch work. The data and every other surface are unchanged.
+Amended 2026-12-30: that card is gone; the header says the branch's size, and nothing on the default branch.
 
 How the baseline and change set are computed: [docs/changed-files.md](../changed-files.md).
 

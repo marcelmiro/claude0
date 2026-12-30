@@ -1,5 +1,4 @@
-// PROTOTYPE (branch prototype/wide-screens): every screen that opens over another. The one below stays
-// where it was, so going back finds it as it was left, and a finger can pull the one above off it.
+// Every screen that opens over another. The one below stays where it was, so going back finds it as it was left, and a finger can pull the one above off it.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "./markup.js";
 import { isDesk } from "./state.js";
