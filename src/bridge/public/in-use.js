@@ -6,6 +6,8 @@ import { post } from "./request.js";
 const TELL_MS = 10_000;
 /** A phone's screen turns itself off, a desk's stays on. */
 const onDesk = navigator.maxTouchPoints === 0;
+/** An iPad calls itself a Macintosh. */
+const phone = /iPhone|Android.+Mobile/.test(navigator.userAgent);
 
 let usedAt = Date.now();
 let toldAt = 0;
@@ -17,7 +19,7 @@ export function tellUse() {
   // It keeps its subscription until a push fails, and must not take the alerts.
   if (typeof Notification !== "undefined" && Notification.permission === "denied") return;
   toldAt = Date.now();
-  void post("/device/use", { ago: toldAt - usedAt }).then((r) => {
+  void post("/device/use", { ago: toldAt - usedAt, phone }).then((r) => {
     if (!r.ok) toldAt = 0; // the next use says it again
   });
 }

@@ -4,10 +4,10 @@ import { getAbovePrompt } from "./status";
 import { renameWindow, getWindowName } from "./tmux";
 import { clientActivityPresence } from "./presence";
 import { configCache, DEFAULT_CONFIG, writeAtomic } from "./config";
-import { lastDevice } from "./last-device";
+import { lastDevice, phoneElsewhere } from "./last-device";
 import { pendingToolCall } from "./hook-events";
 import { listPendingApprovals, PENDING_DIR } from "./approval";
-import { CONSUMERS_DIR, sendWebPush } from "./web-push";
+import { CONSUMERS_DIR, sendWebPush, sentPushes } from "./web-push";
 import { getSessionName, type NameCache } from "./names";
 import type { PushPayload } from "../types";
 import { traceCatch } from "./debug";
@@ -229,6 +229,8 @@ export interface AlertTick {
   needsAttention: Set<string>;
   /** Someone typed in a terminal inside the presence window. */
   atTerminal: boolean;
+  /** The last key in one, in epoch ms, 0 when none is attached. */
+  terminalUsedAt: number;
   nameCache?: NameCache;
 }
 
@@ -238,11 +240,27 @@ function alertDevice({ atTerminal }: AlertTick): string | null {
   return device && !deviceConnected(device) ? device : null;
 }
 
-/** Every session an alert still stands for: the device closes its others. Undefined when they don't fit a push (4 KB). */
-function openAlerts({ sessions, needsAttention }: AlertTick): string[] | undefined {
+/** Every session an alert still stands for. */
+function waitingIds({ sessions, needsAttention }: AlertTick): Set<string> {
   const ids = sessions.filter((s) => s.id && s.tmuxPane && needsAttention.has(s.tmuxPane.paneId)).map((s) => s.id);
-  const open = [...new Set([...ids, ...listPendingApprovals().map((hold) => hold.sessionId)])];
+  return new Set([...ids, ...listPendingApprovals().map((hold) => hold.sessionId)]);
+}
+
+/** Those sessions, for the device to close its other alerts. Undefined when they don't fit a push (4 KB). */
+function openAlerts(tick: AlertTick): string[] | undefined {
+  const open = [...waitingIds(tick)];
   return open.length <= 60 ? open : undefined;
+}
+
+/** The alert's words need only what kind of stop it is, not the statuses it went between. */
+function stopEvent(session: Session, classification: "blocked" | "turnComplete"): TransitionEvent {
+  return {
+    sessionKey: session.tmuxPane?.paneId ?? session.id,
+    previousStatus: "running",
+    currentStatus: classification === "blocked" ? "waiting" : "ready",
+    classification,
+    session,
+  };
 }
 
 /**
@@ -268,14 +286,7 @@ export async function dispatchAttentionPushes(
     const key = session.tmuxPane?.paneId;
     if (!key || !needsAttention.has(key) || alreadyPushed(key) || !session.id) continue;
     if (attentionTypes.get(key) === "blocked" && approvals.has(session.id)) continue; // `dispatchHeldApprovalPushes` has it
-    const classification = attentionTypes.get(key) ?? "turnComplete";
-    const event: TransitionEvent = {
-      sessionKey: key,
-      previousStatus: "running",
-      currentStatus: classification === "blocked" ? "waiting" : "ready",
-      classification,
-      session,
-    };
+    const event = stopEvent(session, attentionTypes.get(key) ?? "turnComplete");
     if (await sendWebPush(device, { ...pushPayloadFor(event, session, nameCache), open: openAlerts(tick) })) pushed.add(key);
   }
   return pushed;
@@ -303,13 +314,7 @@ export async function dispatchHeldApprovalPushes(tick: AlertTick): Promise<void>
     } catch (err) {
       traceCatch(err);
     }
-    const event: TransitionEvent = {
-      sessionKey: session.tmuxPane?.paneId ?? hold.sessionId,
-      previousStatus: "running",
-      currentStatus: "waiting",
-      classification: "blocked",
-      session,
-    };
+    const event = stopEvent(session, "blocked");
     if (!(await sendWebPush(device, { ...pushPayloadFor(event, session, nameCache), open: openAlerts(tick) }))) continue;
     try {
       writeAtomic(sidecar, holdKey);
@@ -317,6 +322,32 @@ export async function dispatchHeldApprovalPushes(tick: AlertTick): Promise<void>
       traceCatch(err);
       /* worst case: a duplicate push next tick */
     }
+  }
+}
+
+/** An alert nobody came back to in this long goes to the phone too: its owner has left that device behind. */
+const PASS_ON_MS = 5 * 60_000;
+
+/**
+ * Passes an alert on to the phone when nothing has been used since it went to another device, the terminal included. Once each: what the
+ * phone was sent is on record like any alert, and using the phone makes it the device they go to.
+ */
+export async function passOnAlerts(tick: AlertTick, attentionTypes: Map<string, "blocked" | "turnComplete">): Promise<void> {
+  const from = alertDevice(tick);
+  const to = from && phoneElsewhere();
+  if (!to || to.phone === from) return;
+  const now = Date.now();
+  const usedAt = Math.max(to.usedAt, tick.terminalUsedAt);
+  const sent = sentPushes(from, now);
+  const passedOn = sentPushes(to.phone, now);
+  const waiting = waitingIds(tick);
+  const approvals = new Set(listPendingApprovals().map((hold) => hold.sessionId));
+  for (const session of tick.sessions) {
+    const at = sent[session.id];
+    if (at === undefined || at < usedAt || now - at < PASS_ON_MS || (passedOn[session.id] ?? 0) >= at || !waiting.has(session.id)) continue;
+    const blocked = approvals.has(session.id) || attentionTypes.get(session.tmuxPane?.paneId ?? "") === "blocked";
+    const event = stopEvent(session, blocked ? "blocked" : "turnComplete");
+    await sendWebPush(to.phone, { ...pushPayloadFor(event, session, tick.nameCache), open: openAlerts(tick) });
   }
 }
 

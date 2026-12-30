@@ -9,10 +9,11 @@ import {
   pushPayloadFor,
   dispatchHeldApprovalPushes,
   dispatchAttentionPushes,
+  passOnAlerts,
   windowFlags,
   type AlertTick,
 } from "./notifications";
-import { CONSUMERS_DIR, getSubscription, saveSubscription } from "./web-push";
+import { CONSUMERS_DIR, getSubscription, PUSHED_DIR, recordSentPush, saveSubscription } from "./web-push";
 import { PATHS } from "./config";
 import { PENDING_DIR } from "./approval";
 import { deviceUsed, LAST_DEVICE } from "./last-device";
@@ -26,7 +27,7 @@ let pushPosts = 0;
 let pushedTo: string[] = [];
 
 beforeEach(() => {
-  for (const dir of [EVENTS_DIR, CONSUMERS_DIR, PENDING_DIR]) {
+  for (const dir of [EVENTS_DIR, CONSUMERS_DIR, PENDING_DIR, PUSHED_DIR]) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
   }
@@ -148,6 +149,7 @@ const tickOf = (over: Partial<AlertTick> = {}): AlertTick => ({
   sessions: [paneSession],
   needsAttention: new Set(["%1"]),
   atTerminal: false,
+  terminalUsedAt: 0,
   ...over,
 });
 
@@ -203,6 +205,64 @@ describe("a push held back goes out on a later tick, an approval's and a turn's 
     pushStatus = 201;
     expect(await tick()).toEqual({ approval: 1, turn: 1 });
     expect(await tick()).toEqual({ approval: 0, turn: 1 });
+  });
+});
+
+describe("an alert ignored for five minutes on another device goes to the phone too", () => {
+  const MIN = 60_000;
+  const start = Date.now() - 20 * MIN;
+  const passOn = async (over: Partial<AlertTick> = {}) => {
+    pushedTo = [];
+    await passOnAlerts(tickOf(over), new Map([["%1", "turnComplete"]]));
+    return pushedTo.map((to) => to.split("/").at(-1));
+  };
+  /** The computer was used, then alerted `ago` minutes back. */
+  const alerted = (ago: number) => {
+    deviceUsed("device-mac", start);
+    recordSentPush("device-mac", "sess-1", Date.now() - ago * MIN);
+  };
+  beforeEach(() => {
+    for (const name of ["mac", "iphone"])
+      saveSubscription(`device-${name}`, { ...getSubscription("dev-1")!, endpoint: `https://web.push.apple.com/${name}` });
+    deviceUsed("device-iphone", start - MIN, true);
+  });
+
+  test("once, and again only for a later alert", async () => {
+    alerted(4);
+    expect(await passOn()).toEqual([]);
+    alerted(6);
+    expect(await passOn()).toEqual(["iphone"]);
+    expect(await passOn()).toEqual([]);
+  });
+
+  test("an approval as well, which raises no attention of its own", async () => {
+    alerted(6);
+    writeHold("sess-1", "tu_1");
+    expect(await passOn({ needsAttention: new Set() })).toEqual(["iphone"]);
+  });
+
+  test("not once it is read, nor when anything was used since, the terminal included", async () => {
+    alerted(6);
+    expect(await passOn({ needsAttention: new Set() })).toEqual([]);
+    expect(await passOn({ atTerminal: true })).toEqual([]);
+    expect(await passOn({ terminalUsedAt: Date.now() - 3 * MIN })).toEqual([]);
+    deviceUsed("device-mac", Date.now() - 3 * MIN);
+    expect(await passOn()).toEqual([]);
+  });
+
+  test("not from the phone itself", async () => {
+    deviceUsed("device-iphone", start, true);
+    recordSentPush("device-iphone", "sess-1", Date.now() - 6 * MIN);
+    expect(await passOn()).toEqual([]);
+  });
+
+  test("again on the next tick when the push service refused it", async () => {
+    alerted(6);
+    pushStatus = 503;
+    expect(await passOn()).toEqual(["iphone"]);
+    pushStatus = 201;
+    expect(await passOn()).toEqual(["iphone"]);
+    expect(await passOn()).toEqual([]);
   });
 });
 

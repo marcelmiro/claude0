@@ -1246,6 +1246,8 @@ export interface StreamOpenRequest {
 /** How long ago, in ms, someone last touched, typed or scrolled on this device. */
 export interface DeviceUseRequest {
   ago: number;
+  /** A phone goes where its owner does: an alert ignored elsewhere is passed on to it. */
+  phone: boolean;
 }
 
 /** The phone's queued failures and timed waits (shared/net-trace.js), logged as they are; the bridge reads only `kind`. */
