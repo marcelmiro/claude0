@@ -4,7 +4,12 @@
  */
 import { pendingToolCall } from "./hook-events";
 import { resolveTranscriptPath } from "./last-turn";
-import { asksUser, readTurnEnd } from "./turn-hold";
+import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
+import { humanInput } from "./human-input";
+import { linesNewestFirst } from "./jsonl-reader";
+import { assistantText, recordToTurnBody } from "./transcript";
+import { asksUser } from "./turn-hold";
 
 /** A banner's first two lines. */
 const MAX = 80;
@@ -62,9 +67,25 @@ export function pendingQuestion(sessionId: string): string {
   return oneLine(pendingToolCall(sessionId)?.question?.question ?? "");
 }
 
+/** The reply the latest turn ended on, null while its newest record is a prompt or a tool's: any text before is a note. */
+async function landedReply(path: string): Promise<string | null> {
+  try {
+    for (const line of linesNewestFirst(path)) {
+      const rec = parseRecord(line);
+      const turn = rec && recordToTurnBody(rec); // null for Claude Code's own filler
+      if (!rec || rec.isSidechain === true || !turn || turn.compactSummary) continue;
+      const typed = humanInput(rec);
+      const speaks = turn.role === "assistant" || turn.content.some((b) => b.type === "tool_result");
+      if (speaks || (typed && typed.kind !== "command") || typeof rec.turnOrigin === "string") return assistantText(rec) || null;
+    }
+  } catch (err) {
+    traceCatch(err);
+  }
+  return null;
+}
+
 /** What the turn that just ended says, or nothing when it can't be read. */
 export async function turnEndLine(sessionId: string): Promise<{ asks: boolean; text: string }> {
   const path = await resolveTranscriptPath(sessionId);
-  const turn = path ? await readTurnEnd(path) : null;
-  return replyLine(turn?.text ?? "");
+  return replyLine((path && (await landedReply(path))) || "");
 }

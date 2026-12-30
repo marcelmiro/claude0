@@ -63,6 +63,32 @@ test("a finished turn's line comes from its transcript, and a missing one gives 
   expect(await turnEndLine("99999999-2222-4333-8444-555555555555")).toEqual({ asks: false, text: "" });
 });
 
+test("a finished turn's line comes from the reply it ended on, wherever the turn began", async () => {
+  const dir = `${TEST_HOME}/.claude/projects/-y`;
+  mkdirSync(dir, { recursive: true });
+  const user = (content: unknown, more: object = {}) => ({ type: "user", message: { role: "user", content }, ...more });
+  const said = (...content: object[]) => ({ type: "assistant", message: { role: "assistant", content } });
+  const text = (t: string) => said({ type: "text", text: t });
+  const call = said({ type: "tool_use", id: "t1", name: "Bash", input: {} });
+  const result = user([{ type: "tool_result", tool_use_id: "t1", content: "ok" }]);
+  const go = user("go", { turnOrigin: "human" });
+  const summary = user("This session is being continued…", { isCompactSummary: true, turnOrigin: "human" });
+  const cases: [string, object[]][] = [
+    ["Merged.", [result, text("Merged.")]], // the turn began in another directory's file
+    ["Merged.", [go, text("Merged."), text("No response requested.")]],
+    ["Merged.", [go, text("Merged."), summary, user("<command-name>/compact</command-name>")]],
+    ["", [go, text("Looking."), call, result]],
+    ["", [go, text("Looking."), call]],
+    ["", [go, text("Merged."), user("and now?", { turnOrigin: "human" })]],
+  ];
+  const lines = cases.map(([, records], i) => {
+    const id = `33333333-2222-4333-8444-55555555555${i}`;
+    writeFileSync(`${dir}/${id}.jsonl`, records.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    return turnEndLine(id);
+  });
+  expect((await Promise.all(lines)).map((l) => l.text)).toEqual(cases.map(([line]) => line));
+});
+
 test.each([
   ["the bold words", "Report.\n\nNeeds you: **Merge?** PR #12 is green. (I recommend yes)", "Merge?"],
   ["the label bold too", "**Needs you:** **Label 38 flats** at https://x.example. (I recommend yes)", "Label 38 flats"],
