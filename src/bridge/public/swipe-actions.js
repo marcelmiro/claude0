@@ -6,6 +6,7 @@ import { html } from "./markup.js";
 import { isDesk, openMenu, sessions } from "./state.js";
 import { homeSection, losesWork } from "./session-format.js";
 import { archiveSession, putBack } from "./actions.js";
+import { Icon } from "./icons.js";
 
 /** @typedef {import("../../types").SessionRow} SessionRow */
 
@@ -53,14 +54,6 @@ function moving(spring) {
     },
   };
 }
-
-const icon = (/** @type {import("./markup.js").Markup} */ path) =>
-  html`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
-const CLOCK = icon(html`<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />`);
-const BOX = icon(
-  html`<rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2" /><path d="M5 9v8.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4" />`,
-);
-const BACK = icon(html`<path d="M8.5 5 4 9.5 8.5 14" /><path d="M4 9.5h10a5.5 5.5 0 0 1 0 11h-3" />`);
 
 /**
  * The last child of what is swiped (a row's `.swipe`, or the header): it listens there, moves what is
@@ -278,13 +271,13 @@ export function SwipeActions({ s }) {
     opened?.close();
     openMenu(sessions.value.find((x) => x.id === s.id) ?? s, { page: "snooze" });
   };
-  const button = (/** @type {string} */ word, /** @type {unknown} */ picture, /** @type {() => void} */ onClick, last = false) =>
-    html`<button class=${last ? "last" : ""} onClick=${onClick}>${picture}<span>${word}</span></button>`;
+  const button = (/** @type {string} */ word, /** @type {string} */ icon, /** @type {() => void} */ onClick, last = false) =>
+    html`<button class=${last ? "last" : ""} onClick=${onClick}><${Icon} name=${icon} size=${20} stroke=${1.8} /><span>${word}</span></button>`;
   return html`<div class="swipe-acts" ref=${ref}>${
     shown &&
     !off && [
-      !archived && (parked ? button("Restore", BACK, () => leave.current(true)) : button("Snooze", CLOCK, snooze)),
-      button(archived ? "Restore" : "Archive", archived ? BACK : BOX, () => leave.current(archived), true),
+      !archived && (parked ? button("Restore", "restore", () => leave.current(true)) : button("Snooze", "snooze", snooze)),
+      button(archived ? "Restore" : "Archive", archived ? "restore" : "archive", () => leave.current(archived), true),
     ]
   }</div>`;
 }

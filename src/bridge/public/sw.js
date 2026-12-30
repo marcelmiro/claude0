@@ -97,6 +97,7 @@ const SHELL_PATHS = [
   "/new-session.js",
   "/list.js",
   "/wide.js",
+  "/icons.js",
   "/press-menu.js",
   "/session-menu.js",
   "/rows.js",

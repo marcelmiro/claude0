@@ -11,6 +11,7 @@ import { linkDeadSince, slowTimeout } from "./net.js";
 import { bridgeJson, saveBody, savedBody } from "./bridge-json.js";
 import { isOpen, useBranchSize } from "./files.js";
 import { traceCatch } from "./trace.js";
+import { Icon } from "./icons.js";
 import { CHEVRON, html } from "./markup.js";
 
 /**
@@ -153,7 +154,7 @@ const stateOf = (p) => {
   if (p.changesRequested) return "Changes requested";
   return prReads.value[keyOf(p)]?.conflicts ? "Conflicts" : "";
 };
-const ICON = html`<svg class="pr-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4" cy="3.5" r="1.75" /><circle cx="4" cy="12.5" r="1.75" /><circle cx="12" cy="12.5" r="1.75" /><path d="M4 5.25v5.5M12 10.75V6a2 2 0 0 0-2-2H8M9.5 2 7.5 4l2 2" /></svg>`;
+const ICON = html`<${Icon} name="pr" cls="pr-icon" stroke=${2.2} />`;
 /** What it does, without the commit prefix every title opens with. @param {string} title */
 const subject = (title) => {
   const t = title.replace(/^\w+(\([^)]*\))?!?:\s*/, "");

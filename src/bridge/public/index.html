@@ -164,6 +164,7 @@
     <link rel="modulepreload" href="/new-session.js" />
     <link rel="modulepreload" href="/list.js" />
     <link rel="modulepreload" href="/wide.js" />
+    <link rel="modulepreload" href="/icons.js" />
     <link rel="modulepreload" href="/press-menu.js" />
     <link rel="modulepreload" href="/session-menu.js" />
     <link rel="modulepreload" href="/rows.js" />
@@ -1134,9 +1135,8 @@
       @keyframes mic-spin { to { transform: rotate(360deg); } }
       .sq { width: 13px; height: 13px; border-radius: 3px; background: currentColor; }
       /* over the button while Escape is held */
-      .cbwrap .stop { display: none; position: absolute; inset: 0; background-color: #3a2424; color: var(--red); --fill: var(--red); }
+      .cbwrap .stop { display: none; position: absolute; inset: 0; background-color: var(--user-bubble-border); color: var(--bg); --fill: var(--peach); }
       .cbwrap .stop[data-holding] { display: grid; }
-      .cbwrap .stop[data-holding] .sq { background: #fff; }
       /* Haptics: iOS ticks only a REAL switch moved by the finger. This invisible one, rotated so
          a swipe up slides its thumb, sits over the button. Hidden by opacity, since it must stay
          hit-testable. */

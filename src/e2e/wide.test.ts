@@ -745,7 +745,10 @@ describe("the keyboard, on a Mac", () => {
     await p.press("y");
     await p.sees(".warning", "Hold Y");
     expect(box.files(box.paths.project)).not.toContain(file);
-    await p.holdKey("y");
+    const held = p.holdKey("y");
+    const holding = `document.querySelector(".btn-allow[data-holding]")`;
+    await p.is("it filling as a menu's row does", `!!${holding} && getComputedStyle(${holding}).backgroundImage.includes("255, 199, 153")`);
+    await held;
     await p.sees(REPLY, "Done.");
     expect(box.files(box.paths.project)).toContain(file);
   });

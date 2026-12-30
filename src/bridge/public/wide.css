@@ -1262,7 +1262,7 @@ html.keys.wide .pm-named > .pm-why {
 }
 .pm-holding > .pm-fill {
   transform: scaleX(1);
-  transition: transform 500ms linear;
+  transition: transform var(--hold) linear;
 }
 .pm-why {
   position: absolute;
@@ -1567,9 +1567,9 @@ html.redesign .report-figures {
   user-select: none;
 }
 [data-holding] {
-  background-image: linear-gradient(var(--fill, rgba(255, 128, 128, 0.45)), var(--fill, rgba(255, 128, 128, 0.45))) !important;
+  background-image: linear-gradient(var(--fill, rgba(255, 199, 153, 0.5)), var(--fill, rgba(255, 199, 153, 0.5))) !important;
   background-repeat: no-repeat !important;
-  animation: hold-fill 500ms linear both !important;
+  animation: hold-fill var(--hold) linear both !important;
 }
 @keyframes hold-fill {
   0%,

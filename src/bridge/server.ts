@@ -264,6 +264,7 @@ const STATIC: Record<string, string> = {
   "/new-session.js": "new-session.js",
   "/list.js": "list.js",
   "/wide.js": "wide.js",
+  "/icons.js": "icons.js",
   "/press-menu.js": "press-menu.js",
   "/session-menu.js": "session-menu.js",
   "/rows.js": "rows.js",

@@ -1,7 +1,8 @@
 // PROTOTYPE (branch prototype/wide-screens): a key that does what is hard to undo has to be held until the button
 // it presses fills. Letting go early does nothing but say so. In the menus a finger and the mouse hold too (press-menu.js).
 
-const HOLD_MS = 500;
+/** Any hold, here and in the menus. `--hold` is what fills meanwhile. */
+export const HOLD_MS = 500;
 /** @typedef {{ run: () => unknown, short?: () => void }} Held */
 /** @type {WeakMap<Element, Held>} */
 const buttons = new WeakMap();
@@ -50,6 +51,7 @@ export const keyHoldProps = (held, run, short) => ({
 });
 
 if (typeof document !== "undefined") {
+  document.documentElement.style.setProperty("--hold", `${HOLD_MS}ms`);
   document.addEventListener("keyup", (e) => now?.code && e.code === now.code && endHold(), true);
   window.addEventListener("blur", clear);
 }
