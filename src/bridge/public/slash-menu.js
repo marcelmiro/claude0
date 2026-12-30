@@ -101,7 +101,10 @@ export function useSlashMenu(sid, box, insert) {
     else if (e.key !== "Escape") return false;
     e.preventDefault();
     if (e.key === "Escape") close();
-    else redraw();
+    else {
+      redraw();
+      requestAnimationFrame(() => document.querySelector(".slash-item.active")?.scrollIntoView({ block: "nearest" }));
+    }
     return true;
   }
   /** A mouse that moved, not a list that came up under it. @param {PointerEvent} e @param {number} i */

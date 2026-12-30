@@ -1416,6 +1416,20 @@ describe("the keyboard, on a Mac", () => {
     await p.is("it in the box", `document.querySelector("${BOX}").value === "/two "`);
   });
 
+  scenario("the arrows keep the / menu's row in view, however long the list", async () => {
+    const p = await screen(await box.open(), {
+      "/skills": Array.from({ length: 40 }, (_, i) => ({ name: `skill-${i + 1}`, source: "user", description: "What it does" })),
+    });
+    await p.press("Space", '"/');
+    await p.sees(".slash-item.active", "/skill-1");
+    for (let i = 0; i < 30; i++) await p.press("ArrowDown");
+    await p.sees(".slash-item.active", "/skill-31");
+    await p.is(
+      "the row in view",
+      `(() => { const row = document.querySelector(".slash-item.active").getBoundingClientRect(), list = document.querySelector(".slash-menu").getBoundingClientRect(); return row.top >= list.top && row.bottom <= list.bottom; })()`,
+    );
+  });
+
   scenario("a row's keys are its menu's: y copies its ID, b opens Block", async () => {
     const s = await box.open();
     await s.message(say("ROWKEYS"));
