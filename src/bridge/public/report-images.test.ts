@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { zoomImage } from "./lightbox.js";
 import { md } from "./markup.js";
-import { reportParts, reportReply } from "./report-parts.js";
+import { gist, reportParts, reportReply } from "./report-parts.js";
 import { exchanges } from "./exchanges.js";
 import { isPromptTurn } from "../../shared/message-text.js";
 import type { SlimTurn } from "../../types";
@@ -84,4 +84,36 @@ test("a pinch keeps the chosen pixel under the moving midpoint, with pan bounded
   expect(zoomImage(zoom, { ...from, distance: 0 }, { x: 500, y: -500, distance: 0 }, 300, 100)).toEqual({ scale: 2, x: 150, y: -50 });
   expect(zoomImage(zoom, to, from, 300, 100)).toEqual(fit);
   expect(zoomImage(zoom, from, { ...to, distance: 900 }, 300, 100).scale).toBe(6);
+});
+
+test("an older report keeps its first paragraph and its closing line", () => {
+  const cases: [name: string, reply: string, open: string | undefined, close: string | undefined][] = [
+    [
+      "both",
+      "**Done.** It works.\n\n- a\n- b\n\nNeeds you: **Merge?** Merge it (I recommend yes)",
+      "**Done.** It works.",
+      "Needs you: **Merge?** Merge it (I recommend yes)",
+    ],
+    [
+      "a heading, a table or a figure's caption first",
+      "### Result\n\n| a |\n|---|\n| 1 |\n\nFigure 1. Before\n\nIt holds.\n\nDone: close me.",
+      "It holds.",
+      "Done: close me.",
+    ],
+    [
+      "what brings Claude back is left out",
+      "Two reviews run.\n\nRunning: both reviews, ETA 5 min, armed: each resumes me",
+      "Two reviews run.",
+      "Running: both reviews, ETA 5 min",
+    ],
+    ["the closing line under the last paragraph's own", "First.\n\nLast.\nDone: close me.", "First.", "Done: close me."],
+    ["words after the closing line", "First.\n\nNeeds you: **Merge?**\n\nAlso possible: a test.", "First.", "Needs you: **Merge?**"],
+    ["no closing line", "Just this.", "Just this.", ""],
+    ["only a list", "- one\n- two", "one", ""],
+    ["only code", "```\nx\n```", undefined, undefined],
+  ];
+  for (const [name, reply, open, close] of cases) {
+    const kept = gist(reply);
+    expect([kept?.open, kept?.close], name).toEqual([open, close]);
+  }
 });

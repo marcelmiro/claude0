@@ -10,6 +10,7 @@ import { notify } from "./feedback.js";
 import { openLink } from "./links.js";
 import { prList } from "./pr.js";
 import { holdLit, openPressMenu } from "./press-menu.js";
+import { openFind } from "./find.js";
 import { listTitle, losesWork } from "./session-format.js";
 import { configLabel, EFFORT_OPTS, SNOOZE_PRESETS } from "./sheets.js";
 import { repoLabel } from "./rows.js";
@@ -123,7 +124,8 @@ function actionsOf(s) {
       was: s.inbox?.note,
       asks: (text) => guarded(losesWork, (x) => blockSession(x, reasonOf(text)))(),
     },
-    { id: "fork", key: "f", label: "Fork", run: () => void forkSession(s) },
+    { id: "fork", key: "d", label: "Fork", run: () => void forkSession(s) },
+    here && { id: "find", key: "f", label: "Find", run: openFind },
     here && { id: "files", key: "g", label: "Changed files", run: () => (filesView.value = true) },
     here &&
       hasWork(bg) && {

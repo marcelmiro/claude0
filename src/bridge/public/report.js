@@ -1,15 +1,17 @@
 // The thread as reports (docs/portkey.md § The thread as reports). Grouping and timing live in
 // exchanges.js.
 import { effect } from "@preact/signals";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html } from "./markup.js";
 import { Doc } from "./report-document.js";
+import { gist } from "./report-parts.js";
 import {
   buildSteps,
   dur,
   exchanges,
   noteOf,
   replyRuns,
+  staysInView,
   isHarnessCall,
   plainText,
   reportKey,
@@ -21,6 +23,7 @@ import {
 } from "./exchanges.js";
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
+import { leftFind } from "./find.js";
 import { isPromptTurn } from "./transcript.js";
 import { still } from "./pages.js";
 import { underBox } from "./reading-position.js";
@@ -47,7 +50,8 @@ import { fmtElapsed, isIdlePing, LiveHead, senderName, StepRows, Turn, useTick }
 /** @typedef {ReturnType<typeof buildSteps>[number]} StepData */
 /** @typedef {import("./markup.js").Markup} Markup */
 /** @typedef {NonNullable<ReturnType<typeof import("./search-jump.js").resolveSearchHit>>} SearchHit the turn a search opened on, and the passage in it */
-/** @typedef {SearchHit | null | false | undefined} Hit a search hit, when it falls inside what a component draws */
+/** @typedef {{ index: number, found: true }} FoundHit the turn Find is at (find.js), which opens like one but marks its words itself */
+/** @typedef {SearchHit | FoundHit | null | false | undefined} Hit either, when it falls inside what a component draws */
 
 // Marks a rendered text node, never the markdown source or HTML, so links, code and the copied
 // source stay intact. A match with no visible text (a link's URL) keeps only its label.
@@ -77,7 +81,7 @@ function markPassage(root, hit) {
 
 /** @param {Markup} body @param {Hit} hit @param {string} kind */
 function withMatch(body, hit, kind) {
-  if (!hit) return body;
+  if (!hit || "found" in hit) return body;
   // Turn replaces the note's HTML when a table reflows. Re-run the marking ref with it.
   if (kind === "note") void bubbleWidth.value;
   return html`<div class=${`search-target ${kind}`} key=${hit.index} ref=${(/** @type {Element | null} */ el) => markPassage(el, hit)}>
@@ -106,9 +110,18 @@ function Plain({ items, searchHit, stamp = false }) {
 // Cleared on leaving the session, so one always opens folded.
 /** @type {Map<string, boolean>} */
 const openByKey = new Map();
-overReload("folds", () => [...openByKey].flatMap(([key, open]) => (open ? [key] : [])));
+// Exchanges whose report was the newest since the session was opened: read whole, it folds only out of sight.
+/** @type {Set<string>} */
+const readWhole = new Set();
+const reportFold = (/** @type {string} */ k) => `${k}:report`;
+overReload("folds", () => [...[...openByKey].flatMap(([key, open]) => (open ? [key] : [])), ...[...readWhole].map(reportFold)]);
+/** Opened by Find, and closed again as it moves on. @type {Set<string>} */
+const byFind = new Set();
+leftFind.keep = () => byFind.forEach((key) => openByKey.set(key, true));
 function useOpen(/** @type {string} */ key, /** @type {Hit} */ reveal) {
   const [override, set] = useState(/** @type {boolean | null} */ (null));
+  if (reveal && "found" in reveal) byFind.add(key);
+  else byFind.delete(key);
   const open = override ?? (!!reveal || openByKey.get(key) || false);
   return /** @type {const} */ ([open, (/** @type {boolean} */ v) => (openByKey.set(key, v), set(v))]);
 }
@@ -157,6 +170,7 @@ effect(() => {
   preOpen.clear();
   newestShown.clear();
   stayed.clear();
+  readWhole.clear();
 });
 // `tapped`: where the tap landed, for closing what opened by itself (nothing recorded).
 function anchorToggle(
@@ -390,15 +404,19 @@ function Woke({ sg, newest = false }) {
 }
 
 // `hitIn(items)`: the search hit when it falls among those items.
-/** @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit, fold?: Markup | false }} o `fold`: the Worked row, over the newest reply */
-function turnParts(sg, { woke, newest = false, width, hitIn, fold }) {
+/** @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit, fold?: Markup | false, report?: Markup | false }} o `fold`: the Worked row, over the newest reply; `report`: that reply */
+function turnParts(sg, { woke, newest = false, width, hitIn, fold, report }) {
   const k = sg.body[0]?.i ?? -1;
   return [
     woke && html`<${Woke} key=${`w${k}`} sg=${sg} newest=${newest} />`,
     sg.convo.length > 0 && html`<${Plain} key=${`c${k}`} items=${sg.convo} searchHit=${hitIn(sg.convo)} stamp=${woke} />`,
     fold,
     sg.reply &&
-      withMatch(html`<${Doc} key=${`d${k}`} onTap=${assistantTap} text=${sg.reply} width=${width} />`, hitIn(sg.replyItems), "reply"),
+      withMatch(
+        report || html`<${Doc} key=${`d${k}`} onTap=${assistantTap} text=${sg.reply} width=${width} said=${sg.replyItems[0]?.i} />`,
+        hitIn(sg.replyItems),
+        "reply",
+      ),
   ].filter(Boolean);
 }
 
@@ -440,17 +458,125 @@ function noteNewest(k, newest) {
   newestShown.set(k, now);
 }
 
-/** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit, fold?: Markup }} props */
-function Replies({ segs, k, width, hitIn, fold }) {
+const FOLD_AWAY_MS = 600; // without a scroll: changing what is above stops a fling
+/** Whether a report that is no longer the newest is still whole, which it is until it is out of sight. @param {string} k @param {boolean} older @param {import("preact").RefObject<HTMLElement | null>} at */
+function useReadWhole(k, older, at) {
+  const [, redraw] = useState(0);
+  if (!older) readWhole.add(k);
+  const whole = older && readWhole.has(k);
+  useEffect(() => {
+    const root = at.current?.closest(".scroll");
+    if (!whole || !at.current || !root) return;
+    let seen = true;
+    /** @type {number | undefined} */
+    let timer;
+    const wait = () => {
+      clearTimeout(timer);
+      if (seen) return;
+      timer = setTimeout(() => {
+        readWhole.delete(k);
+        redraw((n) => n + 1);
+      }, FOLD_AWAY_MS);
+    };
+    const io = new IntersectionObserver(
+      (es) => {
+        seen = !!es.at(-1)?.isIntersecting;
+        wait();
+      },
+      { root },
+    );
+    io.observe(at.current);
+    root.addEventListener("scroll", wait, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      io.disconnect();
+      root.removeEventListener("scroll", wait);
+    };
+  }, [whole, k]);
+  return whole;
+}
+
+const KEPT_IN = 60; // px from the thread's top
+/** The line a fold holds on to: the report's first paragraph, or its closing line. @param {HTMLElement} report @param {"start" | "end"} edge */
+function edgeOf(report, edge) {
+  const lines = [...report.querySelectorAll(".doc > p")];
+  const line = edge === "start" ? lines[0] : lines.at(-1);
+  return line instanceof HTMLElement ? line : report;
+}
+
+/**
+ * An exchange's newest reply. Once a newer report stands below, its first paragraph and closing line, and a tap
+ * shows the rest between them: the line that was tapped stays where it is on screen.
+ * @param {{ text: string, said: number | undefined, width: number, at: import("preact").RefObject<HTMLDivElement | null>, brief: ReturnType<typeof gist>, folded: boolean, onFold: (open: boolean) => void }} props
+ *   `brief`: null while it is the newest
+ */
+function Report({ text, said, width, at, brief, folded, onFold }) {
+  const held = useRef(/** @type {{ edge: "start" | "end", top: number } | null} */ (null));
+  const turn = (/** @type {"start" | "end"} */ edge) => {
+    if (at.current) held.current = { edge, top: edgeOf(at.current, edge).getBoundingClientRect().top };
+    onFold(folded);
+  };
+  useLayoutEffect(() => {
+    const was = held.current;
+    held.current = null;
+    const root = at.current?.closest(".scroll");
+    if (!was || !at.current || !root) return;
+    const line = edgeOf(at.current, was.edge);
+    const top = folded ? Math.max(was.top, root.getBoundingClientRect().top + KEPT_IN) : was.top; // folded from further down in it
+    root.scrollTop += line.getBoundingClientRect().top - top;
+    anchorFold(line, top);
+  }, [folded]);
+  const arrow = (/** @type {"start" | "end"} */ edge) =>
+    html`<button class=${`foldbtn ${edge}`} aria-expanded=${!folded} aria-label=${folded ? "Show the whole report" : "Fold the report"}
+      onClick=${(/** @type {Event} */ e) => (e.stopPropagation(), turn(edge))}><span class=${`chev${folded ? "" : " open"}`}></span></button>`;
+  if (!brief || !folded)
+    return html`<div ref=${at} class=${`report${brief ? " open" : ""}`}>
+      <${Doc} key="whole" onTap=${assistantTap} text=${text} width=${width} said=${said} />${brief && [arrow("start"), arrow("end")]}
+    </div>`;
+  const open = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
+    if (e.target instanceof Element && e.target.closest("a")) return;
+    if (getSelection()?.isCollapsed !== false) turn("start");
+  };
+  return html`<div ref=${at} class="report folded" onClick=${open}>
+    ${brief.open && html`<div class="opens"><${Doc} key="opens" text=${brief.open} width=${width} /></div>`}
+    ${brief.close && html`<div class="closes"><${Doc} key="closes" text=${brief.close} width=${width} /></div>`}
+    ${arrow("start")}
+  </div>`;
+}
+
+/** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit, fold?: Markup, older?: boolean }} props `older`: a newer report stands below */
+function Replies({ segs, k, width, hitIn, fold, older = false }) {
   const newest = segs.findLast((sg) => sg.reply);
   noteNewest(k, newest);
+  const at = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const brief = useMemo(() => (older && newest ? gist(newest.reply) : null), [older, newest?.reply]);
+  const [open, setOpen] = useOpen(reportFold(k), older && hitIn(segs.flatMap((sg) => sg.body)));
+  const whole = useReadWhole(k, older, at);
+  const folded = !!brief && !open && !whole;
+  const onFold = (/** @type {boolean} */ opens) => {
+    readWhole.delete(k);
+    setOpen(opens);
+  };
+  const report =
+    newest &&
+    html`<${Report} key="report" text=${newest.reply} said=${newest.replyItems[0]?.i} width=${width} at=${at} brief=${brief} folded=${folded} onFold=${onFold} />`;
+  if (folded) {
+    const said = segs.flatMap((sg) => sg.convo).filter((it) => staysInView(it.turn));
+    return [said.length > 0 && html`<${Plain} key="said" items=${said} searchHit=${hitIn(said)} />`, report];
+  }
   const runs = replyRuns(segs, (sg) => stayed.has(replyId(k, sg)));
   const first = runs[0]?.segs[0]?.body[0];
   const parts = runs.flatMap((run) =>
     run.folds
       ? [html`<${Earlier} key=${`e${run.segs[0]?.body[0]?.i}`} segs=${run.segs} k=${k} width=${width} hitIn=${hitIn} />`]
       : run.segs.flatMap((sg) =>
-          turnParts(sg, { woke: sg.body[0] !== first, newest: sg === newest, width, hitIn, fold: sg === newest && fold }),
+          turnParts(sg, {
+            woke: sg.body[0] !== first,
+            newest: sg === newest,
+            width,
+            hitIn,
+            ...(sg === newest && { fold: fold ?? false, report: report || false }),
+          }),
         ),
   );
   return newest ? parts : [...parts, fold];
@@ -470,7 +596,7 @@ const liveItems = (/** @type {Exchange} */ ex) => {
  * `going`: what is on its way to Claude, as the last exchange; `goingAt`: when it was sent, if it opens one.
  * `agent`: a subagent's thread, by its id, with its first prompt drawn by `brief`.
  * @param {{ items: Item[], earlier?: Item["turn"][], live: boolean, needsYou: boolean, upBy: Map<number, number>,
- *   editAfter: boolean[], partial: boolean, searchHit: SearchHit | null, background: { id?: string, at: number }[] | null, agent?: string, brief?: (turn: Item["turn"]) => Markup, going?: Markup | false, goingAt?: number | null }} props
+ *   editAfter: boolean[], partial: boolean, searchHit: SearchHit | FoundHit | null, background: { id?: string, at: number }[] | null, agent?: string, brief?: (turn: Item["turn"]) => Markup, going?: Markup | false, goingAt?: number | null }} props
  */
 export function Thread({
   items: all,
@@ -503,6 +629,10 @@ export function Thread({
   const exs = exchanges(items, isPromptTurn);
   const spans = waitSpans(items.map((x) => x.turn));
   const hitIn = (/** @type {Item[]} */ group) => searchHit && group.some(({ i }) => i === searchHit.index) && searchHit;
+  // A turn still running has no report yet: what it ends on so far may be a note.
+  const newestReport = exs.findLastIndex((ex, n) =>
+    live && n === exs.length - 1 ? ex.segs.slice(0, -1).some((sg) => sg.reply) : ex.reply,
+  );
   const wide = docWidth(width);
   const sid = agent ?? selectedId.value;
   // The first one's time shows or not by what is really before it, or it would go as that is drawn.
@@ -534,7 +664,7 @@ export function Thread({
           withMatch(
             brief && n === 0
               ? brief(ex.prompt.turn)
-              : html`<${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} />`,
+              : html`<${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} said=${`p${pi}`} />`,
             promptHit && searchHit,
             "prompt",
           );
@@ -550,7 +680,8 @@ export function Thread({
         const next = exs[n + 1];
         const waiting = background && background.length ? waitingOn(ex, next ? next.start : Infinity, background) : 0;
         return html`<div class="ex" key=${key} data-at=${ex.prompt?.turn.at} data-report=${reportKey(ex)}>
-        ${gap}${prompt}<${Replies} segs=${ex.segs} k=${key} width=${wide} hitIn=${hitIn} fold=${html`<${WorkFold} key="work" ex=${ex} k=${key} ms=${workedMs(ex, spans)} spans=${spans} waiting=${waiting} searchHit=${hitIn(ex.work)} />`} />
+        ${gap}${prompt}<${Replies} segs=${ex.segs} k=${key} width=${wide} hitIn=${hitIn} older=${n < newestReport} fold=${html`<${WorkFold} key="work" ex=${ex} k=${key} ms=${workedMs(ex, spans)} spans=${spans} waiting=${waiting} searchHit=${hitIn(ex.work)} />`} />
+        ${ex.lastWords && html`<${Doc} key="words" onTap=${assistantTap} text=${noteOf(ex.lastWords.turn)} width=${wide} said=${ex.lastWords.i} />`}
       </div>`;
       }),
       going && html`<div class="ex going" key="going">${goingAt != null && stamp(goingAt)}${going}</div>`,

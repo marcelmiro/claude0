@@ -193,8 +193,8 @@ function ToolChip({ b, at }) {
 }
 
 // `stamp`: show when a peer message arrived. The newest reply's wake has no line of its own.
-/** @param {{ turn: TranscriptTurn, upCount: number, canCode: boolean, stamp?: boolean }} props */
-export function Turn({ turn, upCount, canCode, stamp = false }) {
+/** @param {{ turn: TranscriptTurn, upCount: number, canCode: boolean, stamp?: boolean, said?: string }} props `said`: its name for Find (find.js) */
+export function Turn({ turn, upCount, canCode, stamp = false, said }) {
   if (turn.compactSummary) return html`<${CompactRow} turn=${turn} />`;
 
   if (turn.command) {
@@ -258,6 +258,7 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
             ></div>`
           : html`<div
               class="bubble user"
+              data-said=${said}
               ...${lpProps(lpStart({ text: b.text, at: turn.at, upCount, canCode }))}
             >${shown}</div>`,
       );

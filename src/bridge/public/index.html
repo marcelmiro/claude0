@@ -160,6 +160,7 @@
     <link rel="modulepreload" href="/wide.js" />
     <link rel="modulepreload" href="/icons.js" />
     <link rel="modulepreload" href="/press-menu.js" />
+    <link rel="modulepreload" href="/find.js" />
     <link rel="modulepreload" href="/session-menu.js" />
     <link rel="modulepreload" href="/rows.js" />
     <link rel="modulepreload" href="/keys.js" />
@@ -689,7 +690,7 @@
          or Working row is the heading of the answer under it. Its 44px of touch reach over the gaps. The two
          are as tall, so nothing moves when the turn ends. */
       .reports .ex .bubble.md.doc > :last-child { margin-bottom: 0; }
-      .reports .ex > .wfold-wrap:has(+ :is(.doc, .illustrated)) { margin-bottom: 4px; }
+      .reports .ex > .wfold-wrap:has(+ :is(.report, .doc, .illustrated)) { margin-bottom: 4px; }
       .reports .ex > .live-wrap:has(+ :is(.doc, .illustrated)) { margin-bottom: 6px; }
       .reports .ex > :is(.wfold-wrap, .live-wrap):last-child { margin-bottom: 22px; }
 
@@ -795,8 +796,7 @@
         gap: 8px;
         pointer-events: none; /* it stands over the end of the conversation, its buttons hidden or not */
       }
-      .scrollbtn,
-      .promptnav {
+      .scrollbtn {
         border: 1px solid var(--dim);
         background: var(--surface);
         color: var(--fg);
@@ -806,8 +806,7 @@
         pointer-events: none;
         transition: opacity 0.18s ease, transform 0.18s ease;
       }
-      .scrollbtn.show,
-      .promptnav.show { opacity: 1; transform: none; pointer-events: auto; }
+      .scrollbtn.show { opacity: 1; transform: none; pointer-events: auto; }
       .scrollbtn {
         width: 38px;
         height: 38px;
@@ -818,22 +817,7 @@
         border-radius: 50%;
       }
       .scrollbtn:active { background: var(--hover); }
-      .promptnav { display: flex; flex-direction: column; border-radius: 19px; overflow: hidden; }
-      .promptnav button {
-        width: 38px;
-        height: 34px;
-        padding: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: none;
-        border: none;
-        border-radius: 0;
-        color: var(--fg);
-      }
-      .promptnav button:active { background: var(--hover); }
-      .promptnav button + button { border-top: 1px solid var(--dim); }
-      .scrollbtn svg, .promptnav svg { display: block; }
+      .scrollbtn svg { display: block; }
       .docknote { color: var(--muted); font-size: 13px; padding: 2px 0 8px; }
       .failure-notice {
         display: flex; align-items: center; gap: 9px; min-height: 56px;

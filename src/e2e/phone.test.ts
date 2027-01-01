@@ -40,6 +40,16 @@ const DICTATION = {
 const PROMPT = ".bubble.user";
 const REPLY = ".bubble.doc";
 
+/** Replies longer than a screen, each with a first paragraph and a closing line. */
+async function reports(s: ClaudeSession, ...words: string[]) {
+  for (const w of words) {
+    const rows = Array.from({ length: 40 }, (_, i) => `${w} row ${i}`).join("\n\n");
+    const text = `${w} is done.\n\n${rows}\n\nNeeds you: **Merge ${w}?** Merge it (I recommend yes)`;
+    await s.message(`Reply with exactly this text:\n${text}`);
+    await s.says(`assistant: ${text}`);
+  }
+}
+
 setDefaultTimeout(120_000); // the wait for a lane included
 const scenario = lanes(5);
 
@@ -719,6 +729,62 @@ scenario("only the newest reply shows, the ones before it a tap away; one being 
   await until("the one being read to stay", async () =>
     Bun.deepEquals(await reading(), { closed: ["ANSWER", "Noted."], open: ["ANSWER", "Noted."] }),
   );
+});
+
+scenario("an older report opens where it is tapped and folds from its end, and one read whole folds only out of sight", async () => {
+  const s = await box.open();
+  await reports(s, "FIRST", "SECOND", "THIRD");
+  const p = await openOn(s);
+  await until("the older two to be folded", async () => (await p.run(`document.querySelectorAll(".report.folded").length`)) === 2);
+  expect(await p.text(".report.folded .closes")).toBe(
+    "Needs you: Merge FIRST? Merge it (I recommend yes)\nNeeds you: Merge SECOND? Merge it (I recommend yes)",
+  );
+  const T = `document.querySelector(".scroll.thread")`;
+  const report2 = `[...document.querySelectorAll(".report")][1]`;
+  const edge = (which: string) => `Math.round([...${report2}.querySelectorAll(".doc > p")].at(${which}).getBoundingClientRect().top)`;
+  const scrollTo = async (line: string, y: number) => {
+    await p.run(`${T}.scrollTop += ${line} - ${y}`);
+    await Bun.sleep(300);
+    return Number(await p.run(line));
+  };
+  const first = await scrollTo(edge("0"), 400);
+  await p.run(`${report2}.querySelector(".opens").click()`); // a tap of `tap` scrolls it into view first
+  await p.sees(".report.open", "SECOND row 30");
+  expect(Math.abs(Number(await p.run(edge("0"))) - first)).toBeLessThan(2);
+  const last = await scrollTo(edge("-1"), 500);
+  await p.run(`${report2}.querySelector(".foldbtn.end").click()`);
+  await p.gone(".report.open");
+  expect(Math.abs(Number(await p.run(edge("-1"))) - last)).toBeLessThan(2);
+  // A newer report comes while THIRD is on screen.
+  await Bun.sleep(1000); // a fold holds its place that long, unless a finger scrolls
+  await p.run(`${T}.scrollTop = ${T}.scrollHeight`);
+  await p.send("Reply with just: FOURTH");
+  await p.sees(REPLY, "FOURTH");
+  await p.run(`${T}.scrollTop -= 200`);
+  await Bun.sleep(900);
+  expect(await p.run(`[...document.querySelectorAll(".report")][2].className`)).toBe("report open");
+  await p.run(`${T}.scrollTop = 0`); // THIRD is out of sight below
+  await until("it to fold", async () => (await p.run(`[...document.querySelectorAll(".report")][2].className`)) === "report folded");
+});
+
+scenario("Find is in the session's menu, and its keyboard stays up from match to match", async () => {
+  const s = await box.open();
+  await s.message("Reply with just: APPLE");
+  await s.says("assistant: APPLE");
+  await s.message("Reply with just: PEAR");
+  await s.says("assistant: PEAR");
+  const p = await openOn(s);
+  await p.sees(REPLY, "PEAR");
+  await p.tap(".morebtn");
+  await p.tap(".pm-row", "Find");
+  await p.sees(".findcard input");
+  await p.fill(".findcard input", "apple");
+  await p.sees(".find-at", "2 of 2");
+  await p.tap('.findcard [data-do="older"]');
+  await p.sees(".find-at", "1 of 2");
+  expect(await p.run(`document.activeElement?.closest(".findcard") !== null`)).toBe(true);
+  await p.tap('.findcard [data-do="close"]');
+  await p.gone(".findcard");
 });
 
 scenario("a long swipe on a row archives it, and Undo brings it back", async () => {

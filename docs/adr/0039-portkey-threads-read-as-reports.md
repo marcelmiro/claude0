@@ -1,7 +1,7 @@
 # 39. Portkey threads read as reports; charts come from hinted tables
 
 Date: 2026-12-17
-Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps); amended 2026-12-21 (only the newest reply stays in view; the turns before it fold into one row); amended 2026-12-24 (the session text keeps only rules with a measured effect); amended 2026-12-29 (the Worked row stands over the newest reply, not under it)
+Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps); amended 2026-12-21 (only the newest reply stays in view; the turns before it fold into one row); amended 2026-12-24 (the session text keeps only rules with a measured effect); amended 2026-12-29 (the Worked row stands over the newest reply, not under it); amended 2027-01-01 (a message sent mid-turn starts an exchange of its own; older reports fold to their first paragraph and closing line)
 
 ## Context
 
@@ -25,7 +25,8 @@ terminal's own screen beside each one (branch `prototype/report-view`):
 
 ## Decision
 
-- **An exchange is the unit.** A human prompt and everything until the next one. Claude
+- **An exchange is the unit.** A message from the user and everything until the next one, also one sent while
+  Claude works: what Claude wrote before it stands above it, so the thread keeps the order things were said in. Claude
   turns that background notices or peer messages start belong to it, not to exchanges of
   their own: a session that fans out work would otherwise read as a column of "Worked 8s"
   rows. Each turn's reply is the trailing run of its text-only assistant turns, rendered as
@@ -37,6 +38,9 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   folded reply asked folds with it; the newest reply is told to restate what's still open. An answered question, a `!` command, a
   teammate report and a failed notice stay in view with the turn they belong to, because
   they're conversation, not work; what the user said never folds.
+- **Older reports fold** to their first paragraph and their `Needs you:`, `Running:` or `Done:` line; the newest stays
+  whole. Going back through a conversation means finding a place first, and whole reports put one message on a
+  screen. The cost: a tap to read one, and an opening line that misleads now and then (4 of 60 read).
 - **One row per exchange, over the newest reply.** It folds every turn's tool calls, the
   notes between them and the routine notices: "Worked 1m · 7 steps". It is a total, and
   stands where the live row stood: while a turn runs that is "Working", the elapsed time and

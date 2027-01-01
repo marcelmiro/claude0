@@ -53,6 +53,7 @@ import {
 import { resolveSearchHit } from "./search-jump.js";
 import { failedSends, reviewFrom } from "./failed-sends.js";
 import { answered, liveOwned, startsExchange } from "./exchanges.js";
+import { found } from "./find.js";
 import { ConnPill, ThreadSkeleton } from "./waiting.js";
 import { ApprovalCard, DialogCard, HandoffCard, QuestionCard } from "./cards.js";
 import { Composer, PendingComposer } from "./composer.js";
@@ -176,6 +177,10 @@ export function Detail() {
   const failures = failedSends.value.filter((m) => m.sid === selectedId.value && !m.retrying);
   const reviewing = !!review || failures.length > 0;
   const searchHit = useMemo(() => (t && !t.partial && search ? resolveSearchHit(turns, search) : null), [t, search, cutAt]);
+  // What has to be drawn: Find's match, while there is one.
+  const finds = found.value?.sid === selectedId.value && t && !t.partial ? found.value : null;
+  const hit = useMemo(() => (finds ? { index: finds.index, found: /** @type {const} */ (true) } : searchHit), [finds, searchHit]);
+  const hitFor = finds ? "find" : search;
   const closing = useMemo(() => ({ reply: closingReply(turns), at: newestTurnAt(turns) }), [t, cutAt]);
   const answer = answerFor(closing.reply, Math.max(tick.value, Date.now()) - closing.at); // `tick` redraws it each minute
   const finished = !compactingLive && !blocked && !sending && status !== "running" && status !== "waiting";
@@ -194,10 +199,10 @@ export function Detail() {
     return was?.sid === selectedId.value ? was : null;
   }, [selectedId.value]);
   const tailOf = useRef(/** @type {string | null} */ (null)); // the session whose tail was drawn
-  const gap = useRef(/** @type {{ search: SearchJump | null, from: number, to: number } | null} */ (null));
+  const gap = useRef(/** @type {{ search: SearchJump | "find" | null, from: number, to: number } | null} */ (null));
   const filledAbove = useRef(false);
   const [, setWinGrown] = useState(0);
-  if (!searchHit || gap.current?.search !== search) gap.current = null;
+  if (!hit || gap.current?.search !== hitFor) gap.current = null;
   // A tail is drawn whole, and what is drawn stays.
   if (t?.partial) tailOf.current = selectedId.value;
   if (t && !t.partial) {
@@ -213,11 +218,11 @@ export function Detail() {
     else if (!w.fresh && transcriptFresh.value)
       win.current = { ...w, from: w.grown || !follow.current ? Math.min(w.from, newest) : newest, fresh: true };
     else if (w.from > newest) w.from = newest;
-    if (searchHit && searchHit.index < win.current.from) {
+    if (hit && hit.index < win.current.from) {
       // Draw the match and the live tail, not every exchange between them.
-      const from = searchHit.index + THREAD_WINDOW;
-      if (from + THREAD_WINDOW < win.current.from) gap.current = { search, from, to: win.current.from };
-      win.current.from = searchHit.index;
+      const from = hit.index + THREAD_WINDOW;
+      if (from + THREAD_WINDOW < win.current.from) gap.current = { search: hitFor, from, to: win.current.from };
+      win.current.from = hit.index;
       win.current.grown = true;
     }
   }
@@ -233,7 +238,7 @@ export function Detail() {
     skip.to = Math.min(skip.to, turns.length - THREAD_WINDOW);
     while (skip.from < skip.to && !startsAt(skip.from)) skip.from++;
     while (skip.to > skip.from && !startsAt(skip.to)) skip.to--;
-    if (skip.to <= skip.from || !searchHit || searchHit.index >= skip.from) gap.current = null;
+    if (skip.to <= skip.from || !hit || hit.index >= skip.from) gap.current = null;
   }
   function fillGap() {
     const el = scrollRef.current;
@@ -455,32 +460,6 @@ export function Detail() {
     if (!el) return;
     showOnScroll.current = false;
     el.scrollTo({ top: el.scrollHeight, behavior: search ? "instant" : "smooth" });
-  }
-
-  /** @param {number} dir */
-  function jumpPrompt(dir) {
-    const el = scrollRef.current;
-    if (!el) return;
-    const cTop = el.getBoundingClientRect().top;
-    const tops = [...el.querySelectorAll(".bubble.user:not(.pending, .sending .bubble)")].map(
-      (b) => el.scrollTop + b.getBoundingClientRect().top - cTop,
-    );
-    if (!tops.length && start === 0) return;
-    // A jumped prompt lands `pad + GAP` below the container top, so compare against that line. Against
-    // raw scrollTop the focused prompt reads as "below us" and next keeps selecting it.
-    const GAP = 12;
-    const pad = parseFloat(getComputedStyle(el).paddingTop) || 0;
-    const ref = el.scrollTop + pad + GAP;
-    let target;
-    if (dir < 0) {
-      const prev = tops.filter((y) => y < ref - 4);
-      // No earlier prompt is drawn: go to the window's top, which grows it.
-      target = prev.at(-1) ?? (start > 0 ? pad + GAP : (tops[0] ?? 0));
-    } else {
-      const next = tops.find((y) => y > ref + 4);
-      target = next != null ? next : el.scrollHeight;
-    }
-    el.scrollTo({ top: Math.max(0, target - pad - GAP), behavior: "smooth" });
   }
 
   // Sizes the markdown tables (table-layout.js). A probe bubble filled past its max-width reads the
@@ -810,7 +789,7 @@ export function Detail() {
                 items=${items}
                 earlier=${turns.slice(0, from)}
                 live=${to === turns.length && ownsLive}
-                searchHit=${searchHit}
+                searchHit=${hit}
                 background=${to === turns.length ? work.waitedOn : null}
                 needsYou=${!!blocked}
                 upBy=${upByIndex}
@@ -859,23 +838,6 @@ export function Detail() {
             html`<button class=${`scrollbtn matchbtn${showJump && matchAway ? " show" : ""}`} onClick=${jumpToMatch} aria-label="Back to the match">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
           </button>`
-          }
-          ${
-            turns.filter(isPromptTurn).length >= 2 &&
-            html`<div class=${`promptnav${showJump ? " show" : ""}`}>
-            <button onClick=${() => jumpPrompt(-1)} aria-label="Previous prompt">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M6 15l6-6 6 6" />
-              </svg>
-            </button>
-            <button onClick=${() => jumpPrompt(1)} aria-label="Next prompt">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            </button>
-          </div>`
           }
           <button
             class=${`scrollbtn${showJump ? " show" : ""}`}

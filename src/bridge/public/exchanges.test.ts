@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import {
   buildSteps,
   exchanges,
+  noteOf,
   replyRuns,
   liveOwned,
   plainText,
@@ -177,7 +178,7 @@ test("each Claude turn of an exchange keeps its reply and messages, and the idle
 
 test("only the newest reply shows: those before it fold, and what the user said between them does not", () => {
   const go = { ...user("go", 0), turnIndex: 1 };
-  const mid = (s: number): Turn => ({ ...user("and this?", s), queued: true });
+  const asked = (s: number) => tool("AskUserQuestion", s, { qa: [{ q: "Which?", a: "core" }] });
   const cases: [name: string, turns: Turn[], runs: string[][]][] = [
     [
       "four replies to one prompt",
@@ -196,19 +197,9 @@ test("only the newest reply shows: those before it fold, and what the user said 
     ["two replies", [go, say("The report.", 10), peer(100, 2), say("Noted.", 110)], [["fold", "The report."], ["+Noted."]]],
     ["one reply", [go, tool("Read", 5), say("Done.", 10)], [["Done."]]],
     [
-      "a message sent while Claude worked, and its answer",
-      [
-        go,
-        say("One.", 10),
-        notice(100, "a", 2),
-        say("Two.", 110),
-        notice(200, "b", 3),
-        mid(205),
-        say("Three.", 210),
-        notice(300, "c", 4),
-        say("Four.", 310),
-      ],
-      [["fold", "One.", "Two."], ["+"], ["fold", "Three."], ["Four."]],
+      "a question answered between two replies",
+      [go, say("One.", 10), notice(200, "b", 3), asked(205), say("Three.", 210), notice(300, "c", 4), say("Four.", 310)],
+      [["fold", "One."], ["+"], ["fold", "Three."], ["Four."]],
     ],
     ["a later turn with a message but no reply", [go, say("First.", 10), notice(11), peer(900, 2), tool("Read", 901)], [["First.", "+"]]],
     [
@@ -312,14 +303,44 @@ test("a word between calls that Claude Code logs as thinking leads its step, and
   expect(steps.map((st) => st.note)).toEqual(["Looking.", "Found it. Fixing.", "Fixed. Testing."]);
 });
 
-test("an answered question, a message sent mid-turn and a mid-turn teammate report stay in view", () => {
+test("messages sent while Claude works each stand over what it said after them", () => {
+  const mid = (text: string, s: number): Turn => ({ ...user(text, s), queued: true });
+  const exs = threadOf(
+    { ...user("go", 0), turnIndex: 1 },
+    tool("Bash", 1),
+    say("Tests are running.", 2),
+    tool("Bash", 3),
+    mid("also B", 4),
+    mid("and C", 5),
+    tool("Read", 6),
+    say("All three done.", 7),
+    notice(100, "deployed", 2),
+    say("Live.", 110),
+    notice(200, "checked", 3),
+    tool("Read", 201),
+    mid("what now?", 202),
+    say("Nothing.", 210),
+  );
+  const read = exs.map((ex) => [
+    ex.prompt!.turn.content.map((b) => (b.type === "text" ? b.text : "")).join(),
+    ex.lastWords && noteOf(ex.lastWords.turn),
+    ex.reply,
+  ]);
+  expect(read).toEqual([
+    ["go", "Tests are running.", ""],
+    ["also B", null, ""],
+    ["and C", null, "Live."],
+    ["what now?", null, "Nothing."],
+  ]);
+});
+
+test("an answered question and a mid-turn teammate report stay in view", () => {
   const qa = tool("AskUserQuestion", 3, { qa: [{ q: "Which?", a: "core" }] });
-  const mid: Turn = { role: "user", at: at(4), queued: true, content: [{ type: "text", text: "also check B" }] };
   const mate: Turn = { role: "user", at: at(5), queued: true, teammate: [{ id: "a", summary: "done", body: "done" }], content: [] };
-  const exs = threadOf(user("go", 0), tool("Bash", 1), qa, mid, mate, tool("Read", 6), say("Done.", 7));
+  const exs = threadOf(user("go", 0), tool("Bash", 1), qa, mate, tool("Read", 6), say("Done.", 7));
   expect(exs).toHaveLength(1);
-  expect(exs[0]!.segs[0]!.convo.map((x) => x.i)).toEqual([2, 3, 4]);
-  expect(exs[0]!.work.map((x) => x.i)).toEqual([1, 5]);
+  expect(exs[0]!.segs[0]!.convo.map((x) => x.i)).toEqual([2, 3]);
+  expect(exs[0]!.work.map((x) => x.i)).toEqual([1, 4]);
   expect(exs[0]!.reply).toBe("Done.");
 });
 

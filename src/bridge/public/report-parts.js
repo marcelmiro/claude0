@@ -51,6 +51,37 @@ export function reportParts(text, origin) {
   return url ? { id: reportId(url, origin), url, parts } : null;
 }
 
+const CLOSING = /^[*_]*(?:Needs you|Running|Done):/i;
+/**
+ * What an older report keeps in view, as markdown: its first paragraph and its closing line (src/session-context.md).
+ * Null when it has neither.
+ * @param {string} text
+ */
+export function gist(text) {
+  const blocks = lexer(text).filter((t) => t.type !== "space");
+  let close = "";
+  for (const [i, t] of [...blocks.entries()].slice(-4)) {
+    const lines = t.type === "paragraph" ? t.raw.trim().split("\n") : [];
+    const at = lines.findLastIndex((line) => CLOSING.test(line));
+    if (at < 0) continue;
+    close = lines.slice(at).join("\n");
+    blocks[i] = { ...t, raw: lines.slice(0, at).join("\n") };
+  }
+  const prose = (/** @type {(typeof blocks)[number]} */ t) =>
+    t.type === "paragraph" && !!t.raw.trim() && !/^(Figure \d+\. |https?:\/\/\S+$)/.test(t.raw.trim());
+  const first = blocks.find(prose) ?? blocks.find((t) => t.type === "list" || t.type === "heading");
+  const open = !first
+    ? ""
+    : first.type === "list"
+      ? String(first.items?.[0]?.text ?? "")
+      : first.type === "heading"
+        ? first.text
+        : first.raw.trim();
+  if (!open && !close) return null;
+  // What brings Claude back no longer matters once it is back.
+  return { open, close: /^[*_]*Running/i.test(close) ? close.replace(/,?\s*armed:[\s\S]*$/i, "") : close };
+}
+
 /**
  * The prompt and reply that carry a report link. A prompt holds one reply per Claude turn, and
  * the link may be in an earlier one.

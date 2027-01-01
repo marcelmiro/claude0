@@ -12,12 +12,12 @@ import { noteTraceHeader, sendCaughtWith, traceCatch } from "./trace.js";
 
 /** @typedef {(e: import("./markup.js").ElementEvent<MouseEvent>, text: string) => unknown} OnTap a tap in rendered markdown */
 
-/** @param {{ text: string, width: number, onTap?: OnTap }} props */
-function Prose({ text, width, onTap }) {
+/** @param {{ text: string, width: number, onTap?: OnTap, said?: number }} props */
+function Prose({ text, width, onTap, said }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const out = md(text, width);
   useLayoutEffect(() => alignNumbers(ref.current), [out]);
-  return html`<div ref=${ref} class="bubble md doc"
+  return html`<div ref=${ref} class="bubble md doc" data-said=${said}
     onClick=${(/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) => (chartTap(e) ? e.preventDefault() : onTap?.(e, text))}
     dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }
@@ -65,9 +65,9 @@ async function loadReportImages(id) {
 
 /**
  * @param {{ id: string, parts: import("./report-parts.js").ReportPart[], images?: import("../../types").ReportImage[],
- *   width: number, onTap?: OnTap }} props
+ *   width: number, onTap?: OnTap, said?: number }} props
  */
-function Illustrated({ id, parts, images, width, onTap }) {
+function Illustrated({ id, parts, images, width, onTap, said }) {
   const [loaded, setLoaded] = useState(images ?? transcript.value?.reports?.[id] ?? knownImages.get(id));
   useEffect(() => {
     if (!loaded)
@@ -104,17 +104,17 @@ function Illustrated({ id, parts, images, width, onTap }) {
   }
   for (const n of remaining) add(n, "");
   flush();
-  return html`<div class="illustrated" aria-busy=${!loaded}>${blocks}
+  return html`<div class="illustrated" data-said=${said} aria-busy=${!loaded}>${blocks}
     ${!loaded && !parts.some((p) => p.number) && html`<div class="imgmark">Loading images…</div>`}
     ${loaded?.length === 0 && html`<a class="imgmark" href=${"/?r=" + id} target="_blank" rel="noopener" onClick=${(/** @type {Event} */ e) => e.stopPropagation()}>Images unavailable · Open report</a>`}
   </div>`;
 }
 
-/** @param {{ text: string, width: number, onTap?: OnTap }} props */
-export function Doc({ text, width, onTap }) {
+/** @param {{ text: string, width: number, onTap?: OnTap, said?: number }} props `said`: its turn, for Find (find.js) */
+export function Doc({ text, width, onTap, said }) {
   const report = useMemo(() => reportParts(text, location.origin), [text]);
-  if (!report) return html`<${Prose} text=${text} width=${width} onTap=${onTap}/>`;
-  return html`<${Illustrated} key=${report.id} id=${report.id} parts=${report.parts} width=${width} onTap=${onTap}/>`;
+  if (!report) return html`<${Prose} text=${text} width=${width} onTap=${onTap} said=${said}/>`;
+  return html`<${Illustrated} key=${report.id} id=${report.id} parts=${report.parts} width=${width} onTap=${onTap} said=${said}/>`;
 }
 
 /** @param {{ id: string, report: import("../../types").ReportResponse }} props */

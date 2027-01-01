@@ -337,6 +337,8 @@ async function answer(text: string): Promise<void> {
   const replies = [...text.matchAll(/Reply with just:? (\w+)/g)].map((m) => m[1]!);
   const line = text.match(/Reply with exactly this line: (.+)$/m);
   if (line) replies.push(line[1]!);
+  const page = text.match(/Reply with exactly this text:\n([\s\S]+)$/);
+  if (page) replies.push(page[1]!);
   const bash = text.match(/exactly this Bash command( in the background)?: (.+)$/m);
   const question = text.match(/question "(.+?)" with options (.+?)\./);
   if (bash) return runBash(bash[2]!, !!bash[1]);

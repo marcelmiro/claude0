@@ -30,6 +30,15 @@ import { startSandbox, until, type ClaudeSession, type Sandbox } from "./sandbox
 
 const say = (word: string) => `Reply with just: ${word}`;
 const THINK = "Think until I stop you.";
+/** Replies longer than a screen, each with a first paragraph and a closing line. */
+async function reports(s: ClaudeSession, ...words: string[]) {
+  for (const w of words) {
+    const rows = Array.from({ length: 40 }, (_, i) => `${w} row ${i}`).join("\n\n");
+    const text = `${w} is done.\n\n${rows}\n\nNeeds you: **Merge ${w}?** Merge it (I recommend yes)`;
+    await s.message(`Reply with exactly this text:\n${text}`);
+    await s.says(`assistant: ${text}`);
+  }
+}
 const COLOUR = 'Ask me one question "Which colour?" with options Red, Green, Blue.';
 const BOX = ".screen.detail textarea";
 const SEND = '[aria-label="Send"]:not([aria-disabled])'; // not while the message before is on its way
@@ -884,7 +893,7 @@ describe("the keyboard, on a Mac", () => {
       "/dictation/clean": { ok: true, text: say("SPOKEN") },
     });
     await p.sees('[aria-label^="Dictate"]');
-    await p.press("Space", '"Hello.', "Meta+d");
+    await p.press("Space", '"Hello.', "Meta+t");
     await p.sees(".taketime", "0:01"); // under half a second counts as a mis-tap
     await p.press("Enter", "Enter");
     await p.is("the words in the box", `document.querySelector("${BOX}").value === "Hello. ${say("SPOKEN")}"`);
@@ -1060,7 +1069,7 @@ describe("the keyboard, on a Mac", () => {
     );
     await p.press("Meta+Shift+g");
     await p.sees(".toast", "No pull request yet");
-    await p.press("Meta+f", "Meta+p", "Meta+j", "Meta+t", "Meta+Shift+n", "Meta+h");
+    await p.press("Meta+p", "Meta+j", "Meta+l", "Meta+Shift+n", "Meta+h");
     await p.is("only ⌘H left to the browser", `window.left.join() === "h"`);
   });
 
@@ -1088,7 +1097,7 @@ describe("the keyboard, on a Mac", () => {
     await p.gone(".pm-stage");
   });
 
-  scenario("⌘W is the background work, never the window, and ⌘F stands on Fork without starting one", async () => {
+  scenario("⌘W is the background work, never the window, and ⌘D stands on Fork without starting one", async () => {
     const s = await box.open();
     const p = await screen(s);
     await p.run(
@@ -1096,11 +1105,11 @@ describe("the keyboard, on a Mac", () => {
     );
     await p.press("Meta+w");
     await p.sees(".toast", "No background work");
-    await p.press("Meta+f");
+    await p.press("Meta+d");
     await p.is("Fork lit", `!!document.querySelector(".pm-glow.pm-shown") && !!document.querySelector('.pm-row[data-item="fork"]')`);
     await p.press("Meta+w"); // no such row in this menu
     await p.gone(".pm-stage");
-    await p.is("both ours", `window.kept.join() === "wtrue,ftrue,wtrue"`);
+    await p.is("both ours", `window.kept.join() === "wtrue,dtrue,wtrue"`);
   });
 
   scenario("a reload keeps the place in a reply, the end when it was there, and the files in the box", async () => {
@@ -1156,6 +1165,9 @@ describe("the keyboard, on a Mac", () => {
         await Bun.sleep(900);
       };
       await p.sees(REPLY, "Third299.");
+      await p.run(
+        `for (const words of ["Done.", "First0."]) [...document.querySelectorAll(".report.folded")].find((r) => r.textContent.includes(words)).querySelector(".foldbtn").click()`,
+      );
       await p.sees(".wfold", "step");
       await p.run(`document.querySelector(".wfold:not(.still)").click()`);
       await p.sees(".wfold-wrap.open");
@@ -1169,6 +1181,7 @@ describe("the keyboard, on a Mac", () => {
       await again();
       expect(Math.abs(Number(await p.run(at)) - left)).toBeLessThan(3);
       await p.sees(".wfold-wrap.open");
+      await p.is("the same reports open", `document.querySelectorAll(".report.open").length === 2`);
 
       await p.press("Meta+g");
       await p.sees('.page[data-page="files"]');
@@ -1395,6 +1408,54 @@ describe("the keyboard, on a Mac", () => {
     }
   });
 
+  scenario("K and l open an older report, h folds it, and ⌃O goes back to where it was left", async () => {
+    const s = await box.open();
+    await reports(s, "FIRST", "SECOND", "THIRD");
+    const p = await screen(s);
+    await p.is("only the newest whole", `document.querySelectorAll(".report.folded").length === 2`);
+    const top = `(() => { const t = document.querySelector(".scroll.thread"); return Math.round(t.scrollHeight - t.scrollTop - t.clientHeight); })()`; // from the end: earlier turns still come in above
+    const left = Number(await p.run(top));
+    const marked = (what: string, words: string, where: string) =>
+      p.is(what, `document.querySelector("[data-cur]${where}")?.textContent.startsWith("${words}") ?? false`);
+    await p.press("G", "K", "K");
+    await marked("the second message", "Reply with exactly", ".bubble.user");
+    await p.press("l");
+    await p.is("its report whole", `document.querySelector(".report.open")?.textContent.includes("SECOND row 30")`);
+    await marked("its first line", "SECOND", "");
+    await p.press("j", "h");
+    await p.is("folded again", `!document.querySelector(".report.open")`);
+    await marked("it, folded", "SECOND", ".report");
+    await p.press("Control+o");
+    await p.is("where it was left", `Math.abs(${top} - ${left}) < 3`);
+  });
+
+  scenario("⌘F finds what was said, opens the report it is in, and leaves the keys there", async () => {
+    const s = await box.open();
+    await reports(s, "FIRST", "SECOND", "THIRD");
+    const p = await screen(s);
+    await p.is("the older ones folded", `document.querySelectorAll(".report.folded").length === 2`);
+    await p.press("Space", '"draft', "Meta+f", '"first row 20');
+    await p.sees(".find-at", "2 of 2"); // in the message too, which quotes it
+    const lit = `[...(CSS.highlights.get("found-now") ?? [])][0]`;
+    await p.is(
+      "the match lit in its open report",
+      `${lit}?.toString() === "FIRST row 20" && !!${lit}.startContainer.parentElement.closest(".report.open")`,
+    );
+    await p.is("on screen", `(() => { const r = ${lit}.getBoundingClientRect(); return r.top > 60 && r.bottom < innerHeight - 80; })()`);
+    await p.press("Enter");
+    await p.sees(".find-at", "1 of 2");
+    await p.is("its report folded as Find moves on", `!document.querySelector(".report.open")`);
+    await p.press("Shift+Enter");
+    await p.is("open again", `!!${lit}?.startContainer.parentElement.closest(".report.open")`);
+    await p.press("Escape");
+    await p.gone(".findcard");
+    await p.is("the mark where the match was", `document.querySelector("[data-cur]")?.textContent.includes("FIRST row 20")`);
+    await p.is("its report still open", `!!document.querySelector(".report.open")`);
+    await p.is("the draft kept", `document.querySelector("${BOX}").value === "draft"`);
+    await p.press("Meta+f", '"nowhere to be found');
+    await p.sees(".find-at", "None");
+  });
+
   scenario("allowing Claude to snooze itself goes back to the session before it, and Undo comes back", async () => {
     const [a, b] = await Promise.all([box.open(), box.open()]);
     await a.message(say("STAYS"));
@@ -1532,11 +1593,11 @@ describe("the keyboard, on a Mac", () => {
     await p.run(
       `window.asked = []; const real = window.fetch; window.fetch = (u, o) => (/fork$/.test(String(u)) ? (window.asked.push(String(u)), Promise.reject(new Error("not here"))) : real(u, o))`,
     );
-    await p.press("Meta+f");
+    await p.press("Meta+d");
     await p.sees('.pm-row[data-item="fork"]');
     await p.press("Escape");
     expect(await p.run("window.asked.length")).toBe(0);
-    await p.press("f");
+    await p.press("d");
     await p.is("a fork asked for", `window.asked.length === 1 && window.asked[0].includes("${s.id}")`);
   });
 

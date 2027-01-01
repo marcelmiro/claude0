@@ -1661,6 +1661,158 @@ html.desk .newsession :is(.nsmain, .nsdisc, .nswt):hover {
   color: var(--peach);
   font-weight: 650;
 }
+/* --- an older report (report.js, `Report`) ---
+   Its first paragraph as it was, and its closing line in the quiet type of what is over: peach is for the question
+   that is still open. */
+.report {
+  position: relative;
+  min-width: 0;
+}
+.report.folded {
+  margin-bottom: 32px;
+  cursor: pointer;
+}
+html:not(.desk) .report.folded:active {
+  opacity: 0.5;
+}
+:is(.detail, .subagent-view) .report.folded .bubble.md.doc {
+  margin: 4px 0 0;
+  cursor: inherit;
+}
+.report.folded .opens p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+:is(.detail, .subagent-view) .report.folded .closes .bubble.md.doc {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+:is(.detail, .subagent-view) .report.folded .closes .bubble.md.doc :is(p, p.needs) {
+  margin: 0;
+  color: inherit;
+  font-weight: 400;
+}
+:is(.detail, .subagent-view) .report.folded .closes .bubble.md.doc strong {
+  color: var(--doc-fg);
+  font-weight: 550;
+}
+:is(.detail, .subagent-view) .report.folded .closes .bubble.md.doc code {
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+}
+/* One on the first line, and on the last once it is open: where its reader is when done. */
+.foldbtn {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 44px;
+  height: 44px;
+  padding: 0 1px 0 0;
+  background: none;
+  border: 0;
+  color: var(--muted);
+}
+.foldbtn .chev {
+  margin: 0;
+}
+.foldbtn.start {
+  top: -6px;
+}
+.foldbtn.end {
+  bottom: 21px;
+}
+.report.open > .foldbtn {
+  color: var(--fg);
+}
+.foldbtn:active {
+  background: none;
+  opacity: 0.5;
+}
+.report:is(.open, .folded) .doc > p:is(:first-child, :last-child) {
+  padding-right: 28px;
+}
+/* beside the column, where there is room for it: the text then breaks where it always did */
+html.wide .detail .foldbtn {
+  right: -36px;
+}
+html.wide .detail .report:is(.open, .folded) .doc > p:is(:first-child, :last-child) {
+  padding-right: 0;
+}
+html.desk :is(.report.folded:hover > .foldbtn, .foldbtn:hover) {
+  color: var(--fg);
+}
+
+/* --- Find (find.js) --- */
+.findcard {
+  position: fixed;
+  left: auto;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  width: min(100% - 16px, 360px);
+  padding: 4px 4px 4px 14px;
+  color: var(--fg);
+  font: 16px/24px var(--sans);
+  -webkit-tap-highlight-color: transparent;
+}
+.findcard .pm-input {
+  margin-left: 10px;
+  color: var(--fg);
+  font-weight: 400;
+}
+.find-at {
+  flex: none;
+  padding: 0 4px 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.findcard button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 40px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--menu-round);
+  color: var(--muted);
+}
+html.desk .findcard {
+  font-size: 15px;
+}
+html.desk .findcard button {
+  width: 30px;
+  height: 32px;
+}
+html.desk .findcard button:not(:disabled):hover {
+  background: var(--menu-lit);
+  color: var(--fg);
+}
+.findcard button:disabled {
+  color: var(--dim);
+}
+.findcard button svg {
+  width: 18px;
+  height: 18px;
+}
+::highlight(found) {
+  background-color: rgba(255, 167, 100, 0.3);
+}
+::highlight(found-now) {
+  background-color: #ffc799;
+  color: #101010;
+}
 /* --- type ---
    One size for what is read (messages, replies, questions and answers): 15 on every device. Around
    it 14, 13 and 12; headings stand apart. The code font is for code only. */

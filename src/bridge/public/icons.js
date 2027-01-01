@@ -11,6 +11,7 @@ export const ICONS = {
   block: '<path d="M7 3.5h10M7 20.5h10M8 3.5v3c0 2.6 4 3.2 4 5.5s-4 2.9-4 5.5v3M16 3.5v3c0 2.6-4 3.2-4 5.5s4 2.9 4 5.5v3"/>',
   fork: '<circle cx="7" cy="5.5" r="2"/><circle cx="17" cy="5.5" r="2"/><circle cx="12" cy="18.5" r="2"/><path d="M7 7.5V9a3 3 0 0 0 3 3h4a3 3 0 0 0 3-3V7.5M12 12v4.5"/>',
   files: DOC + '<path d="M12 8.5v5M9.5 11h5M9.5 16.5h5"/>',
+  find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   work: '<path d="M3.5 12h4l2.5-6.5 4.5 13 2.5-6.5h3.5"/>',
   model: '<path d="M4.5 8h8M17.5 8h2M4.5 16h2M11.5 16h8"/><circle cx="15" cy="8" r="2.5"/><circle cx="9" cy="16" r="2.5"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',

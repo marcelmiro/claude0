@@ -33,11 +33,12 @@ import { copyImage, copyText } from "./clipboard.js";
 import { liveComposer } from "./dictation.js";
 import { flashNotice, notify } from "./feedback.js";
 import { mustHold, remindHold, startHold } from "./hold.js";
+import { closeFind, findOpen, inFind, leftFind, openFind } from "./find.js";
 import { closeRepos, openHistory } from "./history.js";
 import { lightboxKey } from "./lightbox.js";
 import { openNewSession } from "./new-session.js";
 import { still } from "./pages.js";
-import { underBox } from "./reading-position.js";
+import { readingMark, underBox } from "./reading-position.js";
 import { showPrs } from "./pr.js";
 import { menuKey, menuTakes } from "./press-menu.js";
 import { openMenuFrom, openMessageMenu, pressOn, runLetter } from "./session-menu.js";
@@ -166,7 +167,7 @@ function listKey(e) {
     return false;
   }
   const s = sessionOf(row);
-  if (/^[esubfy]$/.test(e.key)) return (s && runLetter(e.key, s, row ?? null, e), true); // G, W and M are the open session's
+  if (/^[esubdy]$/.test(e.key)) return (s && runLetter(e.key, s, row ?? null, e), true); // F, G, W and M are the open session's
   switch (e.key) {
     case "j":
       return (moveInList(1), true);
@@ -207,14 +208,16 @@ function showList() {
 
 // --- the messages ------------------------------------------------------------------------
 const BLOCKS =
-  ".bubble.user, .bubble.md, .himg, .report-figures figure, .bang-cmd, .qa-a, .tm-head, .wfold, .live-tap, .earlier-row, .step-head, .step-calls .tool, .compact-top, .decision, .handoff, .failed-send";
+  ".report.folded, .bubble.user, .bubble.md, .himg, .report-figures figure, .bang-cmd, .qa-a, .tm-head, .wfold, .live-tap, .earlier-row, .step-head, .step-calls .tool, .compact-top, .decision, .handoff, .failed-send";
 /** What opens and closes, and the element that carries `.open`. */
 const FOLDS =
-  ":is(.wfold, .live-tap):not(.still), .earlier-row, .step:not(.still) > .step-head, .step-calls:not(.only) .tool, .compact-top, .tm-head, .bang-cmd.more";
+  ".report.folded, :is(.wfold, .live-tap):not(.still), .earlier-row, .step:not(.still) > .step-head, .step-calls:not(.only) .tool, .compact-top, .tm-head, .bang-cmd.more";
 const blocks = () =>
   all(BLOCKS, thread() ?? document.createElement("i"))
     .filter((el) => !el.parentElement?.closest(BLOCKS) && el.offsetParent)
     .flatMap((el) => (el.matches(".bubble.md") ? partsOf(el) : [el]));
+/** The older report of the exchange an element is in. @param {HTMLElement} el */
+const reportOf = (el) => all(".report:is(.folded, .open)", el.closest(".ex") ?? el)[0] ?? null;
 const HEADING = /^H[1-6]$/;
 /** A reply is read a paragraph, a list, a table or a code block at a time; a heading goes with what is under it. @param {HTMLElement} reply */
 function partsOf(reply) {
@@ -351,8 +354,27 @@ function reveal(el, dir, fast) {
   else if (box.bottom > view.bottom || tall) glide(box.bottom - view.bottom, fast);
   standOnBlock(el);
 }
-/** From one of the user's own messages to the next. @param {number} dir */
-function moveByPrompt(dir) {
+/** What was being read before a jump (K, J, g, G, Find), for ⌃O; at the thread's end, no element. @type {{ el: Element | null, top: number } | null} */
+let before = null;
+let jumpedAt = -1; // where K or J last went, so that the next one from there keeps the first place
+/** @param {boolean} [again] one of several in a row */
+function leaving(again = false) {
+  const root = thread();
+  if (!root || (again && Math.abs(root.scrollTop - jumpedAt) < 4)) return;
+  const mark = readingMark(root);
+  const end = root.scrollHeight - root.scrollTop - root.clientHeight < 2;
+  before = mark && { el: end ? null : mark.el, top: mark.el.getBoundingClientRect().top };
+}
+function goBackTo() {
+  const was = before;
+  if (!was || was.el?.isConnected === false) return;
+  leaving();
+  glide(was.el ? was.el.getBoundingClientRect().top - was.top : 1e7);
+  unmark();
+}
+/** From one of the user's own messages to the next. @param {number} dir @param {boolean} [fast] */
+function moveByPrompt(dir, fast) {
+  leaving(true);
   const own = blocks().filter((el) => el.matches(".bubble.user"));
   onScreen(dir);
   const from = standing();
@@ -360,12 +382,14 @@ function moveByPrompt(dir) {
   const after = (/** @type {Element} */ el) => !!(from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
   const next = dir > 0 ? own.find(after) : own.findLast((el) => el !== from && !after(el));
   if (!next) return goToEnd(dir);
-  glide(boxOf(next).top - windowFor(next).top);
+  glide(boxOf(next).top - windowFor(next).top, fast);
+  jumpedAt = gliding?.to ?? thread()?.scrollTop ?? -1;
   standOnBlock(next);
 }
 /** @param {number} dir */
 function goToEnd(dir) {
   const list = blocks();
+  leaving();
   glide(dir * 1e7);
   standOnBlock(dir > 0 ? list.at(-1) : list[0]);
 }
@@ -416,8 +440,20 @@ function copyHighlighted() {
   else void copyText(el.matches("pre, code") ? el.textContent : (all(".bang-line", el)[0] ?? el).innerText);
   return true;
 }
+/** Folds or unfolds an older report, and stands on its first line. @param {HTMLElement} report */
+function turnReport(report) {
+  all(".foldbtn.start", report)[0]?.click();
+  drawn(() => {
+    if (!report.isConnected || (place !== "messages" && !inBox())) return;
+    const at = report.matches(".folded") ? report : blocks().find((el) => report.contains(el));
+    if (at && !inView([at]).length)
+      reveal(at, 1); // under a long message
+    else standOnBlock(at);
+  });
+}
 /** @param {HTMLElement} el */
 function toggle(el) {
+  if (el.matches(".report")) return turnReport(el);
   el.click();
   drawn(() => block === el && el.isConnected && (place === "messages" || inBox()) && standOnBlock(el)); // unless the next key already moved on
 }
@@ -431,6 +467,8 @@ function messagesKey(e) {
     return (startHold(button, { code: e.code }), true);
   }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") return (moveInMessages(e.key === "ArrowDown" ? 1 : -1, e.repeat), true);
+  if (e.ctrlKey && /^[duo]$/.test(e.key) && !inBox())
+    return (e.key === "o" ? goBackTo() : glide((thread()?.clientHeight ?? 0) * (e.key === "d" ? 0.5 : -0.5), e.repeat), true);
   if (e.ctrlKey && !/^[hjkl]$/.test(e.key)) return false;
   if (/^[hl]$/.test(e.key) && !onScreen(1)) return true;
   const el = standing();
@@ -441,19 +479,26 @@ function messagesKey(e) {
     case "k":
       return (moveInMessages(-1, e.repeat), true);
     case "J":
-      return (moveByPrompt(1), true);
+      return (moveByPrompt(1, e.repeat), true);
     case "K":
-      return (moveByPrompt(-1), true);
+      return (moveByPrompt(-1, e.repeat), true);
     case "g":
       return (goToEnd(-1), true);
     case "G":
       return (goToEnd(1), true);
-    case "l":
-      return (fold && !isOpen(fold) ? toggle(fold) : moveInside(1), true);
+    case "l": {
+      const report = el?.matches(".bubble.user") ? reportOf(el) : null;
+      if (report?.matches(".folded")) turnReport(report);
+      else if (fold && !isOpen(fold)) toggle(fold);
+      else moveInside(1);
+      return true;
+    }
     case "h": {
       if (moveInside(-1)) return true;
       if (fold && isOpen(fold)) return (toggle(fold), true);
       const head = el && headOf(el);
+      const report = el && !head ? reportOf(el) : null;
+      if (report?.matches(".open")) turnReport(report);
       return (head && reveal(head, -1), true);
     }
     case "Enter":
@@ -556,6 +601,7 @@ function closePage() {
 /** @returns {boolean} false when nothing was open */
 function closeTop() {
   if (menuText.value) menuText.value = null;
+  else if (findOpen()) closeFind();
   else if (lightbox.value) lightbox.value = null;
   else if (closePage()) return true;
   else if (place === "list" && picking()) {
@@ -641,13 +687,15 @@ function commandKey(e) {
     case ".":
       return (openMenuFrom(s, menuFrom(), { row: firstOf(s) }), true);
     case "f":
-      // Not at once: a hand looking for find would start a session.
+      return (openFind(), true);
+    case "d":
+      // Not at once: it starts a session, and a browser bookmarks with it.
       return (openMenuFrom(s, menuFrom(), { row: "fork" }), true);
     case "w":
       return (toggleWork(), true);
     case "m":
       return (runOpen("m"), true);
-    case "d":
+    case "t":
       return (dictate(), true);
     case "g":
       return (toggleFiles(), true);
@@ -708,7 +756,7 @@ function strayTyping(e) {
 }
 
 let taken = ""; // the last key handled: held down, it must not go on to what the first press opened
-const REPEATS = /^([jk]|ArrowUp|ArrowDown)$/;
+const REPEATS = /^([jkdu]|[JK]|ArrowUp|ArrowDown)$/;
 /**
  * What the browser or macOS would do with a key that has no use here: find, print, save, bookmark, downloads, a new tab
  * or window, minimize, close the window. Asked last, so a key of ours does nothing where it doesn't apply.
@@ -720,14 +768,15 @@ function onKey(e) {
   if (e.isComposing || e.altKey || /^(Meta|Control|Shift|Alt|CapsLock)$/.test(e.key)) return false;
   if (taken && e.repeat && e.code === taken && !REPEATS.test(e.key)) return true;
   if (lightbox.value && e.key !== "Escape") return lightboxKey(e) || !e.metaKey;
+  if (inFind()) return e.metaKey && !e.ctrlKey && !/^[acvxz]$/i.test(e.key) && commandKey(e);
   if (strayTyping(e)) return true;
   if (closeRepos.value) return e.key === "h" ? (closeRepos.value(), true) : menuKey(e);
   if (menuText.value && (!e.metaKey || menuTakes(e))) return menuKey(e);
   if (sessionMenu.value) {
     if (!e.metaKey || menuTakes(e)) return menuKey(e);
     if (e.shiftKey && /^g$/i.test(e.key) && menuStep.value.page === "prs") return ((sessionMenu.value = null), true);
-    if (/^[bgkmnw[\]]$/i.test(e.key)) sessionMenu.value = null;
-    else return (e.key === "." && (sessionMenu.value = null), /^[.esd]$/.test(e.key));
+    if (/^[bfgkmnw[\]]$/i.test(e.key)) sessionMenu.value = null;
+    else return (e.key === "." && (sessionMenu.value = null), /^[.est]$/.test(e.key));
   }
   if (e.metaKey) return !e.ctrlKey && commandKey(e);
   if (e.key === "Tab" && !e.shiftKey && place !== "list" && liveComposer.fill?.()) return true;
@@ -891,6 +940,14 @@ if (typeof document !== "undefined") {
     });
   });
 
+  leftFind.from = leaving;
+  // Out of Find's field the keys go on from the match.
+  leftFind.on = (el) => {
+    if (!wide.value) return;
+    place = "messages";
+    const at = el && blockOf(el);
+    drawn(() => (at?.isConnected ? standOnBlock(at) : goToMessages()));
+  };
   afterLeaving.step = (id) => {
     if (place !== "list" || listId !== id) return;
     const rows = listRows();

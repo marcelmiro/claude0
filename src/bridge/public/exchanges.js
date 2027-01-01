@@ -9,12 +9,13 @@
  *   one Claude turn: `body` minus its trailing reply splits into `work` (folds) and `convo`
  *   (stays visible); `start`/`end` in epoch ms
  * @typedef {{ prompt: Item | null, body: Item[], segs: Seg[], work: Item[], reply: string,
- *   start: number }} Exchange
- *   `reply`: the newest seg's that has one; `start` in epoch ms
+ *   start: number, lastWords: Item | null }} Exchange
+ *   `reply`: the newest seg's that has one; `start` in epoch ms; `lastWords`: without a reply, because the user wrote
+ *   again while Claude worked, the note they had last read
  */
 
 // Never folds: an answered question, a failed background notice, and every user turn with something in
-// it (a message sent mid-turn, a teammate's report, a `!` command, an interrupt, a compaction).
+// it (a teammate's report, a `!` command, an interrupt, a compaction).
 const isConvo = (/** @type {Turn} */ t) =>
   t.role === "user"
     ? !!(t.bash || t.teammate || (t.content || []).length || t.taskFailed)
@@ -82,7 +83,7 @@ export function exchanges(items, isPrompt) {
     if (opens || !groups.length) groups.push({ prompt: opens ? it : null, body: [] });
     if (!opens) groups.at(-1)?.body.push(it);
   });
-  return groups.map(({ prompt, body }) => {
+  return groups.map(({ prompt, body }, n) => {
     /** @type {Seg[]} */
     const segs = [];
     let label = prompt ? prompt.turn.turnIndex : undefined;
@@ -104,13 +105,16 @@ export function exchanges(items, isPrompt) {
     });
     if (body.length > from || !segs.length) segs.push(seg(body.slice(from), start));
     const work = segs.flatMap((s) => s.work);
+    const reply = segs.findLast((sg) => sg.reply)?.reply ?? "";
+    const cutIn = !reply && !!groups[n + 1]?.prompt?.turn.queued;
     return {
       prompt,
       body,
       segs,
       work,
-      reply: segs.findLast((sg) => sg.reply)?.reply ?? "",
+      reply,
       start: segs[0]?.start ?? NaN,
+      lastWords: (cutIn && body.findLast((it) => noteOf(it.turn))) || null,
     };
   });
 }
@@ -196,11 +200,14 @@ export function reportKey(ex) {
   return `${last?.turn.at || ""}:${(hash >>> 0).toString(36)}`;
 }
 
-/** The user's own words or act in the middle of a prompt: a message, an answer, a `!` command, a stop. */
+/** The user's own words or act in the middle of a prompt: an answer, a `!` command, a stop. */
 const byUser = (/** @type {Turn} */ t) =>
   t.role === "user"
     ? !!t.bash || (!t.teammate && !t.compactSummary && !t.taskFailed && (t.content || []).length > 0)
     : (t.content || []).some((b) => b.type === "tool_use" && b.qa);
+
+/** What an older exchange shows besides its message and its report's first and last lines. @param {Turn} t */
+export const staysInView = (t) => byUser(t) && !t.compactSummary;
 
 /**
  * The turns with something to show, in runs. The replies before the newest fold; what the user said between
@@ -259,12 +266,14 @@ export function waitedWithin(spans, from, to) {
 }
 
 /**
- * A numbered teammate delivery or autocompaction stays inside the exchange (`startsSeg` places it);
- * unnumbered ones, on a transcript older than Claude Code's turn numbers, open one.
+ * A message sent while Claude works opens one as well: under the message before it stands what Claude had
+ * said by then, and what comes after answers both. A numbered teammate delivery or autocompaction stays inside the
+ * exchange (`startsSeg` places it); unnumbered ones, on a transcript older than Claude Code's turn numbers, open one.
  * @param {Turn} t @param {(t: Turn) => boolean} isPrompt
  */
 export function startsExchange(t, isPrompt) {
   if (t.compactSummary) return t.turnIndex === undefined || !!(t.compact && t.compact.command);
+  if (t.queued && !t.teammate) return t.role === "user" && (t.content || []).length > 0;
   return !!t.command || (isPrompt(t) && !(t.teammate && t.turnIndex !== undefined));
 }
 
