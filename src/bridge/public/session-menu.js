@@ -2,7 +2,18 @@
 // keyboard. press-menu.js draws it, where it was asked for.
 import { effect, untracked } from "@preact/signals";
 import { MODEL_OPTS } from "/models.js";
-import { filesView, menuStep, menuText, openMenu, selectedId, sessionMenu, sessions, showAgents, transcript } from "./state.js";
+import {
+  openSession,
+  filesView,
+  menuStep,
+  menuText,
+  openMenu,
+  selectedId,
+  sessionMenu,
+  sessions,
+  showAgents,
+  transcript,
+} from "./state.js";
 import { archiveSession, blockSession, configured, forkSession, rewind, setConfig, snoozeSession, canPutBack, putBack } from "./actions.js";
 import { backgroundWork, hasWork } from "./agents.js";
 import { copyText } from "./clipboard.js";
@@ -11,7 +22,8 @@ import { openLink } from "./links.js";
 import { prList } from "./pr.js";
 import { holdLit, openPressMenu } from "./press-menu.js";
 import { openFind } from "./find.js";
-import { listTitle, losesWork } from "./session-format.js";
+import { isAway, listTitle, losesWork } from "./session-format.js";
+import { stripAttachmentPrefix } from "/message-text.js";
 import { configLabel, EFFORT_OPTS, SNOOZE_PRESETS } from "./sheets.js";
 import { repoLabel } from "./rows.js";
 
@@ -164,29 +176,30 @@ function openSessionMenu(s, closed) {
 
 /** @param {NonNullable<typeof menuText.value>} m @param {() => void} closed */
 function openMessage(m, closed) {
-  const status = sessions.value.find((s) => s.id === selectedId.value)?.status;
+  const s = openSession();
+  const status = s?.status;
   const mine = !m.assistant && !m.copyOnly;
   const busy = status === "running" || status === "waiting";
-  const can = mine && !busy && (m.upCount ?? 0) > 0;
+  const away = !s || isAway(s); // no Claude to take it back
+  const was = mine && (m.upCount ?? 0) > 0;
+  const can = was && !busy && !away;
   /** @param {import("../../types").RewindRequest["mode"]} mode */
   const to = (mode) => () => void rewind(m, mode);
   const note =
-    m.note ??
-    (can
-      ? "A rewind removes everything after this message, and puts it back in the box to edit."
-      : mine && busy
-        ? "It can be rewound to once Claude has stopped."
-        : "");
+    m.note ?? (mine && busy ? "It can be edited once Claude has stopped." : was && away ? "Restore the session to edit from here." : "");
   /** @type {Action[]} */
   const actions = [
     ...(m.can ?? []).map((i) => ({ ...i, run: () => void i.run() })),
-    ...(m.text ? [{ id: "copy", key: "y", label: "Copy", run: () => void copyText(m.text) }] : []),
-    ...(can ? [{ id: "rewind", key: "r", label: "Rewind to here", hold: true, run: to("conversation") }] : []),
-    ...(can && m.canCode
-      ? [{ id: "rewind-files", key: "f", label: "Rewind, and undo the file changes", hold: true, run: to("both") }]
+    ...(m.text
+      ? [{ id: "copy", key: "y", label: "Copy", run: () => void copyText(m.assistant ? m.text : stripAttachmentPrefix(m.text)) }]
       : []),
+    ...(can ? [{ id: "rewind", key: "e", label: "Edit from here", hold: true, run: to("conversation") }] : []),
+    ...(can && m.canCode ? [{ id: "rewind-files", key: "f", label: "Edit, and undo file changes", hold: true, run: to("both") }] : []),
   ];
-  return openPressMenu({ title: null, actions, note }, hostOf("bubble", press.on?.closest(".bubble"), closed));
+  return openPressMenu(
+    { title: null, actions, note, holdWhy: can ? "It removes everything after this message." : "" },
+    hostOf("bubble", press.on?.closest(".bubble"), closed),
+  );
 }
 
 /** Shows `open`'s menu for as long as `asked` holds something. @template T @param {import("@preact/signals").Signal<T | null>} asked @param {(what: T, closed: () => void) => () => void} open */

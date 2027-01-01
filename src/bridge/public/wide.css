@@ -1685,6 +1685,10 @@ html:not(.desk) .report.folded:active {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
+/* what Claude had last said as it was interrupted: on the way to an answer, not one */
+:is(.detail, .subagent-view) .report.folded.note .bubble.md.doc {
+  color: var(--muted);
+}
 :is(.detail, .subagent-view) .report.folded .closes .bubble.md.doc {
   margin-top: 8px;
   color: var(--muted);
@@ -1729,6 +1733,13 @@ html:not(.desk) .report.folded:active {
 .foldbtn.end {
   bottom: 21px;
 }
+.foldbtn.end .chev.open {
+  margin-bottom: 0;
+  transform: rotate(-135deg);
+}
+.report:has(> .doc > :only-child) > .foldbtn.end {
+  display: none; /* one paragraph: its first line is enough */
+}
 .report.open > .foldbtn {
   color: var(--fg);
 }
@@ -1736,32 +1747,49 @@ html:not(.desk) .report.folded:active {
   background: none;
   opacity: 0.5;
 }
-.report:is(.open, .folded) .doc > p:is(:first-child, :last-child) {
+/* its room, kept in the newest report too: a newer one arriving gives it the arrows, and must not break its lines anew */
+.reports :is(.ex > .doc, .report .doc) > :is(p, h1, h2, h3, h4, ul, ol):is(:first-child, :last-child) {
   padding-right: 28px;
-}
-/* beside the column, where there is room for it: the text then breaks where it always did */
-html.wide .detail .foldbtn {
-  right: -36px;
-}
-html.wide .detail .report:is(.open, .folded) .doc > p:is(:first-child, :last-child) {
-  padding-right: 0;
 }
 html.desk :is(.report.folded:hover > .foldbtn, .foldbtn:hover) {
   color: var(--fg);
 }
 
-/* --- Find (find.js) --- */
+/* --- Find (find.js) ---
+   The message box, for as long as it is open: same place, same shape. What was being written waits behind it. */
 .findcard {
-  position: fixed;
-  left: auto;
-  z-index: 60;
+  position: absolute;
+  z-index: 21;
+  left: var(--gut, 12px);
+  right: var(--gut, 12px);
+  bottom: var(--dock-gap);
   display: flex;
   align-items: center;
-  width: min(100% - 16px, 360px);
-  padding: 4px 4px 4px 14px;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 4px 0 16px;
+  background: var(--surface);
+  border: 1px solid var(--dim-text);
+  border-radius: 21px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
   color: var(--fg);
   font: 16px/24px var(--sans);
   -webkit-tap-highlight-color: transparent;
+}
+html.kbfit .findcard {
+  bottom: 8px;
+}
+.dock:has(> .findcard) :is(.askbelow, .composerwrap) {
+  visibility: hidden;
+}
+.dock:has(> .findcard) .composerwrap {
+  box-sizing: border-box;
+  height: 52px; /* a long draft gives its room back */
+  overflow: hidden;
+}
+/* no message box under it: it stands over the conversation's end */
+.detail > .dock.bare > .findcard {
+  bottom: max(16px, var(--safe-bottom));
 }
 .findcard .pm-input {
   margin-left: 10px;
@@ -1780,12 +1808,12 @@ html.desk :is(.report.folded:hover > .foldbtn, .foldbtn:hover) {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   padding: 0;
   background: none;
   border: 0;
-  border-radius: var(--menu-round);
+  border-radius: 16px;
   color: var(--muted);
 }
 html.desk .findcard {

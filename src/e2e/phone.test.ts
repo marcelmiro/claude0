@@ -345,7 +345,7 @@ scenario("a rewind from a message drops what came after and puts it back to edit
   }
   const p = await openOn(s);
   await p.hold(PROMPT, "DROPPED");
-  await p.hold(".pm-row", "Rewind to here");
+  await p.hold(".pm-row", "Edit from here");
   await p.typedIs(say("DROPPED"));
   await until("the later turn to go", async () => !(await p.text(PROMPT)).includes("DROPPED"));
   await until("the bridge to have it too", async () => !(await s.thread()).join().includes("DROPPED"));
@@ -729,6 +729,63 @@ scenario("only the newest reply shows, the ones before it a tap away; one being 
   await until("the one being read to stay", async () =>
     Bun.deepEquals(await reading(), { closed: ["ANSWER", "Noted."], open: ["ANSWER", "Noted."] }),
   );
+});
+
+scenario("an older exchange folds to the reply that answered it, and a note cut short folds too", async () => {
+  const s = await box.open();
+  await s.message(say("ANSWER"));
+  await s.says("assistant: ANSWER");
+  const p = await openOn(s);
+  await p.sees(REPLY, "ANSWER");
+  await until("the turn to be over", async () => (await s.row()).status === "ready");
+  await Bun.sleep(1000); // as above
+  const folded = (...turns: object[]) =>
+    p.run(`import("/state.js").then(async ({ transcript }) => {
+      const drawn = async () => {
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        return [...document.querySelectorAll(".ex:first-child .doc")].map((d) => d.textContent.trim());
+      };
+      const t = transcript.value;
+      const from = Date.parse(t.turns.at(-1).at);
+      const more = ${JSON.stringify(turns)}.map((turn, i) => ({ ...turn, at: new Date(from + (i + 1) * 1000).toISOString() }));
+      transcript.value = { ...t, turns: [...t.turns, ...more] };
+      await drawn();
+      document.querySelector(".report.open .foldbtn.start")?.click(); // just read, it is whole still
+      const closed = await drawn();
+      document.querySelector(".report.folded")?.click();
+      const open = await drawn();
+      document.querySelector(".report.open .foldbtn.start")?.click();
+      await drawn();
+      transcript.value = t;
+      await drawn();
+      return { closed, open };
+    })`);
+  const text = (role: string, words: string) => ({ role, content: [{ type: "text", text: words }] });
+  const woken = { role: "user", turnIndex: 1000, content: [], taskNotice: "bench" };
+  const next = { ...text("user", "Next"), turnIndex: 1001 };
+  const LATER = "Something else.\n\nDone: all of it";
+  await until("the answer, and how it was left", async () =>
+    Bun.deepEquals(await folded(woken, text("assistant", LATER), next, text("assistant", "NEXT")), {
+      closed: ["ANSWER", "Done: all of it"],
+      open: ["ANSWER", "Something else.\nDone: all of it"],
+    }),
+  );
+  const call = { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "true" } }] };
+  await until("the note Claude was cut short at", async () => {
+    const cut = { ...text("user", "And this"), queued: true };
+    const was = await p.run(`import("/state.js").then(async ({ transcript }) => {
+      const t = transcript.value;
+      const from = Date.parse(t.turns.at(-1).at);
+      const more = ${JSON.stringify([next, text("assistant", "Looking."), call, cut, text("assistant", "Both done.")])};
+      transcript.value = { ...t, turns: [...t.turns, ...more.map((turn, i) => ({ ...turn, at: new Date(from + (i + 1) * 1000).toISOString() }))] };
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+      const note = document.querySelector(".report.folded.note");
+      const out = [note?.textContent.trim(), !!note?.closest(".ex").querySelector(".wfold")];
+      transcript.value = t;
+      return out;
+    })`);
+    return Bun.deepEquals(was, ["Looking.", false]);
+  });
 });
 
 scenario("an older report opens where it is tapped and folds from its end, and one read whole folds only out of sight", async () => {

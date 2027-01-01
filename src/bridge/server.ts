@@ -69,7 +69,7 @@ import { scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan } from
 import { branchPullRequest, pullRequestInRepo, repoSlug } from "../core/pull-request";
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
-import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
+import { saveUploadedBytes, saveUploadedFile, uploadedFile } from "../core/uploads";
 import { pruneReports, readReport, reportImage } from "../core/report-images";
 import { exchanges } from "./public/exchanges.js";
 import { reportReply } from "./public/report-parts.js";
@@ -2366,6 +2366,23 @@ const PATTERN_ROUTES: { method: "GET"; path: RegExp; handle: (parts: PathParts, 
       // A ref names one record's block, which Claude Code never rewrites — cache for good.
       return new Response(img.bytes, {
         headers: { "content-type": img.mediaType, "cache-control": "private, max-age=31536000, immutable" },
+      });
+    },
+  },
+  // A file sent before, back in the message box of the one being edited. Never a page: only the app's fetch reads it.
+  {
+    method: "GET",
+    path: /^\/uploads\/([^/]+\/[^/]+)$/,
+    handle: async ([path]) => {
+      const file = await uploadedFile(path);
+      if (!file) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+      return new Response(file, {
+        headers: {
+          "cache-control": "private, no-store",
+          "content-disposition": "attachment",
+          "content-type": "application/octet-stream",
+          "x-content-type-options": "nosniff",
+        },
       });
     },
   },

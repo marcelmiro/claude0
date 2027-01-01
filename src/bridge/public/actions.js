@@ -1,6 +1,8 @@
 import { effect, signal } from "@preact/signals";
 import { formatWakeAbs, presetWakeAt } from "/wake-abs.js";
-import { afterLeaving, composerPrefill, launching, selectedId, sessions, takenBack, transcript, wide } from "./state.js";
+import { attachedFiles, stripAttachmentPrefix } from "/message-text.js";
+import { stageFiles, withUrls } from "./failed-sends.js";
+import { afterLeaving, attachments, composerPrefill, launching, selectedId, sessions, takenBack, transcript, wide } from "./state.js";
 import { slowTimeout } from "./net.js";
 import { flashError, notify } from "./feedback.js";
 import { postVerb } from "./request.js";
@@ -43,17 +45,40 @@ export async function action(
   return reply;
 }
 
+/** A message's images and files, read again so that it goes out whole. @param {string} sid @param {{ text: string, images?: string[] }} m */
+async function bringFiles(sid, m) {
+  const wanted = [
+    ...(m.images ?? []).map((src) => ({ kind: /** @type {const} */ ("image"), name: "image", src })),
+    ...attachedFiles(m.text).map(({ name, path }) => ({ kind: /** @type {const} */ ("file"), name, src: `/uploads/${path}` })),
+  ];
+  const found = await Promise.all(
+    wanted.map(async ({ kind, name, src }) => {
+      try {
+        const res = await fetch(src, { signal: slowTimeout() });
+        if (res.ok) return { kind, name, blob: await res.blob() };
+      } catch (err) {
+        traceCatch(err);
+      }
+      flashError(`Attach ${name} again: it couldn’t be read back`);
+      return null;
+    }),
+  );
+  const items = found.filter((a) => a !== null);
+  if (selectedId.value !== sid) stageFiles(sid, items);
+  else if (items.length) attachments.value = [...withUrls(items), ...attachments.value];
+}
 /**
  * The conversation is cut and the message back in the box at once: Claude's own menu, which the bridge
  * works through for this, takes a second or two.
- * @param {{ text: string, at?: string, upCount?: number }} m @param {RewindRequest["mode"]} mode
+ * @param {{ text: string, at?: string, upCount?: number, images?: string[] }} m @param {RewindRequest["mode"]} mode
  */
 export async function rewind(m, mode) {
   const sid = selectedId.value;
   if (!sid || m.upCount === undefined || !m.at) return;
   const cut = { sessionId: sid, at: m.at };
   takenBack.value = cut;
-  composerPrefill.value = { text: m.text, sessionId: sid, keepDraft: true };
+  composerPrefill.value = { text: stripAttachmentPrefix(m.text), sessionId: sid, keepDraft: true };
+  void bringFiles(sid, m);
   const ok = await action(sid, "rewind", { upCount: m.upCount, at: m.at, text: m.text, mode });
   if (!ok && takenBack.value === cut) takenBack.value = null;
 }

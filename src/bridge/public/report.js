@@ -499,24 +499,86 @@ function useReadWhole(k, older, at) {
 }
 
 const KEPT_IN = 60; // px from the thread's top
-/** The line a fold holds on to: the report's first paragraph, or its closing line. @param {HTMLElement} report @param {"start" | "end"} edge */
+/** What a fold holds on to: the first line of the report, or its last, in the exchange it is in. @param {HTMLElement} report @param {"start" | "end"} edge */
 function edgeOf(report, edge) {
-  const lines = [...report.querySelectorAll(".doc > p")];
+  const lines = [...(report.closest(".ex") ?? report).querySelectorAll(".report .doc > *")];
   const line = edge === "start" ? lines[0] : lines.at(-1);
   return line instanceof HTMLElement ? line : report;
 }
 
 /**
- * An exchange's newest reply. Once a newer report stands below, its first paragraph and closing line, and a tap
- * shows the rest between them: the line that was tapped stays where it is on screen.
- * @param {{ text: string, said: number | undefined, width: number, at: import("preact").RefObject<HTMLDivElement | null>, brief: ReturnType<typeof gist>, folded: boolean, onFold: (open: boolean) => void }} props
- *   `brief`: null while it is the newest
+ * The reply that answered the message: the first, unless the work went on after it. Later ones say what became of
+ * something else, as often as not.
+ * @param {Seg[]} segs
  */
-function Report({ text, said, width, at, brief, folded, onFold }) {
+function answerOf(segs) {
+  const said = segs.filter((sg) => sg.reply);
+  const [first] = said;
+  return said.length > 1 && first && !/^[*_]*Running/i.test(gist(first.reply)?.close ?? "") ? first : said.at(-1);
+}
+/** What an older exchange keeps in view: how its message was answered, and how it was left. @param {Seg | undefined} answer @param {Seg} newest */
+function briefOf(answer, newest) {
+  const left = gist(newest.reply);
+  const answered = answer && answer !== newest ? gist(answer.reply) : null;
+  return answered?.open ? { open: answered.open, close: left?.close ?? "" } : left;
+}
+
+/**
+ * A reply that can fold. `edges`: where it can be folded from, its first line, its last, or neither while it is the newest.
+ * @param {{ text: string, said: number | undefined, width: number, at?: import("preact").RefObject<HTMLDivElement | null>, edges: ("start" | "end")[], turn: (edge: "start" | "end") => void }} props
+ */
+const Report = ({ text, said, width, at, edges, turn }) => html`<div ref=${at} class=${`report${edges.length ? " open" : ""}`}>
+  <${Doc} key="whole" onTap=${assistantTap} text=${text} width=${width} said=${said} />
+  ${edges.map((edge) => foldArrow(edge, false, turn))}
+</div>`;
+const foldArrow = (
+  /** @type {"start" | "end"} */ edge,
+  /** @type {boolean} */ folded,
+  /** @type {(edge: "start" | "end") => void} */ turn,
+) =>
+  html`<button key=${edge} class=${`foldbtn ${edge}`} aria-expanded=${!folded} aria-label=${folded ? "Show the whole report" : "Fold the report"}
+    onClick=${(/** @type {Event} */ e) => (e.stopPropagation(), turn(edge))}><span class=${`chev${folded ? "" : " open"}`}></span></button>`;
+/**
+ * A tap shows the rest between the two: the line that was tapped stays where it is on screen.
+ * @param {{ brief: { open: string, close: string }, width: number, at: import("preact").RefObject<HTMLDivElement | null>, note: boolean, turn: (edge: "start" | "end") => void }} props
+ */
+function Folded({ brief, width, at, note, turn }) {
+  const open = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
+    if (e.target instanceof Element && e.target.closest("a")) return;
+    if (getSelection()?.isCollapsed !== false) turn("start");
+  };
+  return html`<div ref=${at} class=${`report folded${note ? " note" : ""}`} onClick=${open}>
+    ${brief.open && html`<div class="opens"><${Doc} key="opens" text=${brief.open} width=${width} /></div>`}
+    ${brief.close && html`<div class="closes"><${Doc} key="closes" text=${brief.close} width=${width} /></div>`}
+    ${foldArrow("start", true, turn)}
+  </div>`;
+}
+
+/**
+ * @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit, fold?: Markup, older?: boolean, note?: Item | null }} props
+ *   `older`: a newer report stands below; `note`: what stands in for a reply Claude never got to (`lastWords`), always folded
+ */
+function Replies({ segs, k, width, hitIn, fold, older = false, note = null }) {
+  const newest = segs.findLast((sg) => sg.reply);
+  noteNewest(k, newest);
+  const at = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const words = note ? noteOf(note.turn) : "";
+  const folds = older || !!note;
+  // By its place: the turns are built anew at every draw.
+  const answeredAt = useMemo(() => segs.findIndex((sg) => sg === (older ? answerOf(segs) : newest)), [older, newest?.reply, segs.length]);
+  const answer = segs[answeredAt];
+  const brief = useMemo(
+    () => (words ? { open: gist(words)?.open || words, close: "" } : older && newest ? briefOf(answer, newest) : null),
+    [words, older, newest?.reply],
+  );
+  const [open, setOpen] = useOpen(reportFold(k), folds && hitIn(note ? [note] : segs.flatMap((sg) => sg.body)));
+  const whole = useReadWhole(k, folds, at) && !note;
+  const folded = !!brief && !open && !whole;
   const held = useRef(/** @type {{ edge: "start" | "end", top: number } | null} */ (null));
   const turn = (/** @type {"start" | "end"} */ edge) => {
     if (at.current) held.current = { edge, top: edgeOf(at.current, edge).getBoundingClientRect().top };
-    onFold(folded);
+    readWhole.delete(k);
+    setOpen(folded);
   };
   useLayoutEffect(() => {
     const was = held.current;
@@ -528,60 +590,39 @@ function Report({ text, said, width, at, brief, folded, onFold }) {
     root.scrollTop += line.getBoundingClientRect().top - top;
     anchorFold(line, top);
   }, [folded]);
-  const arrow = (/** @type {"start" | "end"} */ edge) =>
-    html`<button class=${`foldbtn ${edge}`} aria-expanded=${!folded} aria-label=${folded ? "Show the whole report" : "Fold the report"}
-      onClick=${(/** @type {Event} */ e) => (e.stopPropagation(), turn(edge))}><span class=${`chev${folded ? "" : " open"}`}></span></button>`;
-  if (!brief || !folded)
-    return html`<div ref=${at} class=${`report${brief ? " open" : ""}`}>
-      <${Doc} key="whole" onTap=${assistantTap} text=${text} width=${width} said=${said} />${brief && [arrow("start"), arrow("end")]}
-    </div>`;
-  const open = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
-    if (e.target instanceof Element && e.target.closest("a")) return;
-    if (getSelection()?.isCollapsed !== false) turn("start");
-  };
-  return html`<div ref=${at} class="report folded" onClick=${open}>
-    ${brief.open && html`<div class="opens"><${Doc} key="opens" text=${brief.open} width=${width} /></div>`}
-    ${brief.close && html`<div class="closes"><${Doc} key="closes" text=${brief.close} width=${width} /></div>`}
-    ${arrow("start")}
-  </div>`;
-}
-
-/** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit, fold?: Markup, older?: boolean }} props `older`: a newer report stands below */
-function Replies({ segs, k, width, hitIn, fold, older = false }) {
-  const newest = segs.findLast((sg) => sg.reply);
-  noteNewest(k, newest);
-  const at = useRef(/** @type {HTMLDivElement | null} */ (null));
-  const brief = useMemo(() => (older && newest ? gist(newest.reply) : null), [older, newest?.reply]);
-  const [open, setOpen] = useOpen(reportFold(k), older && hitIn(segs.flatMap((sg) => sg.body)));
-  const whole = useReadWhole(k, older, at);
-  const folded = !!brief && !open && !whole;
-  const onFold = (/** @type {boolean} */ opens) => {
-    readWhole.delete(k);
-    setOpen(opens);
-  };
-  const report =
-    newest &&
-    html`<${Report} key="report" text=${newest.reply} said=${newest.replyItems[0]?.i} width=${width} at=${at} brief=${brief} folded=${folded} onFold=${onFold} />`;
   if (folded) {
     const said = segs.flatMap((sg) => sg.convo).filter((it) => staysInView(it.turn));
-    return [said.length > 0 && html`<${Plain} key="said" items=${said} searchHit=${hitIn(said)} />`, report];
+    return [
+      said.length > 0 && html`<${Plain} key="said" items=${said} searchHit=${hitIn(said)} />`,
+      html`<${Folded} key="report" brief=${brief} width=${width} at=${at} note=${!!note} turn=${turn} />`,
+    ];
   }
-  const runs = replyRuns(segs, (sg) => stayed.has(replyId(k, sg)));
-  const first = runs[0]?.segs[0]?.body[0];
+  // The line the fold showed first stays the first: its reply stands whole, over the ones after it.
+  const first = open && answer !== newest ? answer : null;
+  const report = (/** @type {Seg} */ sg, /** @type {("start" | "end")[]} */ edges) =>
+    html`<${Report} key=${sg === newest ? "report" : "answer"} text=${sg.reply} said=${sg.replyItems[0]?.i} width=${width} at=${sg === newest ? at : undefined} edges=${brief ? edges : []} turn=${turn} />`;
+  const runs = replyRuns(segs, (sg) => sg === first || stayed.has(replyId(k, sg)));
+  const opening = runs[0]?.segs[0]?.body[0];
   const parts = runs.flatMap((run) =>
     run.folds
       ? [html`<${Earlier} key=${`e${run.segs[0]?.body[0]?.i}`} segs=${run.segs} k=${k} width=${width} hitIn=${hitIn} />`]
       : run.segs.flatMap((sg) =>
           turnParts(sg, {
-            woke: sg.body[0] !== first,
+            woke: sg.body[0] !== opening,
             newest: sg === newest,
             width,
             hitIn,
-            ...(sg === newest && { fold: fold ?? false, report: report || false }),
+            ...(sg === first && { report: report(sg, ["start"]) }),
+            ...(sg === newest && { fold: fold ?? false, report: report(sg, first ? ["end"] : ["start", "end"]) }),
           }),
         ),
   );
-  return newest ? parts : [...parts, fold];
+  if (newest) return parts;
+  return [
+    ...parts,
+    fold,
+    note && html`<${Report} key="report" text=${words} said=${note.i} width=${width} at=${at} edges=${["start", "end"]} turn=${turn} />`,
+  ];
 }
 
 // What the live row folds: every finished turn's work, then all of the running turn's but what
@@ -682,8 +723,7 @@ export function Thread({
         const next = exs[n + 1];
         const waiting = background && background.length ? waitingOn(ex, next ? next.start : Infinity, background) : 0;
         return html`<div class="ex" key=${key} data-at=${ex.prompt?.turn.at} data-report=${reportKey(ex)}>
-        ${gap}${prompt}<${Replies} segs=${ex.segs} k=${key} width=${wide} hitIn=${hitIn} older=${n < newestReport} fold=${html`<${WorkFold} key="work" ex=${ex} k=${key} ms=${workedMs(ex, spans)} spans=${spans} waiting=${waiting} searchHit=${hitIn(ex.work)} />`} />
-        ${ex.lastWords && html`<${Doc} key="words" onTap=${assistantTap} text=${noteOf(ex.lastWords.turn)} width=${wide} said=${ex.lastWords.i} />`}
+        ${gap}${prompt}<${Replies} segs=${ex.segs} k=${key} width=${wide} hitIn=${hitIn} older=${n < newestReport} note=${ex.lastWords} fold=${html`<${WorkFold} key="work" ex=${ex} k=${key} ms=${workedMs(ex, spans)} spans=${spans} waiting=${waiting} searchHit=${hitIn(ex.work.filter((it) => it !== ex.lastWords))} />`} />
       </div>`;
       }),
       going && html`<div class="ex going" key="going">${goingAt != null && stamp(goingAt)}${going}</div>`,

@@ -38,7 +38,8 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   folded reply asked folds with it; the newest reply is told to restate what's still open. An answered question, a `!` command, a
   teammate report and a failed notice stay in view with the turn they belong to, because
   they're conversation, not work; what the user said never folds.
-- **Older reports fold** to their first paragraph and their `Needs you:`, `Running:` or `Done:` line; the newest stays
+- **Older reports fold** to their first paragraph and their `Needs you:`, `Running:` or `Done:` line, or, of several replies, to the
+  first paragraph of the one that answered the message; the newest stays
   whole. Going back through a conversation means finding a place first, and whole reports put one message on a
   screen. The cost: a tap to read one, and an opening line that misleads now and then (4 of 60 read).
 - **One row per exchange, over the newest reply.** It folds every turn's tool calls, the

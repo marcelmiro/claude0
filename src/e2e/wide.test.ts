@@ -94,6 +94,15 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
           await it.gone(".pm-stage");
         }
       },
+      rightClick: (selector: string, holding = "") => click(cdp, selector, "right", holding),
+      /** `at`: JS giving [x, y]. */
+      doubleClick: async (at: string) => {
+        const point = await evaluate(cdp, at);
+        const [x, y] = Array.isArray(point) ? point.map(Number) : [];
+        for (const clickCount of [1, 2])
+          for (const type of ["mousePressed", "mouseReleased"])
+            await cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
+      },
       holdDown: (selector: string, holding = "") => (mac ? click(cdp, selector, "left", holding, 700) : hold(cdp, selector, holding)),
       /** From the message box's button to a row of its menu. */
       pull: (from: string, to: string) => (mac ? drag : slide)(cdp, from, to),
@@ -227,7 +236,7 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
       `(() => { window.card = false; new MutationObserver(() => { if (document.querySelector(".decision")) window.card = true; }).observe(document.body, { childList: true, subtree: true }); })()`,
     );
     await p.menu(PROMPT, "DROPPED");
-    await p.holdDown(".pm-row", "Rewind to here");
+    await p.holdDown(".pm-row", "Edit from here");
     await p.typedIs(say("DROPPED"));
     await p.gone(PROMPT, "DROPPED");
     await p.send(say("INSTEAD")); // at once: it waits for the rewind
@@ -235,6 +244,57 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     expect(await s.thread()).toEqual([`user: ${say("KEPT")}`, "assistant: KEPT", `user: ${say("INSTEAD")}`, "assistant: INSTEAD"]);
     // The bridge works through Claude's own rewind menu, which is no question for the user.
     expect(await p.run("window.card")).toBe(false);
+  });
+
+  scenario("a message of one's own selects as text on a Mac, and a trackpad's right-click opens its menu on an iPad", async () => {
+    const s = await box.open();
+    await s.message(say("SELECTED"));
+    await s.says("assistant: SELECTED");
+    const p = await openOn(s);
+    await p.sees(PROMPT, "SELECTED");
+    if (!mac) {
+      await p.rightClick(PROMPT, "SELECTED");
+      return void (await p.sees(".pm-row", "Copy"));
+    }
+    const word = `(() => { const r = document.createRange(), t = document.querySelector("${PROMPT}").firstChild; r.setStart(t, 0); r.setEnd(t, 5); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`;
+    await p.doubleClick(word);
+    await p.is("its first word", `getSelection().toString().trim() === "Reply"`);
+  });
+
+  scenario("a message sent with a file is edited and copied without its path, and the file comes back to the box", async () => {
+    const s = await box.open();
+    const p = await openOn(s);
+    await p.run(
+      `(() => { const d = new DataTransfer(); d.items.add(new File(["kept"], "notes.txt", { type: "text/plain" })); const i = document.querySelector('.detail input[type="file"]'); i.files = d.files; i.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+    );
+    await p.sees(".thumbs .filename", "notes.txt");
+    await p.send(say("FILED"));
+    await p.sees(REPLY, "FILED");
+    await p.sees(".detail .turn .imgmark", "notes.txt");
+    await p.run(`window.copied = []; navigator.clipboard.writeText = async (t) => void window.copied.push(t)`);
+    await until("the turn to be over", async () => (await s.row()).status === "ready");
+    await p.menu(PROMPT, "FILED");
+    await p.tap(".pm-row", "Copy");
+    await p.gone(".pm-stage");
+    await p.is("the words alone", `window.copied.join() === ${JSON.stringify(say("FILED"))}`);
+    await p.menu(PROMPT, "FILED");
+    await p.holdDown(".pm-row", "Edit from here");
+    await p.typedIs(say("FILED"));
+    await p.sees(".thumbs .filename", "notes.txt");
+    expect(await p.run(`import("/state.js").then(({ attachments }) => attachments.value[0].blob.text())`)).toBe("kept");
+  });
+
+  scenario("a message in an archived session offers no edit, and says what would", async () => {
+    const s = await box.open();
+    await s.message(say("SHELF"));
+    await s.says("assistant: SHELF");
+    await s.send("archive");
+    const p = await openOn(s);
+    await p.sees(PROMPT, "SHELF");
+    await p.sees(".frow.done.sel");
+    await p.menu(PROMPT, "SHELF");
+    await p.sees(".pm-note", "Restore the session");
+    expect(await p.run(`[...document.querySelectorAll(".pm-row")].some((r) => r.textContent.includes("Edit"))`)).toBe(false);
   });
 
   scenario("a session archived from its row's menu goes to Recent, and comes back", async () => {
@@ -573,7 +633,7 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     await p.sees(".failed-send", "HELD");
     expect(await s.thread()).toEqual([]);
     await p.signal(true);
-    await p.tap(".unsent");
+    await (mac ? p.rightClick(".unsent") : p.tap(".unsent"));
     await p.tap(".pm-row", "Send again");
     await p.sees(REPLY, "HELD");
     await p.gone(".failed-send");
@@ -893,7 +953,7 @@ describe("the keyboard, on a Mac", () => {
       "/dictation/clean": { ok: true, text: say("SPOKEN") },
     });
     await p.sees('[aria-label^="Dictate"]');
-    await p.press("Space", '"Hello.', "Meta+t");
+    await p.press("Space", '"Hello.', "Meta+d");
     await p.sees(".taketime", "0:01"); // under half a second counts as a mis-tap
     await p.press("Enter", "Enter");
     await p.is("the words in the box", `document.querySelector("${BOX}").value === "Hello. ${say("SPOKEN")}"`);
@@ -1129,7 +1189,7 @@ describe("the keyboard, on a Mac", () => {
     await p.gone(".pm-stage");
   });
 
-  scenario("⌘W is the background work, never the window, and ⌘D stands on Fork without starting one", async () => {
+  scenario("⌘W is the background work, never the window, and ⌘T opens no tab", async () => {
     const s = await box.open();
     const p = await screen(s);
     await p.run(
@@ -1137,11 +1197,12 @@ describe("the keyboard, on a Mac", () => {
     );
     await p.press("Meta+w");
     await p.sees(".toast", "No background work");
-    await p.press("Meta+d");
-    await p.is("Fork lit", `!!document.querySelector(".pm-glow.pm-shown") && !!document.querySelector('.pm-row[data-item="fork"]')`);
+    await p.press("Meta+t");
+    await p.press("Meta+.");
+    await p.sees(".pm-stage");
     await p.press("Meta+w"); // no such row in this menu
     await p.gone(".pm-stage");
-    await p.is("both ours", `window.kept.join() === "wtrue,dtrue,wtrue"`);
+    await p.is("all ours", `window.kept.join() === "wtrue,ttrue,.true,wtrue"`);
   });
 
   scenario("a reload keeps the place in a reply, the end when it was there, and the files in the box", async () => {
@@ -1469,6 +1530,15 @@ describe("the keyboard, on a Mac", () => {
     await p.is("the top", `document.querySelector(".scroll.thread").scrollTop === 0`);
     await p.press("Control+o");
     await p.is("where it was left, from the top", `Math.abs(${top} - ${left}) < 3`);
+    await p.press("Space", '"half a');
+    await p.press("Control+Shift+K", "Control+Shift+K");
+    await marked("the second message, from the box", "Reply with exactly", ".bubble.user");
+    await p.is("still in the box", IN_BOX);
+    await p.press("Control+Shift+J");
+    await p.press("Control+o");
+    await p.is("where it was left, from the box", `Math.abs(${top} - ${left}) < 3`);
+    await p.press('" word');
+    expect(await p.run(`document.querySelector("${BOX}").value`)).toBe("half a word");
   });
 
   scenario("a report read to its end folds once it is above the screen, and nothing on it moves", async () => {
@@ -1490,12 +1560,39 @@ describe("the keyboard, on a Mac", () => {
     expect(Math.abs(Number(await p.run(last)) - at)).toBeLessThan(3);
   });
 
+  scenario("y on a message still waiting its turn copies its words, not what the page says of it", async () => {
+    const s = await box.open();
+    await s.message(THINK);
+    const p = await screen(s);
+    await p.sees(".frow.sel.running");
+    await p.sees(PROMPT, THINK);
+    await p.run(`window.copied = []; navigator.clipboard.writeText = async (t) => void window.copied.push(t)`);
+    await until("its words", async () => {
+      // As the bridge tells it; a refresh takes it away again.
+      await p.run(
+        `import("/state.js").then(({ transcript }) => void (transcript.value = { ...transcript.value, queuedPending: ["next in line"] }))`,
+      );
+      await p.press("G", "Meta+c");
+      return p.run(
+        `window.copied.at(-1) === "next in line" && document.querySelector(".bubble.user.queued").innerText.includes("reads this next")`,
+      );
+    });
+  });
+
   scenario("⌘F finds what was said, opens the report it is in, and leaves the keys there", async () => {
     const s = await box.open();
     await reports(s, "FIRST", "SECOND", "THIRD");
     const p = await screen(s);
     await p.is("the older ones folded", `document.querySelectorAll(".report.folded").length === 2`);
-    await p.press("Space", '"draft', "Meta+f", '"first row 20');
+    const BOX_AT = `(() => { const r = document.querySelector(".detail .composerwrap").getBoundingClientRect(); return [r.left, r.right, r.bottom].map(Math.round).join(); })()`;
+    await p.press("Space", '"draft');
+    const boxAt = await p.run(BOX_AT);
+    await p.press("Meta+f", '"first row 20');
+    expect(
+      await p.run(
+        `(() => { const r = document.querySelector(".findcard").getBoundingClientRect(); return [r.left, r.right, r.bottom].map(Math.round).join(); })()`,
+      ),
+    ).toBe(boxAt);
     await p.sees(".find-at", "2 of 2"); // in the message too, which quotes it
     const lit = `[...(CSS.highlights.get("found-now") ?? [])][0]`;
     await p.is(
@@ -1658,7 +1755,7 @@ describe("the keyboard, on a Mac", () => {
     await p.run(
       `window.asked = []; const real = window.fetch; window.fetch = (u, o) => (/fork$/.test(String(u)) ? (window.asked.push(String(u)), Promise.reject(new Error("not here"))) : real(u, o))`,
     );
-    await p.press("Meta+d");
+    await p.press("Meta+.");
     await p.sees('.pm-row[data-item="fork"]');
     await p.press("Escape");
     expect(await p.run("window.asked.length")).toBe(0);

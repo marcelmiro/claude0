@@ -1,5 +1,6 @@
-// Find in the open conversation: what was said, by either side, in a folded report too. A card where the menu's pages
-// open, drawn by hand as they are: iOS raises the keyboard only for a field focused within the tap.
+// Find in the open conversation: what was said, by either side, in a folded report too. It stands in the message box's
+// place, where the keyboard and the thumb are, and is drawn by hand: iOS raises the keyboard only for a field focused
+// within the tap.
 import { effect, signal } from "@preact/signals";
 import { exchanges, noteOf } from "./exchanges.js";
 import { ICONS } from "./icons.js";
@@ -47,7 +48,7 @@ function allSaid(turns) {
       const i = sg.replyItems[0]?.i;
       if (sg.reply && i !== undefined) said.push({ draws: i, mark: `${i}`, text: asShown(sg.reply) });
     }
-    if (ex.lastWords) said.push({ draws: at, mark: `${ex.lastWords.i}`, text: asShown(noteOf(ex.lastWords.turn)) });
+    if (ex.lastWords) said.push({ draws: ex.lastWords.i, mark: `${ex.lastWords.i}`, text: asShown(noteOf(ex.lastWords.turn)) });
     return said;
   });
 }
@@ -99,10 +100,11 @@ const DRAW_TRIES = 30; // frames
 /** Opens it for the session on screen, or goes back to its field. */
 export function openFind() {
   const sid = selectedId.value;
-  if (!sid || !thread()) return;
+  const dock = document.querySelector(".page:not([inert]) .detail > .dock");
+  if (!sid || !thread() || !dock) return;
   if (card) return card.input.select();
   const el = document.createElement("div");
-  el.className = "pm-card findcard";
+  el.className = "findcard";
   el.setAttribute("role", "search");
   const arrow = (/** @type {string} */ d) =>
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -123,12 +125,6 @@ export function openFind() {
   let here = null;
   let asked = 0;
 
-  const place = () => {
-    const button = document.querySelector(".page:not([inert]) .detail .morebtn")?.getBoundingClientRect();
-    if (!button) return;
-    el.style.top = `${button.bottom + 8}px`;
-    el.style.right = `${Math.max(8, innerWidth - button.right)}px`;
-  };
   function paint() {
     const root = thread();
     const all = root && word ? [...root.querySelectorAll(".reports .bubble")].flatMap((b) => rangesIn(b, word)) : [];
@@ -158,8 +154,8 @@ export function openFind() {
       here = range;
       const view = root.getBoundingClientRect();
       const r = range.getBoundingClientRect();
-      const top = Math.max(view.top, el.getBoundingClientRect().bottom) + 12;
-      if (r.top < top || r.bottom > view.bottom - underBox(root) - 40) root.scrollTop += r.top - view.top - root.clientHeight * SCREEN_AT;
+      const floor = Math.min(view.bottom - underBox(root), el.getBoundingClientRect().top);
+      if (r.top < view.top + 12 || r.bottom > floor - 40) root.scrollTop += r.top - view.top - root.clientHeight * SCREEN_AT;
       paint();
     };
     requestAnimationFrame(look);
@@ -201,7 +197,6 @@ export function openFind() {
     light("found", []);
     light("found-now", []);
     for (const end of stop) end();
-    removeEventListener("resize", place);
     const typing = document.activeElement === input;
     el.remove();
     if (typing) leftFind.on(on);
@@ -223,11 +218,9 @@ export function openFind() {
     if (what === "close") close();
     else if (what) go(what === "older");
   });
-  addEventListener("resize", place);
   leftFind.from();
   card = { el, input, close, go };
-  document.body.append(el);
-  place();
+  dock.append(el);
   say();
   input.focus({ preventScroll: true });
 }

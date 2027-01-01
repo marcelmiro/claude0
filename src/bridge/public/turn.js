@@ -1,6 +1,6 @@
 import { createContext } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
-import { attachedFileNames, compactSummaryBody, stripAttachmentPrefix } from "/message-text.js";
+import { attachedFiles, compactSummaryBody, stripAttachmentPrefix } from "/message-text.js";
 import { fmtGap } from "/time-ago.js";
 import { editedPath, relPath, toolLabel, toolWord } from "/tool-label.js";
 import { html, md } from "./markup.js";
@@ -230,6 +230,7 @@ export function Turn({ turn, upCount, canCode, stamp = false, said }) {
   // Claude Code records a user turn's caption before its images; an attachment send shows its
   // images first while it's sending, so landing keeps that order.
   const blocks = turn.content || [];
+  const images = blocks.flatMap((b) => (b.type === "image" && b.ref ? [imageSrc(b.ref)] : []));
   const ordered = role === "user" ? [...blocks.filter((b) => b.type === "image"), ...blocks.filter((b) => b.type !== "image")] : blocks;
   for (const b of ordered) {
     if (b.type === "image") {
@@ -243,7 +244,7 @@ export function Turn({ turn, upCount, canCode, stamp = false, said }) {
     // Captions arrive prefixed with "[Image #N]" and "[File: <path>]": strip them for display only,
     // long-press and rewind need the raw text.
     if (b.type === "text" && role === "user") {
-      for (const name of attachedFileNames(b.text)) els.push(html`<${FileMark} name=${name} />`);
+      for (const { name } of attachedFiles(b.text)) els.push(html`<${FileMark} name=${name} />`);
     }
     const shown = b.type === "text" ? (role === "user" ? stripAttachmentPrefix(b.text) : b.text) : "";
     if (b.type === "text" && shown && shown.trim()) {
@@ -259,7 +260,7 @@ export function Turn({ turn, upCount, canCode, stamp = false, said }) {
           : html`<div
               class="bubble user"
               data-said=${said}
-              ...${lpProps(lpStart({ text: b.text, at: turn.at, upCount, canCode }))}
+              ...${lpProps(lpStart({ text: b.text, at: turn.at, upCount, canCode, images }))}
             >${shown}</div>`,
       );
     } else if (b.type === "tool_use") {

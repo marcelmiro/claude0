@@ -402,8 +402,8 @@
         word-break: break-word;
       }
       .bubble.assistant { background: var(--surface); border-bottom-left-radius: 5px; margin-right: auto; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-      .bubble.user { background: var(--user-bubble); border: 1px solid var(--user-bubble-border); border-bottom-right-radius: 5px; margin-left: auto; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; transition: transform 0.12s ease; }
-      .bubble.user:active { transform: scale(0.97); }
+      .bubble.user { background: var(--user-bubble); border: 1px solid var(--user-bubble-border); border-bottom-right-radius: 5px; margin-left: auto; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+      .desk .bubble.user { -webkit-user-select: text; user-select: text; cursor: text; } /* by touch a long press is its menu */
       /* In Claude's queue: a dashed outline reads as held, not as
          delivered yet. */
       .bubble.queued { background: transparent; border: 1px dashed var(--dim); }
@@ -519,9 +519,7 @@
         color: var(--peach); font-family: var(--mono); font-size: 13px;
         white-space: pre-wrap; overflow-wrap: anywhere;
         -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
-        transition: transform 0.12s ease;
       }
-      .bang-cmd:active { transform: scale(0.97); }
       .bang-cmd .glyph { font-weight: 700; margin-right: 6px; }
       /* typed by the bridge, awaiting exit */
       .bang-cmd.running { border-color: rgba(153, 255, 228, 0.45); }
@@ -531,7 +529,6 @@
       .bang-cmd.more { cursor: pointer; }
       .bang-cmd.ran { margin-bottom: 16px; }
       .bang-cmd.open { max-width: 100%; }
-      .bang-cmd.open:active { transform: none; }
       .bang-foot { display: flex; align-items: center; gap: 10px; margin: 8px -13px 0; padding: 7px 13px 0; border-top: 1px solid var(--doc-rule); color: var(--muted); font-size: 12px; line-height: 18px; }
       .bang-foot .grow { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       .bang-foot span:not(.grow) { flex: none; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }

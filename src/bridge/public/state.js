@@ -69,7 +69,8 @@ export const launchNotice = signal(
 export const menuText = signal(
   /**
    * `can`: what else can be done with this one, before Copy; `note`: under them.
-   * @type {{ text: string, at?: string, upCount?: number, canCode?: boolean, copyOnly?: boolean, assistant?: boolean, note?: string,
+   * `images`: where its own are read again.
+   * @type {{ text: string, at?: string, upCount?: number, canCode?: boolean, images?: string[], copyOnly?: boolean, assistant?: boolean, note?: string,
    *   can?: { id: string, key: string, label: string, run: () => unknown }[] } | null}
    */
   (null),

@@ -23,6 +23,13 @@ export function isPng(bytes: Uint8Array): boolean {
   return PNG_MAGIC.every((byte, i) => bytes[i] === byte);
 }
 
+/** A saved file by what a message's ref says of it, "<uuid>/<name>"; null for anything else, or once it is pruned. */
+export async function uploadedFile(path: string): Promise<Blob | null> {
+  if (!/^[0-9a-f-]{36}\/[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(path)) return null;
+  const file = Bun.file(`${PATHS.uploads}/${path}`);
+  return (await file.exists()) ? file : null;
+}
+
 /** Null for a type outside the list. Throws on a failed write. */
 export async function saveUploadedBytes(bytes: ArrayBuffer | Uint8Array, mime: string): Promise<string | null> {
   const ext = IMAGE_EXT[mime];

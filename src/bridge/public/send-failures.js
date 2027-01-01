@@ -135,7 +135,7 @@ export function FailedSend({ message, retry, disabled, landed }) {
       ],
     });
   };
-  return html`<div class="failed-send" onClick=${ask}>
+  return html`<div class="failed-send" onClick=${ask} onContextMenu=${(/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => (e.preventDefault(), ask(e))}>
     ${items.map(
       (a) =>
         html`<${FileMark} name=${a.name}>${

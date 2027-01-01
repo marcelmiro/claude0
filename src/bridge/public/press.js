@@ -56,7 +56,7 @@ const lpArm = (show) => {
 };
 // `upCount` is the number of Up presses from "(current)" in Claude's /rewind picker
 // (`upCountByIndex`); 0 = not a checkpoint, so no rewind. `canCode` allows the code restore.
-/** @param {{ text: string, at?: string, upCount: number, canCode: boolean }} m */
+/** @param {{ text: string, at?: string, upCount: number, canCode: boolean, images?: string[] }} m */
 export const lpStart = (m) => () => lpArm(() => (menuText.value = m));
 const lpCancel = () => clearTimeout(lpTimer);
 
@@ -64,17 +64,19 @@ const lpCancel = () => clearTimeout(lpTimer);
 // the text when a send silently never lands.
 export const lpStartCopyOnly = (/** @type {string} */ text) => () => lpArm(() => (menuText.value = { text, copyOnly: true }));
 
+let touching = false; // some browsers send a long press as a context menu too
 // A link keeps the platform's context menu (see lpStartAsst).
 export const lpProps = (/** @type {(e: ElementEvent<TouchEvent | MouseEvent>) => void} */ start) => ({
-  onTouchStart: start,
+  onTouchStart: (/** @type {ElementEvent<TouchEvent>} */ e) => ((touching = true), start(e)),
   onTouchMove: lpCancel,
-  onTouchEnd: lpCancel,
+  onTouchEnd: () => ((touching = false), lpCancel()),
+  onTouchCancel: () => ((touching = false), lpCancel()),
   onContextMenu: (/** @type {ElementEvent<MouseEvent>} */ e) => {
     if (e.target.closest("a")) return;
-    // A Mac has no long press: a right-click opens the same menu, unless it is on selected text.
+    // A mouse or a trackpad has no long press: a right-click opens the same menu, unless it is on selected text.
     if (isDesk && getSelection()?.toString()) return;
     e.preventDefault();
-    if (!isDesk && e.isTrusted) return; // one of our own is the keyboard's (keys.js)
+    if (touching) return;
     start(e);
     lpCancel();
     lpOpen();

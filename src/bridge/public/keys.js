@@ -69,7 +69,7 @@ function stand(el, mark = true) {
   for (const old of all("[data-cur]")) if (old !== el || !mark) old.removeAttribute("data-cur");
   if (!el) return;
   if (mark) el.setAttribute("data-cur", "");
-  if (inBox() && !el.closest(".rail")) return; // ⌃J from the box: the cursor stays there
+  if ((inBox() && !el.closest(".rail")) || inFind()) return; // ⌃J from the box, ⌘F right after a fold: the cursor stays there
   if (el.tabIndex < 0) el.tabIndex = -1; // a message takes the focus only from here
   el.focus({ preventScroll: true });
 }
@@ -432,6 +432,11 @@ function pressBlock() {
   else return false;
   return true;
 }
+/** Without what the page says of a message under it: that it waits, that it runs. @param {HTMLElement} el */
+function wordsOf(el) {
+  const tag = all(".queuedtag", el)[0];
+  return (tag ? el.innerText.replace(tag.innerText, "") : el.innerText).trim();
+}
 /** @returns {boolean} false when nothing is highlighted, or the user has text of their own selected */
 function copyHighlighted() {
   const box = document.activeElement;
@@ -443,15 +448,17 @@ function copyHighlighted() {
   else if (el instanceof HTMLAnchorElement) void copyText(el.href);
   else if (el.matches("blockquote"))
     el.click(); // as it was written, not as it is drawn
-  else void copyText(el.matches("pre, code") ? el.textContent : (all(".bang-line", el)[0] ?? el).innerText);
+  else void copyText(el.matches("pre, code") ? el.textContent : wordsOf(all(".bang-line, .bubble.user", el)[0] ?? el));
   return true;
 }
 /** Folds or unfolds an older report, and stands on its first line. @param {HTMLElement} report */
 function turnReport(report) {
+  const ex = report.closest(".ex");
   all(".foldbtn.start", report)[0]?.click();
   drawn(() => {
-    if (!report.isConnected || (place !== "messages" && !inBox())) return;
-    const at = report.matches(".folded") ? report : blocks().find((el) => report.contains(el));
+    const now = ex instanceof HTMLElement && ex.isConnected && reportOf(ex);
+    if (!now || (place !== "messages" && !inBox())) return;
+    const at = now.matches(".folded") ? now : blocks().find((el) => now.contains(el));
     if (at && !inView([at]).length)
       reveal(at, 1); // under a long message
     else standOnBlock(at);
@@ -711,14 +718,11 @@ function commandKey(e) {
       return (openMenuFrom(s, menuFrom(), { row: firstOf(s) }), true);
     case "f":
       return (openFind(), true);
-    case "d":
-      // Not at once: it starts a session, and a browser bookmarks with it.
-      return (openMenuFrom(s, menuFrom(), { row: "fork" }), true);
     case "w":
       return (toggleWork(), true);
     case "m":
       return (runOpen("m"), true);
-    case "t":
+    case "d":
       return (dictate(), true);
     case "g":
       return (toggleFiles(), true);
@@ -799,7 +803,7 @@ function onKey(e) {
     if (!e.metaKey || menuTakes(e)) return menuKey(e);
     if (e.shiftKey && /^g$/i.test(e.key) && menuStep.value.page === "prs") return ((sessionMenu.value = null), true);
     if (/^[bfgkmnw[\]]$/i.test(e.key)) sessionMenu.value = null;
-    else return (e.key === "." && (sessionMenu.value = null), /^[.est]$/.test(e.key));
+    else return (e.key === "." && (sessionMenu.value = null), /^[.esd]$/.test(e.key));
   }
   if (e.metaKey) return !e.ctrlKey && commandKey(e);
   if (e.key === "Tab" && !e.shiftKey && place !== "list" && liveComposer.fill?.()) return true;
@@ -814,6 +818,8 @@ function onKey(e) {
 }
 /** From the message box ⌃ moves the highlight, and Enter acts on it while there is nothing to send. @param {KeyboardEvent} e @returns {boolean} */
 function boxKey(e) {
+  if (e.ctrlKey && e.shiftKey && /^[jk]$/i.test(e.key)) return (moveByPrompt(/j/i.test(e.key) ? 1 : -1, e.repeat), true);
+  if (e.ctrlKey && e.key === "o") return (goBackTo(), true);
   if (e.ctrlKey) return /^[hjkl]$/.test(e.key) && messagesKey(e);
   if (!shown || e.shiftKey) return false;
   const box = messageBox();

@@ -37,13 +37,17 @@ export function safeUploadName(name) {
 }
 
 /**
+ * The files a message leads with. `path`: inside the uploads directory, "<uuid>/<name>".
  * @param {string} t
- * @returns {string[]}
+ * @returns {{ name: string, path: string }[]}
  */
-export function attachedFileNames(t) {
+export function attachedFiles(t) {
   const prefix = String(t || "").match(ATTACHMENT_PREFIX);
   if (!prefix) return [];
-  return [...prefix[0].matchAll(/\[File: ([^\]\n]+)\]/g)].map((m) => (m[1] ?? "").split("/").pop() ?? "");
+  return [...prefix[0].matchAll(/\[File: ([^\]\n]+)\]/g)].map((m) => {
+    const parts = (m[1] ?? "").split("/");
+    return { name: parts.at(-1) ?? "", path: parts.slice(-2).join("/") };
+  });
 }
 
 /**
