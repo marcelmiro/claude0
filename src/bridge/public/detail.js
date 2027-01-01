@@ -64,7 +64,6 @@ import { Onward } from "./next-page.js";
 import { Outgoing, outgoingSends } from "./outgoing.js";
 import { DockBanner } from "./dock-banner.js";
 import { readDrafts } from "./drafts.js";
-import { traceNet } from "./net.js";
 
 /**
  * @typedef {{ unread: boolean, settled: boolean, fresh: boolean, returned: boolean, moved: boolean, shown: string | null | undefined, place: import("./reading-position.js").Place | null }} Opened
@@ -350,33 +349,6 @@ export function Detail() {
     };
     window.addEventListener("pagehide", leaving);
     return () => window.removeEventListener("pagehide", leaving);
-  }, []);
-  // Temporary: a reload that ends away from the end was reported on the Mac and not reproduced. One line in the bridge's
-  // journal says how it got there; goes once that is understood.
-  useEffect(() => {
-    if (performance.now() > 8000) return;
-    const from = performance.now();
-    /** @type {string[]} */
-    const steps = [];
-    let last = "";
-    let hands = "";
-    const touched = (/** @type {Event} */ e) => (hands ||= `${e.type}@${Math.round(performance.now())}`);
-    const kinds = ["wheel", "pointerdown", "keydown"];
-    for (const k of kinds) document.addEventListener(k, touched, { capture: true, passive: true });
-    const look = () => {
-      const el = scrollRef.current;
-      const now = performance.now();
-      const gap = el ? Math.round(el.scrollHeight - el.clientHeight - el.scrollTop) : -1;
-      const o = opened.current;
-      const at = el
-        ? `${Math.round(el.scrollTop)}/${gap}${follow.current ? "f" : ""}${o.unread ? "u" : ""}${o.place ? "p" : ""}${o.moved ? "m" : ""}`
-        : "";
-      if (at && at !== last) steps.push(`${Math.round(now)}:${(last = at)}`);
-      if (now - from < 7000) return void requestAnimationFrame(look);
-      for (const k of kinds) document.removeEventListener(k, touched, { capture: true });
-      if (gap > 16) traceNet({ kind: "scroll", at: new Date().toISOString(), gap, hands, steps: steps.slice(-14).join(" ") });
-    };
-    look();
   }, []);
   const reading = useRef(/** @type {ReturnType<typeof openingBounds>} */ (null));
   const showOnScroll = useRef(false);
