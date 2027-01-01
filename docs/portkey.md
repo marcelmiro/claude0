@@ -508,6 +508,11 @@ It leaves 64px up from the end, and comes in again within 16px of it.
   your recommendation" for a `Needs you` line with a recommendation, "do also possible" for an
   `Also possible` line, "check progress" for a last line of `Running:` once the report is 15 minutes
   old. Never "yes": it is wrong when Claude recommends no, picks an option or asks several things.
+  When the user has to do, check or tell Claude something first, there is nothing to accept:
+  `session-context.md` has Claude leave the recommendation out, and the box stays empty. Claude decides, since the
+  words don't show it: "Check the new photo" can take a yes, "Check your settings" can't. Of 96 real reports, 23 of the 24
+  that needed the user first had carried one; with closing lines rewritten under that rule, 1 did, and 58 of 63
+  approvals and choices kept theirs.
   `session-context.md` asks Claude for these wordings, and `quick-answer.test.ts` fails when the two
   drift apart.
 - **Why 15 minutes**: over 30 days of `Running` reports, 2 of the 64 messages typed sooner asked for
