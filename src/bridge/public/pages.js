@@ -1,6 +1,7 @@
 // Every screen that opens over another. The one below stays where it was, so going back finds it as it was left, and a finger can pull the one above off it.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "./markup.js";
+import { overReload, shownBefore } from "./reload.js";
 import { isDesk } from "./state.js";
 
 /**
@@ -70,11 +71,47 @@ export const PageHead = ({ title, sub, live, back, to = "session", titleRef, chi
     <span class="grow"><h2 class="name" tabindex=${titleRef && "-1"} ref=${titleRef}>${title}</h2>${sub && html`<span class=${`sub${live ? " run" : ""}`}>${sub}</span>`}${children}</span>
   </div>`;
 
+/** Its own, not that of a page inside it. The conversation has its own way back (detail.js). @param {HTMLElement} page */
+const scrollerOf = (page) =>
+  [...page.querySelectorAll(".scroll:not(.thread), .flist")].find((el) => el.closest("[data-page]") === page) ?? null;
+overReload("scrolls", () =>
+  Object.fromEntries(
+    [...document.querySelectorAll(".page[data-page]")].flatMap((page) => {
+      const top = page instanceof HTMLElement && scrollerOf(page)?.scrollTop;
+      return top ? [[page.dataset.page ?? "", top]] : [];
+    }),
+  ),
+);
+const scrolls = new Map(Object.entries(shownBefore("scrolls") ?? {}));
+const COMES_MS = 5000; // what it shows can still be on its way
+const STAYS_MS = 300; // a page also scrolls itself as that lands
+/** Where a reload found it, unless someone moves it first. @param {HTMLElement} page */
+function scrollAsBefore(page) {
+  const key = page.dataset.page ?? "";
+  const top = scrolls.get(key);
+  if (!top || !scrolls.delete(key)) return;
+  const end = performance.now() + COMES_MS;
+  let there = 0;
+  const moved = new AbortController();
+  for (const kind of ["pointerdown", "wheel", "keydown"])
+    addEventListener(kind, () => moved.abort(), { capture: true, passive: true, signal: moved.signal });
+  const put = () => {
+    const now = performance.now();
+    const el = scrollerOf(page);
+    if (moved.signal.aborted || !page.isConnected || now > end || (there && now - there > STAYS_MS)) return moved.abort();
+    if (el && el.scrollTop !== top) el.scrollTop = top;
+    if (!there && el && Math.abs(el.scrollTop - top) < 2) there = now;
+    requestAnimationFrame(put);
+  };
+  put();
+}
+
 /** @param {{ id: string, left: Left[], children?: unknown }} props */
 function Page({ id, left, children }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   useLayoutEffect(() => {
     const el = ref.current;
+    if (el) scrollAsBefore(el);
     return () => {
       if (!el) return;
       left.push({ key: id, el, x: placeOf(el).m41, scrolls: scrollsIn(el) });

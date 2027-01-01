@@ -36,6 +36,7 @@ import {
   transcript,
   transcriptFresh,
 } from "./state.js";
+import { overReload, shownBefore } from "./reload.js";
 import { fmtGap } from "/time-ago.js";
 import { workWords } from "/tool-label.js";
 import { fmtElapsed, isIdlePing, LiveHead, senderName, StepRows, Turn, useTick } from "./turn.js";
@@ -105,6 +106,7 @@ function Plain({ items, searchHit, stamp = false }) {
 // Cleared on leaving the session, so one always opens folded.
 /** @type {Map<string, boolean>} */
 const openByKey = new Map();
+overReload("folds", () => [...openByKey].flatMap(([key, open]) => (open ? [key] : [])));
 function useOpen(/** @type {string} */ key, /** @type {Hit} */ reveal) {
   const [override, set] = useState(/** @type {boolean | null} */ (null));
   const open = override ?? (!!reveal || openByKey.get(key) || false);
@@ -149,8 +151,9 @@ const stayed = new Set();
 // Keyed on the selected session, not on Thread unmounting: Detail remounts Thread
 // mid-session (a search jump's split thread rejoining), which must not fold anything.
 effect(() => {
-  void selectedId.value;
+  const sid = selectedId.value;
   openByKey.clear();
+  if (sid) for (const key of shownBefore("folds") ?? []) openByKey.set(key, true);
   preOpen.clear();
   newestShown.clear();
   stayed.clear();
@@ -538,7 +541,7 @@ export function Thread({
         if (live && isLast) {
           const done = ex.segs.slice(0, -1);
           const now = ex.segs.at(-1);
-          return html`<div class="ex" key=${key}>
+          return html`<div class="ex" key=${key} data-at=${ex.prompt?.turn.at}>
           ${gap}${prompt}<${Replies} segs=${done} k=${key} width=${wide} hitIn=${hitIn} />
           ${now && now.convo.length > 0 && html`<${Plain} items=${now.convo} searchHit=${hitIn(now.convo)} />`}
           <${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${wide} searchHit=${hitIn(liveItems(ex))} agent=${!!agent} />
@@ -546,7 +549,7 @@ export function Thread({
         }
         const next = exs[n + 1];
         const waiting = background && background.length ? waitingOn(ex, next ? next.start : Infinity, background) : 0;
-        return html`<div class="ex" key=${key} data-report=${reportKey(ex)}>
+        return html`<div class="ex" key=${key} data-at=${ex.prompt?.turn.at} data-report=${reportKey(ex)}>
         ${gap}${prompt}<${Replies} segs=${ex.segs} k=${key} width=${wide} hitIn=${hitIn} fold=${html`<${WorkFold} key="work" ex=${ex} k=${key} ms=${workedMs(ex, spans)} spans=${spans} waiting=${waiting} searchHit=${hitIn(ex.work)} />`} />
       </div>`;
       }),

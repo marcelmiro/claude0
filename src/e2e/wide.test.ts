@@ -679,8 +679,10 @@ describe("the keyboard, on a Mac", () => {
     await p.press("Meta+b");
     await p.is("the row", ON_ROW);
     await p.press("Escape");
-    await p.is("still the row", ON_ROW);
-    await p.press("Meta+b", "Space");
+    await p.is("the messages again", ON_MESSAGE);
+    await p.press("Space", "Meta+b");
+    await p.is("the row, left from the box", ON_ROW);
+    await p.press("Escape");
     await p.is("the message box", IN_BOX);
     expect(await p.run(`document.querySelector("${BOX}").value`)).toBe("y n e");
     await p.press("Enter");
@@ -1131,6 +1133,66 @@ describe("the keyboard, on a Mac", () => {
     expect(Math.abs(Number(await p.run(from)) - at)).toBeLessThan(80);
     expect(await p.run(`document.querySelectorAll(".thumbs .thumb").length`)).toBe(0);
   });
+
+  scenario(
+    "a reload changes nothing: an older reply being read, its opened steps, the pages over it, the search beside it and the cursor",
+    async () => {
+      const s = await box.open();
+      await s.message(COMMAND("looked-into"));
+      const p = await screen(s);
+      await p.sees(".btn-allow");
+      await Bun.sleep(900); // sooner, a letter is taken for typing
+      await p.press("y");
+      await p.sees(REPLY, "Done.");
+      for (const w of ["First", "Second", "Third"]) {
+        await s.message(`Reply with exactly this line: ${Array.from({ length: 300 }, (_, i) => `${w}${i}.`).join(" ")}`);
+        await until("the reply", async () => (await s.thread()).some((line) => line.startsWith(`assistant: ${w}0.`)));
+      }
+      const again = async () => {
+        await Bun.sleep(300);
+        await p.run("void setTimeout(() => location.reload(), 50)");
+        await Bun.sleep(400);
+        await p.sees(REPLY, "Third299.");
+        await Bun.sleep(900);
+      };
+      await p.sees(REPLY, "Third299.");
+      await p.sees(".wfold", "step");
+      await p.run(`document.querySelector(".wfold:not(.still)").click()`);
+      await p.sees(".wfold-wrap.open");
+      await Bun.sleep(1100); // until then the opened row is held where it was
+      /** Where the first reply ends on the screen. */
+      const at = `Math.round([...document.querySelectorAll(".detail .thread .doc")].find((d) => d.textContent.includes("First0.")).getBoundingClientRect().bottom)`;
+      await p.run(`(() => { const e = document.querySelector(".detail .thread"); e.scrollTop += ${at} - 300; })()`);
+      await Bun.sleep(300);
+      const left = Number(await p.run(at));
+      expect(Math.abs(left - 300)).toBeLessThan(5);
+      await again();
+      expect(Math.abs(Number(await p.run(at)) - left)).toBeLessThan(3);
+      await p.sees(".wfold-wrap.open");
+
+      await p.press("Meta+g");
+      await p.sees('.page[data-page="files"]');
+      await again();
+      await p.sees('.page[data-page="files"]:not([inert])');
+      await p.press("Meta+g");
+      expect(Math.abs(Number(await p.run(at)) - left)).toBeLessThan(3);
+
+      await p.press("Space");
+      await p.is("the message box", IN_BOX);
+      await again();
+      await p.is("the message box again", IN_BOX);
+      await p.press("Meta+b");
+      await p.is("the row", ON_ROW);
+      await again();
+      await p.is("the row again", ON_ROW);
+
+      await p.press("Meta+k");
+      await p.sees(".rail .fsearch input");
+      await p.press('"Second3');
+      await again();
+      await p.is("the search again", `document.querySelector(".rail .fsearch input")?.value === "Second3"`);
+    },
+  );
 
   scenario("a dash becomes a bullet, and Shift+Return goes on with the list", async () => {
     const s = await box.open();

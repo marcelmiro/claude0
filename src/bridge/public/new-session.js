@@ -4,6 +4,7 @@ import { signal } from "@preact/signals";
 import { formatTimeAgo } from "/time-ago.js";
 import { html } from "./markup.js";
 import { error, launchNotice, pickerLaunch, sessions, showNewSession, tick } from "./state.js";
+import { overReload, shownBefore } from "./reload.js";
 import { refreshRepos, repos } from "./repos.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
 import { post } from "./request.js";
@@ -33,6 +34,14 @@ export function openNewSession() {
   if (pickerLaunch.value?.error) pickerLaunch.value = null; // a pending launch survives a reopen
   showNewSession.value = true;
   void refreshRepos();
+}
+
+overReload("picker", () => (showNewSession.value ? pickerQuery.value : null));
+export function pickerAsBefore() {
+  const q = shownBefore("picker");
+  if (q === undefined) return;
+  openNewSession();
+  pickerQuery.value = q;
 }
 
 /** @param {RepoEntry} repo */

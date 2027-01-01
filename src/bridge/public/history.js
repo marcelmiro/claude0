@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { fmtDay } from "/time-ago.js";
 import { CHEVRON, html } from "./markup.js";
 import { historySession, selectedId, sessions, showHistory, tick } from "./state.js";
+import { overReload, shownBefore } from "./reload.js";
 import { slowTimeout, traceNet } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
 import { archivedSession, homeRows, listTitle, repoRank } from "./session-format.js";
@@ -93,6 +94,15 @@ export function openHistory() {
   historyQuery.value = "";
   historyRepo.value = "";
   void refreshHistory();
+}
+
+overReload("search", () => (showHistory.value ? { q: historyQuery.value, repo: historyRepo.value } : null));
+export function searchAsBefore() {
+  const was = shownBefore("search");
+  if (!was) return;
+  openHistory();
+  historyQuery.value = was.q;
+  setHistoryRepo(was.repo);
 }
 
 /** The cursor left the search: with nothing asked there is nothing to come back to. */

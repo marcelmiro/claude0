@@ -1047,12 +1047,12 @@ scenario("the / menu narrows as you type, and the arrows and Return pick from it
   await p.tap(BOX);
   await p.press(..."see /com");
   await p.sees(".slash-item.active", "/compact");
-  await p.press("Backspace");
-  await p.sees(".slash-item", "/cost");
+  await p.press("Backspace", "Backspace");
+  await p.sees(".slash-item", "/clear");
   await p.press("ArrowDown");
-  await p.sees(".slash-item.active", "/cost");
+  await p.sees(".slash-item.active", "/clear");
   await p.press("Enter");
-  await p.typedIs("see /cost ");
+  await p.typedIs("see /clear ");
   await p.gone(".slash-menu");
 });
 
@@ -1066,9 +1066,9 @@ scenario("All skills writes the / in front of the draft, ready to type the rest"
   await p.typedIs("/compact keep the notes");
   await p.slide(".cbtn", '[data-act="all"]');
   await p.typedIs("/ keep the notes"); // a command already there is replaced
-  await p.press(..."cos");
-  await p.tap(".slash-item", "/cost");
-  await p.typedIs("/cost keep the notes");
+  await p.press(..."cle");
+  await p.tap(".slash-item", "/clear");
+  await p.typedIs("/clear keep the notes");
   await p.slide(".cbtn", '[data-act="all"]');
   await p.press(..."mod");
   await p.tap(".slash-item", "/model");

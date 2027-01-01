@@ -70,9 +70,10 @@ test("a project's skills and commands are listed with the first line of their de
   });
 });
 
-test("Claude's own commands are listed too, unless the project has one of that name", async () => {
+test("Claude's own commands that work from Portkey are listed too, unless the project has one of that name", async () => {
   const builtin = await listed("builtin");
   expect(builtin).toHaveProperty("clear");
+  expect(builtin).not.toHaveProperty("config"); // a screen for the terminal's keys
   expect(builtin).not.toHaveProperty("compact");
 });
 

@@ -244,6 +244,7 @@ const STATIC: Record<string, string> = {
   "/lightbox.js": "lightbox.js",
   "/reading-position.js": "reading-position.js",
   "/search-jump.js": "search-jump.js",
+  "/reload.js": "reload.js",
   "/failed-sends.js": "failed-sends.js",
   "/waiting.js": "waiting.js",
   "/cards.js": "cards.js",

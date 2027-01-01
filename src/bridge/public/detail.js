@@ -27,6 +27,7 @@ import {
   transcriptFresh,
   wide,
 } from "./state.js";
+import { overReload, shownBefore } from "./reload.js";
 import { landProps } from "./press.js";
 import { dialogSig, EDIT_TOOLS, isPromptTurn, upCountByIndex } from "./transcript.js";
 import { activityAt, isAway, listTitle, plural, shortMode } from "./session-format.js";
@@ -40,9 +41,10 @@ import {
   drift,
   keepPlace,
   matchTop,
-  keepOverReload,
   openingBounds,
   placeOf,
+  spotBounds,
+  spotOf,
   readingMark,
   topIn,
   topInset,
@@ -189,6 +191,11 @@ export function Detail() {
   /** @type {{ id: string | null, from: number, size: number, fresh: boolean, grown: boolean }} */
   const winStart = { id: null, from: 0, size: THREAD_WINDOW, fresh: false, grown: false };
   const win = useRef(winStart);
+  // Only for the session the page comes back with, and until the reader moves.
+  const reloaded = useMemo(() => {
+    const was = shownBefore("thread");
+    return was?.sid === selectedId.value ? was : null;
+  }, [selectedId.value]);
   const tailOf = useRef(/** @type {string | null} */ (null)); // the session whose tail was drawn
   const gap = useRef(/** @type {{ search: SearchJump | null, from: number, to: number } | null} */ (null));
   const filledAbove = useRef(false);
@@ -201,7 +208,10 @@ export function Detail() {
     const opens = w.id !== selectedId.value;
     const size = !opens ? w.size : search || tailOf.current === selectedId.value ? THREAD_WINDOW : THREAD_WINDOW_FIRST;
     const newest = Math.max(0, keepTurns - size);
-    if (opens) win.current = { id: selectedId.value, from: newest, size, fresh: transcriptFresh.value, grown: false };
+    if (opens) {
+      const from = Math.min(newest, reloaded?.from ?? newest);
+      win.current = { id: selectedId.value, from, size, fresh: transcriptFresh.value, grown: from < newest };
+    }
     // Removes turns above, so only safe while pinned to the bottom.
     else if (!w.fresh && transcriptFresh.value)
       win.current = { ...w, from: w.grown || !follow.current ? Math.min(w.from, newest) : newest, fresh: true };
@@ -344,13 +354,15 @@ export function Detail() {
     });
   }, []);
   useEffect(() => {
-    const leaving = () => {
-      if (selectedId.peek() && scrollRef.current) keepOverReload(selectedId.peek() ?? "", scrollRef.current);
-    };
-    window.addEventListener("pagehide", leaving);
-    return () => window.removeEventListener("pagehide", leaving);
+    overReload("thread", () => {
+      const sid = selectedId.peek();
+      const spot = scrollRef.current && spotOf(scrollRef.current);
+      return sid && spot ? { sid, from: win.current.id === sid ? win.current.from : 0, spot } : null;
+    });
+    return () => overReload("thread", () => null);
   }, []);
   const reading = useRef(/** @type {ReturnType<typeof openingBounds>} */ (null));
+  const startOf = useRef(() => reading.current); // where it opens, as the thread is laid out now
   const showOnScroll = useRef(false);
   // Only a session opened unread starts at its newest reply. Per open, or per return to it.
   const opened = useRef({ ...OPENED });
@@ -530,7 +542,7 @@ export function Detail() {
     o.fresh = threadFresh;
     if (!o.settled) {
       const left = o.moved && !follow.current;
-      if (!left && session?.unread && !listUnconfirmedSince && (!o.returned || threadFresh)) {
+      if (!left && session?.unread && !listUnconfirmedSince && (o.returned ? threadFresh : !reloaded)) {
         o.unread = true;
       }
       o.settled = left || (!listUnconfirmedSince && threadFresh);
@@ -538,7 +550,10 @@ export function Detail() {
       o.unread = false;
       o.returned = false;
     }
-    const report = finished && t && !search && !reviewing ? openingBounds(el, o.unread, o.place) : null;
+    const spot = reloaded && !prev?.moved ? reloaded.spot : null;
+    if (spot) startOf.current = () => spotBounds(el, spot);
+    else startOf.current = () => (finished && t && !search && !reviewing ? openingBounds(el, o.unread, o.place) : null);
+    const report = startOf.current();
     reading.current = report;
     const card = el.querySelector(".decision");
     const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
@@ -546,10 +561,10 @@ export function Detail() {
     // until the reader moves.
     const opening = follow.current || !prev?.moved;
     let placed = false;
-    if (mark && prev?.matched !== search) {
+    if (mark && prev?.matched !== search && !spot) {
       follow.current = false;
       el.scrollTop = matchTop(el, mark);
-    } else if (opening && card && card !== prev?.card && !mark) {
+    } else if (opening && card && card !== prev?.card && !mark && (!spot || spot.end)) {
       showDecision();
     } else if ((opening || o.returned) && report && (report.report === prev?.report ? !prev?.moved : report.report !== o.shown)) {
       follow.current = false;
@@ -605,7 +620,7 @@ export function Detail() {
         if (prev) prev.moved = true;
         return;
       }
-      const report = reading.current && openingBounds(el, opened.current.unread, opened.current.place);
+      const report = reading.current && startOf.current();
       if (report && prev && !prev.moved) {
         // A reply that fit until a card or its figures loaded was at the bottom, so this comes before
         // following: the bottom would now cut off its start.

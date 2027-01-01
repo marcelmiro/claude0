@@ -5,22 +5,17 @@ import { parseClaudeSettings, parseInstalledPlugins, parsePluginManifest } from 
 import { traceCatch } from "./debug";
 import { PATHS, readText } from "./config";
 
-/** These live in Claude Code's binary, with no file to read, so the common ones are listed by hand. */
+/**
+ * These live in Claude Code's binary, with no file to read, so they are listed by hand: the ones that work from Portkey.
+ * The rest open a screen for the terminal's keys (`/config`, `/status`, `/help`, `/usage`, `/agents`, `/memory`, `/resume`,
+ * `/export`) or print only there (`/context`); typed out, they are still sent.
+ */
 const BUILTIN_COMMANDS: Omit<SlashCommand, "source">[] = [
   { name: "compact", description: "Summarize the conversation to free up context" },
   { name: "clear", description: "Clear the conversation history" },
-  { name: "help", description: "Show help and available commands" },
   { name: "model", description: "Switch the active model" },
   { name: "effort", description: "Set reasoning effort" },
-  { name: "cost", description: "Show token usage and cost for this session" },
-  { name: "context", description: "Show the context-window breakdown" },
-  { name: "resume", description: "Resume a previous conversation" },
-  { name: "review", description: "Review a pull request" },
-  { name: "config", description: "Open settings" },
-  { name: "agents", description: "Manage subagents" },
-  { name: "memory", description: "Edit Claude memory files" },
-  { name: "export", description: "Export the conversation" },
-  { name: "status", description: "Show session and account status" },
+  { name: "code-review", description: "Review the current changes, or a pull request" },
   { name: "init", description: "Initialize a CLAUDE.md for the codebase" },
 ];
 

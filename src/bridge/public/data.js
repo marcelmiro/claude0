@@ -34,6 +34,7 @@ import {
   transcriptFresh,
   wide,
 } from "./state.js";
+import { overReload, shownBefore } from "./reload.js";
 import { bangKey, dialogSig, sendLanded } from "./transcript.js";
 import { reviewFrom, stageFiles, takeFiles, withoutUrls, withUrls } from "./failed-sends.js";
 import { readDraftFiles, saveDraftFiles } from "./drafts.js";
@@ -888,6 +889,20 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", saveLastOpen);
 
+overReload("over", () =>
+  selectedId.value
+    ? {
+        sid: selectedId.value,
+        files: filesView.value,
+        work: showAgents.value,
+        diff: diffView.value,
+        agent: openSubagent.value,
+        hit: searchJump.value,
+        old: sessions.value.some((s) => s.id === selectedId.value) ? null : historySession.value,
+      }
+    : null,
+);
+
 export function restoreLastOpen() {
   try {
     const last = JSON.parse(localStorage.getItem(LAST_OPEN_KEY) || "null");
@@ -902,7 +917,16 @@ export function restoreLastOpen() {
       return;
     // Beside the list there is always room for a thread, so there the last one reopens however old it is.
     if (selectedId.value || (!wide.value && Date.now() - last.at > RESTORE_WINDOW_MS)) return;
-    if (sessions.value.some((s) => s.id === last.id)) open(last.id, { restored: true });
+    const over = shownBefore("over");
+    const was = over?.sid === last.id ? over : null;
+    if (was?.old) historySession.value = was.old;
+    if (!was?.old && !sessions.value.some((s) => s.id === last.id)) return;
+    open(last.id, { restored: true, jump: was?.hit });
+    if (!was) return;
+    filesView.value = was.files;
+    diffView.value = was.diff;
+    showAgents.value = was.work;
+    if (was.agent) openAgent(was.agent, was.agent.siblings);
   } catch (err) {
     traceCatch(err);
   }
@@ -1091,7 +1115,7 @@ function followClearedSession() {
 }
 
 /**
- * @param {import("../../types").SubagentSummary} agent
+ * @param {Pick<import("../../types").SubagentSummary, "agentId" | "description" | "agentType">} agent
  * @param {import("../../types").SubagentSummary[]} siblings
  */
 export function openAgent(agent, siblings) {

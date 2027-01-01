@@ -74,6 +74,7 @@ const SHELL_PATHS = [
   "/report-parts.js",
   "/lightbox.js",
   "/reading-position.js",
+  "/reload.js",
   "/search-jump.js",
   "/failed-sends.js",
   "/waiting.js",

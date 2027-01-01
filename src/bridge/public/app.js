@@ -12,7 +12,8 @@ import { applyDeepLink, followNotificationTap, initPush } from "./push.js";
 import { connect, connectStream } from "./stream.js";
 import { Lightbox } from "./lightbox.js";
 import "./session-menu.js";
-import { preloadHistory } from "./history.js";
+import { preloadHistory, searchAsBefore } from "./history.js";
+import { pickerAsBefore } from "./new-session.js";
 import { Detail } from "./detail.js";
 import { applyUpdate, updateReady, updating } from "./update.js";
 import { Home, sessionPages, WideApp } from "./wide.js";
@@ -116,11 +117,17 @@ function boot() {
   if (root) render(html`<${App} />`, root);
 }
 
+function asBefore() {
+  restoreLastOpen();
+  searchAsBefore();
+  pickerAsBefore();
+}
+
 // iOS evicts the backgrounded page constantly, so a reopen would start from a blank spinner. Paint
 // the saved list now; the probe below replaces it, or a 403 flips to the unavailable screen.
 try {
   if (paintSavedSessions()) {
-    restoreLastOpen();
+    asBefore();
     boot();
   }
 } catch (e) {
@@ -145,7 +152,7 @@ void refreshSessions()
   .then(() => {
     clearTimeout(bootTimeout);
     if (authed.value) {
-      restoreLastOpen(); // a deep link or tap below wins
+      asBefore(); // a deep link or tap below wins
       applyDeepLink();
       void followNotificationTap(); // also clears the shade + badge
       connectStream(); // its open fetches the composer button's config (refreshComposerConfig)

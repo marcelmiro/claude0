@@ -25,6 +25,7 @@ import {
   transcript,
   wide,
 } from "./state.js";
+import { overReload, shownBefore } from "./reload.js";
 import { homeRows, homeSection, upNext } from "./session-format.js";
 import { closeSubagent, open } from "./data.js";
 import { canPutBack } from "./actions.js";
@@ -567,7 +568,7 @@ function closeTop() {
 /** Closes what is open; with nothing open it stops Claude, held until Stop fills; and with Claude stopped it leaves the message box. @param {KeyboardEvent} e */
 function escape(e) {
   if (closeTop() || !wide.value) return;
-  if (place === "list") return void (railPeek.value && backToSession());
+  if (place === "list") return void (selectedId.value && backToSession());
   if (liveComposer.recording?.())
     return startHold(one(".detail .takex"), { code: e.code, short: () => notify("Hold Escape to drop the recording") });
   const stop = one(".detail .composer .stop");
@@ -813,6 +814,7 @@ if (typeof document !== "undefined") {
   });
   document.addEventListener("wheel", () => (gliding = null), { passive: true, capture: true });
 
+  overReload("keys", () => ({ place: whereNow(), row: listId }));
   // Opening a session lands in its messages; a new one, with none, in the message box.
   let last = selectedId.peek();
   let landing = false;
@@ -822,6 +824,11 @@ if (typeof document !== "undefined") {
     const t = transcript.value;
     if (!t) return;
     landing = false;
+    const was = shownBefore("keys");
+    if (was && isDesk && place === "messages") {
+      if (was.place === "box" && messageBox()) return goToBox();
+      if (was.place === "list") return void ((listId = was.row), (listFor = selectedId.value), goToList());
+    }
     if (place !== "messages") return;
     if (!t.turns.length && messageBox()) return goToBox();
     goToMessages(shown); // a key can come before it
