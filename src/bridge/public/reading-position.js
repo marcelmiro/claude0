@@ -90,8 +90,8 @@ export function matchTop(scroller, mark) {
 
 /**
  * What the reader is looking at: the first thing that starts inside the scroller, and how far down the
- * content it is. Whatever starts above the edge can be what grows, so it can't hold the place.
- * @typedef {{ el: Element, at: number }} ReadingMark
+ * content it is, with the scroll position then. Whatever starts above the edge can be what grows, so it can't hold the place.
+ * @typedef {{ el: Element, at: number, top: number }} ReadingMark
  */
 /** @param {HTMLElement} scroller @returns {ReadingMark | null} */
 export function readingMark(scroller) {
@@ -117,7 +117,7 @@ export function readingMark(scroller) {
     return null;
   }
   const el = firstIn(scroller) ?? across;
-  return el && { el, at: topIn(scroller, el) };
+  return el && { el, at: topIn(scroller, el), top: scroller.scrollTop };
 }
 /**
  * What a reload comes back to, which draws every element anew: the end, or the exchange (by its prompt's time), the way

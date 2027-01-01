@@ -986,6 +986,8 @@ work (`closesOrFills`): Escape closes a menu, an image or a page over the conver
   Find (§ Find). ⌘D opens the
   menu on Fork, for Enter to confirm: a hand used to ⌘D for a bookmark would start a session. ⌘B is the one with another use, the
   list and back. ⌘T is dictation, which has no letter in the menu.
+- **⌘[ and ⌘]** go back and forward through the sessions opened (`past`, `ahead`). One archived since it was opened is
+  skipped, as finished with; one that was archived already when it was opened, from the list or a search, is not.
 - **⇧⌘G is its pull request**: it opens the only one, or the list of them (`showPrs`, as a press on the header does).
 - **In an open menu ⌘ with one of its letters is that letter** (`menuTakes`).
 - **Which of macOS's and the browser's keys are ours to take.** The owner's Mac app is a Safari web app, where ⌘M reaches the

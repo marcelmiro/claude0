@@ -916,6 +916,38 @@ describe("the keyboard, on a Mac", () => {
     await p.sees(".toast", "Restored");
   });
 
+  scenario("⌘[ goes back to an archived session that was opened to read, not to one just archived", async () => {
+    const [read, other, finished] = [await box.open(), await box.open(), await box.open()];
+    for (const s of [read, other, finished]) {
+      await s.message(say("VISITED"));
+      await s.says("assistant: VISITED");
+    }
+    await read.send("archive");
+    const p = await screen(other);
+    const shows = (s: ClaudeSession) =>
+      p.is(
+        `${s.id} on screen`,
+        `document.querySelector(".frow.sel")?.dataset.id === "${s.id}" && !!document.querySelector(".detail .thread .doc")`,
+      );
+    for (const s of [read, finished]) {
+      await p.sees(`.frow[data-id="${s.id}"]`);
+      await p.run(`document.querySelector('.frow[data-id="${s.id}"]').click()`);
+      await shows(s);
+    }
+    await p.press("Meta+[");
+    await shows(read);
+    await p.press("Meta+]");
+    await shows(finished);
+    await p.press("Meta+e");
+    await shows(other); // the last one still in Needs you
+    await p.run(`document.querySelector('.frow[data-id="${read.id}"]').click()`);
+    await shows(read);
+    await p.press("Meta+[");
+    await shows(other);
+    await p.press("Meta+]");
+    await shows(read);
+  });
+
   scenario("a key alone never archives a question that waits for its answer", async () => {
     const s = await box.open();
     await s.message(COLOUR);
@@ -1427,6 +1459,35 @@ describe("the keyboard, on a Mac", () => {
     await marked("it, folded", "SECOND", ".report");
     await p.press("Control+o");
     await p.is("where it was left", `Math.abs(${top} - ${left}) < 3`);
+    const still = `new Promise((done) => { const t = document.querySelector(".scroll.thread"); let was = -1; const look = () => (t.scrollTop === was ? done(true) : ((was = t.scrollTop), setTimeout(look, 120))); look(); })`;
+    await p.press("K", "K");
+    await p.run(still);
+    await p.press("K");
+    await p.run(still);
+    await p.press("K", "K"); // past the first message
+    await p.run(still);
+    await p.is("the top", `document.querySelector(".scroll.thread").scrollTop === 0`);
+    await p.press("Control+o");
+    await p.is("where it was left, from the top", `Math.abs(${top} - ${left}) < 3`);
+  });
+
+  scenario("a report read to its end folds once it is above the screen, and nothing on it moves", async () => {
+    const s = await box.open();
+    await reports(s, "FIRST");
+    const p = await screen(s);
+    await p.sees(REPLY, "FIRST row 30");
+    const thread = `document.querySelector(".detail .scroll.thread")`;
+    await p.run(`${thread}.scrollTop = ${thread}.scrollHeight - 1700`);
+    await reports(s, "SECOND");
+    await p.sees(REPLY, "SECOND row 30");
+    const last = `Math.round([...document.querySelectorAll(".detail .thread .doc")].at(-1).getBoundingClientRect().bottom)`;
+    await Bun.sleep(900);
+    await p.is("the first still whole", `!document.querySelector(".report.folded")`);
+    await p.run(`${thread}.scrollTop = ${thread}.scrollHeight - ${thread}.clientHeight - 300`);
+    const at = Number(await p.run(last));
+    await p.sees(".report.folded");
+    await Bun.sleep(300);
+    expect(Math.abs(Number(await p.run(last)) - at)).toBeLessThan(3);
   });
 
   scenario("⌘F finds what was said, opens the report it is in, and leaves the keys there", async () => {
@@ -1452,7 +1513,11 @@ describe("the keyboard, on a Mac", () => {
     await p.is("the mark where the match was", `document.querySelector("[data-cur]")?.textContent.includes("FIRST row 20")`);
     await p.is("its report still open", `!!document.querySelector(".report.open")`);
     await p.is("the draft kept", `document.querySelector("${BOX}").value === "draft"`);
-    await p.press("Meta+f", '"nowhere to be found');
+    await p.press("h");
+    await p.is("folded by hand", `!document.querySelector(".report.open")`);
+    await p.press("Meta+f", '"first row 20');
+    await p.is("open for Find all the same", `!!${lit}?.startContainer.parentElement.closest(".report.open")`);
+    await p.press("Meta+a", "Backspace", '"nowhere to be found');
     await p.sees(".find-at", "None");
   });
 

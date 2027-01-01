@@ -327,8 +327,11 @@ export function Detail() {
     const moved = drift(el, held.current);
     if (moved === null || !held.current) return false;
     if (Math.abs(moved) < 1) return true;
-    el.scrollTop += moved;
+    // Content that shrank can leave the scroll past its end: the browser has then moved it up itself, by another amount.
+    const cut = moved < 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2;
+    el.scrollTop = (cut ? Math.max(el.scrollTop, held.current.top) : el.scrollTop) + moved;
     held.current.at += moved;
+    held.current.top = el.scrollTop;
     if (prevPaint.current) prevPaint.current.top = el.scrollTop;
     return true;
   }

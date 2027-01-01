@@ -120,8 +120,10 @@ const byFind = new Set();
 leftFind.keep = () => byFind.forEach((key) => openByKey.set(key, true));
 function useOpen(/** @type {string} */ key, /** @type {Hit} */ reveal) {
   const [override, set] = useState(/** @type {boolean | null} */ (null));
-  if (reveal && "found" in reveal) byFind.add(key);
+  const found = !!reveal && "found" in reveal;
+  if (found) byFind.add(key);
   else byFind.delete(key);
+  useLayoutEffect(() => set((was) => (found && was === false ? null : was)), [found]); // folded by hand before
   const open = override ?? (!!reveal || openByKey.get(key) || false);
   return /** @type {const} */ ([open, (/** @type {boolean} */ v) => (openByKey.set(key, v), set(v))]);
 }

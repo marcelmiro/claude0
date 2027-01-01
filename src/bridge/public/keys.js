@@ -8,6 +8,7 @@ import {
   diffView,
   filesView,
   hideRail,
+  historySession,
   isDesk,
   lightbox,
   menuStep,
@@ -360,7 +361,7 @@ let jumpedAt = -1; // where K or J last went, so that the next one from there ke
 /** @param {boolean} [again] one of several in a row */
 function leaving(again = false) {
   const root = thread();
-  if (!root || (again && Math.abs(root.scrollTop - jumpedAt) < 4)) return;
+  if (!root || (again && Math.abs((gliding?.to ?? root.scrollTop) - jumpedAt) < 4)) return;
   const mark = readingMark(root);
   const end = root.scrollHeight - root.scrollTop - root.clientHeight < 2;
   before = mark && { el: end ? null : mark.el, top: mark.el.getBoundingClientRect().top };
@@ -381,16 +382,21 @@ function moveByPrompt(dir, fast) {
   if (!from) return;
   const after = (/** @type {Element} */ el) => !!(from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
   const next = dir > 0 ? own.find(after) : own.findLast((el) => el !== from && !after(el));
-  if (!next) return goToEnd(dir);
+  if (!next) return toEnd(dir);
   glide(boxOf(next).top - windowFor(next).top, fast);
   jumpedAt = gliding?.to ?? thread()?.scrollTop ?? -1;
   standOnBlock(next);
 }
 /** @param {number} dir */
 function goToEnd(dir) {
-  const list = blocks();
   leaving();
+  toEnd(dir);
+}
+/** @param {number} dir */
+function toEnd(dir) {
+  const list = blocks();
   glide(dir * 1e7);
+  jumpedAt = gliding?.to ?? thread()?.scrollTop ?? -1;
   standOnBlock(dir > 0 ? list.at(-1) : list[0]);
 }
 /** The header of the fold a block is in. @param {HTMLElement} el @returns {HTMLElement | null | undefined} */
@@ -626,34 +632,51 @@ function unmark() {
   shown = false;
   stand(null);
 }
-/** @type {string[]} */
+/**
+ * A session gone to. `done`: archived already, so opened to read: one archived since is finished with, and skipped.
+ * `old`: its row, for one that only search still lists.
+ * @typedef {{ id: string, done: boolean, old: import("../../types").SessionRow | null }} Visit
+ */
+/** @type {Visit[]} */
 const past = [];
-/** @type {string[]} */
+/** @type {Visit[]} */
 let ahead = [];
 let travelling = false;
-/** @param {string} id */
-function travel(id) {
+/** @type {Visit | null} */
+let here = null;
+/** @param {string} id @returns {Visit} */
+function visitTo(id) {
+  const row = sessions.peek().find((s) => s.id === id);
+  const old = (!row && historySession.peek()?.id === id && historySession.peek()) || null;
+  return { id, done: row ? homeSection(row) === "done" : !!old, old };
+}
+/** @param {Visit} visit */
+function travel({ id, old }) {
   travelling = true;
+  if (old) historySession.value = old;
   open(id);
 }
-/** @param {string} id */
-const stillThere = (id) => id !== selectedId.value && sessions.value.some((s) => s.id === id && homeSection(s) !== "done");
+/** @param {Visit} visit */
+function stillThere({ id, done, old }) {
+  const row = sessions.value.find((s) => s.id === id);
+  return id !== selectedId.value && (row ? done || homeSection(row) !== "done" : !!old);
+}
 function goBack() {
   if (closePage()) return;
-  let id;
-  do id = past.pop();
-  while (id && !stillThere(id));
-  if (!id) return;
-  if (selectedId.value) ahead.push(selectedId.value);
-  travel(id);
+  let to;
+  do to = past.pop();
+  while (to && !stillThere(to));
+  if (!to) return;
+  if (here && selectedId.value) ahead.push(here);
+  travel(to);
 }
 function goForward() {
-  let id;
-  do id = ahead.pop();
-  while (id && !stillThere(id));
-  if (id) {
-    if (selectedId.value) past.push(selectedId.value);
-    return travel(id);
+  let to;
+  do to = ahead.pop();
+  while (to && !stillThere(to));
+  if (to) {
+    if (here && selectedId.value) past.push(here);
+    return travel(to);
   }
   const next = upNext();
   if (next) open(next.id);
@@ -865,7 +888,8 @@ if (typeof document !== "undefined") {
 
   overReload("keys", () => ({ place: whereNow(), row: listId }));
   // Opening a session lands in its messages; a new one, with none, in the message box.
-  let last = selectedId.peek();
+  const start = selectedId.peek();
+  here = start ? visitTo(start) : null;
   let landing = false;
   let staying = false;
   const land = () => {
@@ -884,13 +908,13 @@ if (typeof document !== "undefined") {
   };
   effect(() => {
     const id = selectedId.value;
-    if (id === last) return;
-    if (id && last && !travelling) {
-      past.push(last);
+    if (id === (here?.id ?? null)) return;
+    if (id && here && !travelling) {
+      past.push(here);
       ahead = [];
     }
     travelling = false;
-    if (id) last = id;
+    if (id) here = visitTo(id);
     if (!id) return void drawn(() => wide.value && !selectedId.value && goToList());
     if (staying) return void (staying = false);
     shown = false;
@@ -959,8 +983,8 @@ if (typeof document !== "undefined") {
   afterLeaving.pick = () => {
     const rows = homeRows(sessions.value).filter((s) => ["needs-you", "running"].includes(homeSection(s) ?? ""));
     const at = rows.findIndex((s) => s.id === selectedId.value);
-    const before = past.findLastIndex((id) => id !== selectedId.value && rows.some((s) => s.id === id));
-    const [next = null] = before >= 0 ? past.splice(before) : [(rows[at + 1] ?? rows[at < 0 ? 0 : at - 1])?.id];
+    const before = past.findLastIndex(({ id }) => id !== selectedId.value && rows.some((s) => s.id === id));
+    const next = (before >= 0 ? past.splice(before)[0] : (rows[at + 1] ?? rows[at < 0 ? 0 : at - 1]))?.id ?? null;
     staying = !!next && place === "list";
     return next;
   };
