@@ -21,7 +21,7 @@ import {
   openSubagent,
   pendingImageSends,
   pendingSends,
-  rewindFloor,
+  takenBack,
   searchJump,
   selectedId,
   sends,
@@ -687,9 +687,8 @@ function applyTranscript(id, data) {
     const sameStillOpen = (data.openQuestions || data.openQuestion) && openId === dq.toolUseId;
     if (!sameStillOpen) decidingQuestion.value = null;
   }
-  // The resend's append bumps `rev` even when its text is identical: the real branch is now the
-  // truncated one.
-  if (rewindFloor.value && data.rev !== rewindFloor.value.rev) rewindFloor.value = null;
+  const back = takenBack.value;
+  if (back?.sessionId === id && !data.partial && !transcript.value.turns.some((turn) => turn.at === back.at)) takenBack.value = null;
   if (clarifying.value === id && !(data.openQuestions || data.openQuestion)) clarifying.value = null;
   if (pendingSends.value.length || pendingImageSends.value.length) {
     const landed = landedSends(transcript.value.turns);
@@ -967,7 +966,6 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
   });
   transcript.value = cached ?? (blank ? { turns: [], approval: null, dialog: null } : null);
   dropToast();
-  rewindFloor.value = null;
   composerPrefill.value = null;
   closeAgents();
   diffView.value = null;
@@ -1210,7 +1208,6 @@ export function back() {
   saveLastOpen();
   transcript.value = null;
   historySession.value = null;
-  rewindFloor.value = null;
   composerPrefill.value = null;
   closeAgents();
   diffView.value = null;

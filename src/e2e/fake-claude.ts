@@ -433,8 +433,10 @@ function submit(): void {
 
 function escape(): void {
   if (screen.kind === "question") screen.pick(null);
-  else if (screen.kind === "permission") screen.pick(false);
-  else if (screen.kind !== "box") screen = { kind: "box" };
+  else if (screen.kind === "permission") {
+    turn?.abort.abort(); // an Escape fires no Stop hook
+    screen.pick(false);
+  } else if (screen.kind !== "box") screen = { kind: "box" };
   else turn?.abort.abort();
 }
 

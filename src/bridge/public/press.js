@@ -56,8 +56,8 @@ const lpArm = (show) => {
 };
 // `upCount` is the number of Up presses from "(current)" in Claude's /rewind picker
 // (`upCountByIndex`); 0 = not a checkpoint, so no rewind. `canCode` allows the code restore.
-/** @param {string} text @param {number} upCount @param {boolean} canCode */
-export const lpStart = (text, upCount, canCode) => () => lpArm(() => (menuText.value = { text, upCount, canCode }));
+/** @param {{ text: string, at?: string, upCount: number, canCode: boolean }} m */
+export const lpStart = (m) => () => lpArm(() => (menuText.value = m));
 const lpCancel = () => clearTimeout(lpTimer);
 
 // For optimistic and queued bubbles, which have no rewind target. This is the only way back to

@@ -76,8 +76,8 @@ What the user sees:
 - **While partial**: a "loading earlier messages" row, no rewind (its floor is an
   absolute turn index), and on the partial→full swap the scroll position keeps its place
   when the user has scrolled off the bottom.
-- **Rewind** truncates optimistically (`rewindFloor`) until an applied payload's `rev`
-  differs from the one it was set against; it is cleared on opening another session.
+- **Rewind** ends the thread before the message at once (`takenBack`), until a thread comes without
+  it: the bridge remembers the message from then on ([pane-input § Messages taken back](pane-input.md#messages-taken-back)).
 - **Sends**: while the stream is live, a send skips its post-POST transcript GET, and the
   2.5s send/queue poll runs only if no transcript push arrived for 10s.
 

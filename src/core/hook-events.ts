@@ -11,6 +11,7 @@ import { parseHookEvent, parseRecord } from "./claude-formats";
 import type { HookEvent, PendingToolCall, SessionStatus } from "../types";
 import { isInjectedText } from "./human-input";
 import { traceCatch } from "./debug";
+import { takenBack } from "./taken-back";
 
 export const EVENTS_DIR = PATHS.events;
 
@@ -192,6 +193,8 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
     }
   }
   if (!pre?.tool_name) return null;
+  // Nor does a rewind log one: what ran before it is over.
+  if ((takenBack(sessionId)?.since ?? 0) > (pre.logged_at ?? 0) * 1000) return null;
 
   const input = pre.tool_input ?? {};
   const toolUseId = pre.tool_use_id ?? "";

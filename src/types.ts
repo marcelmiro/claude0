@@ -1349,9 +1349,10 @@ export type DialogChoice = { option: number; label: string } | { dismiss: true }
 /** `text`: the dialog lines the card showed, so the bridge can refuse a tap from a stale card. */
 type DialogRequest = DialogChoice & { text?: string[] };
 
-/** Rewind to before the message `upCount` prompts up, whose text must match `text`. */
+/** Rewind to before the message `upCount` prompts up, whose text must match `text`. `at`: its record's timestamp. */
 export interface RewindRequest {
   upCount: number;
+  at: string;
   text: string;
   mode: "conversation" | "both";
 }
@@ -1421,7 +1422,8 @@ export interface SessionVerbBodies {
   fork: NoArgs;
   interrupt: NoArgs;
   read: NoArgs;
-  "clear-input": NoArgs;
+  /** `at`: the record's timestamp of the prompt the Stop returned. */
+  "clear-input": { at: string };
 }
 
 export type SessionVerb = keyof SessionVerbBodies;

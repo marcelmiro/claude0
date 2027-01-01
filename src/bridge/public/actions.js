@@ -1,7 +1,6 @@
 import { effect, signal } from "@preact/signals";
 import { formatWakeAbs, presetWakeAt } from "/wake-abs.js";
-import { afterLeaving, composerPrefill, launching, rewindFloor, selectedId, sessions, transcript, wide } from "./state.js";
-import { keepTurnsForUpCount } from "./transcript.js";
+import { afterLeaving, composerPrefill, launching, selectedId, sessions, takenBack, transcript, wide } from "./state.js";
 import { slowTimeout } from "./net.js";
 import { flashError, notify } from "./feedback.js";
 import { postVerb } from "./request.js";
@@ -47,18 +46,16 @@ export async function action(
 /**
  * The conversation is cut and the message back in the box at once: Claude's own menu, which the bridge
  * works through for this, takes a second or two.
- * @param {{ text: string, upCount?: number }} m @param {RewindRequest["mode"]} mode
+ * @param {{ text: string, at?: string, upCount?: number }} m @param {RewindRequest["mode"]} mode
  */
 export async function rewind(m, mode) {
   const sid = selectedId.value;
-  if (!sid || m.upCount === undefined) return;
-  const t = transcript.value;
-  const keepTurns = t && t.turns ? keepTurnsForUpCount(t.turns, m.upCount) : -1;
-  const floor = keepTurns >= 0 ? { keepTurns, rev: t?.rev } : null;
-  rewindFloor.value = floor;
+  if (!sid || m.upCount === undefined || !m.at) return;
+  const cut = { sessionId: sid, at: m.at };
+  takenBack.value = cut;
   composerPrefill.value = { text: m.text, sessionId: sid, keepDraft: true };
-  const ok = await action(sid, "rewind", { upCount: m.upCount, text: m.text, mode });
-  if (!ok && rewindFloor.value === floor) rewindFloor.value = null;
+  const ok = await action(sid, "rewind", { upCount: m.upCount, at: m.at, text: m.text, mode });
+  if (!ok && takenBack.value === cut) takenBack.value = null;
 }
 
 // Archive, snooze and block close the thread before their request resolves, so failures show on

@@ -24,9 +24,9 @@ import { sendingLabel } from "/wait-state.js";
 /**
  * A command of the user's own, with what it printed inside it: the last line, and the rest under it.
  * Output is literal text, never markdown.
- * @param {{ bash: NonNullable<TranscriptTurn["bash"]>, upCount: number, canCode: boolean }} props
+ * @param {{ bash: NonNullable<TranscriptTurn["bash"]>, at?: string, upCount: number, canCode: boolean }} props
  */
-function BashTurn({ bash, upCount, canCode }) {
+function BashTurn({ bash, at, upCount, canCode }) {
   const [open, setOpen] = useState(false);
   const printed = [bash.stdout, bash.stderr].map((s) => (s ?? "").trimEnd()).filter(Boolean);
   const lines = printed.join("\n").split("\n");
@@ -35,7 +35,7 @@ function BashTurn({ bash, upCount, canCode }) {
   const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) =>
     more && !e.target.closest(".bang-body") && setOpen(!open);
   return html`<div class="turn">
-    <div class=${`bang-cmd ran${more ? " more" : ""}${open ? " open" : ""}`} onClick=${toggle} ...${lpProps(lpStart("!" + bash.command, upCount, canCode))}>
+    <div class=${`bang-cmd ran${more ? " more" : ""}${open ? " open" : ""}`} onClick=${toggle} ...${lpProps(lpStart({ text: "!" + bash.command, at, upCount, canCode }))}>
       <div class="bang-line"><span class="glyph">!</span>${bash.command}</div>
       ${
         printed.length > 0 &&
@@ -205,7 +205,7 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
   }
 
   if (turn.bash) {
-    return html`<${BashTurn} bash=${turn.bash} upCount=${upCount} canCode=${canCode} />`;
+    return html`<${BashTurn} bash=${turn.bash} at=${turn.at} upCount=${upCount} canCode=${canCode} />`;
   }
 
   // Another session's message, not typed by the human: never a user bubble, no long-press. An idle
@@ -258,7 +258,7 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
             ></div>`
           : html`<div
               class="bubble user"
-              ...${lpProps(lpStart(b.text, upCount, canCode))}
+              ...${lpProps(lpStart({ text: b.text, at: turn.at, upCount, canCode }))}
             >${shown}</div>`,
       );
     } else if (b.type === "tool_use") {

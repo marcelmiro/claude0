@@ -6,13 +6,13 @@ import {
   attachments,
   composerPrefill,
   dictationAvailable,
-  hiddenInterrupts,
   isDesk,
   lightbox,
   sends,
   selectedId,
   skillPins,
   endInView,
+  takenBack,
   transcript,
 } from "./state.js";
 import { flashError, flashNotice } from "./feedback.js";
@@ -166,7 +166,7 @@ export function Composer({ disabled, status, away, retry, usualAnswer }) {
     if (queued) setStatusOverlay(id, "ready");
     // A prompt someone typed at the Mac goes back into the Mac's box and stays there.
     if (stopped.outcome !== "reverted" || !last || sendKey(stopped.text) !== sendKey(last.text)) return;
-    hiddenInterrupts.value = [...hiddenInterrupts.value, { sessionId: id, at: stopped.at }];
+    takenBack.value = { sessionId: id, at: stopped.at };
     sends.value = sends.value.filter((p) => p.sid !== id || p.text !== last.text);
     if (selectedId.value === id) {
       composerPrefill.value = { text: last.text, sessionId: id, keepDraft: true };
@@ -174,7 +174,7 @@ export function Composer({ disabled, status, away, retry, usualAnswer }) {
     } else saveDraft(id, above(last.text, readDrafts()[id]?.text));
     // Clear the copy in the Mac pane's input box: left there, it makes Claude keep every later turn
     // stopped this early, and the next send takes it for a draft. Recoverable at the Mac with C-y.
-    void postVerb(id, "clear-input", {});
+    void postVerb(id, "clear-input", { at: stopped.at });
   }
   /** @param {InputEvent} [e] */
   async function onInput(e) {

@@ -127,7 +127,25 @@ whether the input box was occupied:
 - `/rewind` lists every sent prompt, including several submitted together with no reply
   in between and back-to-back `!cmd` turns. It never lists a prompt followed only by an
   interrupt marker before the next prompt (`promptCheckpointIndices`, `transcript.js`).
-- On a revert of the message this phone sent last, the client prefills the composer, hides the
-  bare leaf by its timestamp (`hiddenInterrupts`, `state.js`), and calls
-  `POST /sessions/:id/clear-input` (`clearPaneInput` → `killInput`). A prompt typed at the Mac
-  stays in the Mac's box.
+- On a revert of the message this phone sent last, the client prefills the composer and calls
+  `POST /sessions/:id/clear-input` (`clearPaneInput` → `killInput`), which also takes the message
+  back (below). A prompt typed at the Mac stays in the Mac's box, and in the thread.
+
+## Messages taken back
+
+A rewind and a revert leave Claude without the prompt and the transcript with it: Claude writes
+nothing until the next prompt, which starts a branch from before it (2.1.358). Its `/rewind`
+picker leaves the prompt out at once, so the next rewind has to count without it.
+
+- The bridge writes the prompt's timestamp to `taken-back/<session id>.json` (`core/taken-back.ts`)
+  once the rewind or `clear-input` worked. `getTranscript` ends the thread before that prompt, and
+  the record is part of `rev`, so every device fetches the shorter thread.
+- It counts only for the Claude process that dropped the prompt (`liveProcessStartedAt`). Archived
+  before the next prompt, a session resumes from the file, and Claude has the prompt back (lab run,
+  2.1.358). After the next prompt the record matches nothing on the branch.
+- No hook reports the end of a tool an Escape stopped, so `pendingToolCall` ignores a call from
+  before the record. Without that the app shows the tool still running once its message is gone.
+- The page ends the thread before the bridge has done it (`takenBack`, `state.js`): driving the
+  picker takes a second or two.
+- A rewind made in Claude's own terminal leaves no trace, so the thread keeps the message until the
+  next prompt.

@@ -71,13 +71,3 @@ export const isSlashCommand = (/** @type {string} */ text) => /^\/[\w:.-]+(\s|$)
 // `landed`: landedSends of the thread. `after`: newestTurnAt at the tap.
 /** @param {Map<string, number>} landed @param {string} key @param {number} after */
 export const sendLanded = (landed, key, after) => (landed.get(sendKey(key)) ?? -Infinity) > after;
-
-// The turn index a rewind to `upCount` truncates the thread at; -1 when none matches (a stale
-// menu), meaning don't truncate.
-/** @param {TranscriptTurn[]} turns @param {number | undefined} upCount */
-export function keepTurnsForUpCount(turns, upCount) {
-  for (const [turnIndex, up] of upCountByIndex(turns)) {
-    if (up === upCount) return turnIndex;
-  }
-  return -1;
-}

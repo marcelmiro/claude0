@@ -149,6 +149,17 @@ export async function startSandbox() {
           ...rows.flatMap((r, i) => [...(i ? [";", "send-keys", "-t", pane, "M-Enter", ";"] : []), "send-keys", "-t", pane, "-l", "--", r]),
         ),
       message: (text: string) => post(id, "message", { text }),
+      /** The timestamp of the newest message that says `text`, which names it to the bridge. */
+      async at(text: string): Promise<string> {
+        const { turns } = await session.transcript();
+        const said = (Array.isArray(turns) ? turns.filter(isRecord) : []).findLast(
+          (t) => t.role === "user" && JSON.stringify(t.content).includes(JSON.stringify(text)),
+        );
+        return String(said?.at);
+      },
+      /** To before the newest message, which says `text`; `expected` is what the page thinks it says. */
+      rewind: async (text: string, expected = text) =>
+        post(id, "rewind", { upCount: 1, at: await session.at(text), text: expected, mode: "conversation" }),
       transcript: () => read(`/sessions/${id}/transcript`),
       /** The session's row in the phone's list. */
       async row(): Promise<Record<string, unknown>> {

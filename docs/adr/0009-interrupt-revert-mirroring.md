@@ -1,7 +1,7 @@
 # 9. Interrupts mirror the TUI: revert restores to the composer, keeps stay in the thread
 
 Date: 2026-07-24
-Status: accepted; amended 2026-09-30 (drafts ride Claude's Ctrl+S stash); amended 2026-11-18 (a message carrying the whole draft cuts it); amended 2026-12-06 (a phone send leaves the draft stashed, not back in the box; only a draft the phone used is cut; a draft over a held stash is cut, never stashed); amended 2026-12-20 (the next message send cuts a held stash, unless the cut can't take it whole); amended 2026-12-23 (the bridge says whether a turn was reverted; the phone no longer infers it from the thread); amended 2026-12-27 (text in Claude's own box is cut, never kept: prompts are written in Portkey)
+Status: accepted; amended 2026-09-30 (drafts ride Claude's Ctrl+S stash); amended 2026-11-18 (a message carrying the whole draft cuts it); amended 2026-12-06 (a phone send leaves the draft stashed, not back in the box; only a draft the phone used is cut; a draft over a held stash is cut, never stashed); amended 2026-12-20 (the next message send cuts a held stash, unless the cut can't take it whole); amended 2026-12-23 (the bridge says whether a turn was reverted; the phone no longer infers it from the thread); amended 2026-12-27 (text in Claude's own box is cut, never kept: prompts are written in Portkey); amended 2027-01-01 (the bridge remembers a message taken back, for every device)
 
 How the bridge drives the input box — the interrupt table, pre-flight, the
 `killInput` walk, and the widgets that steal keystrokes — is in
@@ -32,9 +32,10 @@ leaf too, and a phone that took it for a revert typed the pane clear behind the 
 made Claude miss the Escape.
 
 - **Bare leaf, with Claude idle or the prompt back in its box** (revert): if it is the message this phone sent last, the client
-  prefills the composer with it as it was sent, hides the dangling leaf from the thread
-  (transient, matched on the record's timestamp; it self-heals when the next send forks the
-  branch), and POSTs `/sessions/:id/clear-input` so the pane copy is removed too. The
+  prefills the composer with it as it was sent and POSTs `/sessions/:id/clear-input`, so the pane
+  copy is removed too. The bridge then ends the thread before that message, as it does after a
+  rewind, for as long as the Claude that dropped it runs. Until 2027-01-01 only the open page knew,
+  so the message came back on a reload, on another device, or (a rewind) on opening the session again. The
   composer is focused inside the Stop tap's gesture handler — iOS raises the keyboard
   only for a gesture-driven focus, and the bridge's answer comes too late to
   qualify; the prefill then lands in the already-focused box.
@@ -56,8 +57,8 @@ Two send-path rules fall out of the lab findings:
 
 - **Persisted client-side hiding (localStorage) of interrupted prompts** — curates the
   thread per device, resurrects on other devices, and accumulates dead entries. Replaced
-  by mirroring: portkey renders the served branch; only the transient bare-leaf hide
-  needs moment-of-interrupt knowledge.
+  by mirroring: portkey renders the branch the bridge serves, and the bridge knows what was
+  taken back.
 - **Derivable "hide any unanswered prompt followed by an interrupt marker" rule** —
   hid messages the Mac TUI shows (marker = keep, not revert). Diverges from the TUI on
   every kept interrupt, including retroactively across old conversations.

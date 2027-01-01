@@ -10,23 +10,35 @@ import { type QueuedEntry, namedQueued, queueReplay } from "./message-queue";
 import { readReport } from "./report-images";
 import { liveProcessStartedAt } from "./session-state";
 import { type LightTurn, attachResults, lightTurn } from "./slim-turns";
+import { takenBack } from "./taken-back";
 import { listSubagents } from "./subagents";
 import { branchReader } from "./transcript";
 import type { BackgroundTask, ContextUsage, ReportImage, SessionTranscript, SlimTurn, TranscriptRecord } from "../types";
 
 /**
  * One revision over every file of the transcript (`resolveTranscriptPaths`). The count covers the
- * moment a cwd move opens a new file, when size and mtime could look unchanged. `liveSince` changes
- * the parsed turns without touching the files (`parseActiveBranch`), so a resume is a new revision.
+ * moment a cwd move opens a new file, when size and mtime could look unchanged. `liveSince` and a
+ * message taken back change the turns without touching the files, so each is a new revision.
  */
-function combinedRev(stats: { size: number; mtimeMs: number }[], liveSince: number | null): string {
+function combinedRev(stats: { size: number; mtimeMs: number }[], liveSince: number | null, cut: string | null): string {
   let size = 0;
   let mtime = 0;
   for (const s of stats) {
     size += s.size;
     if (s.mtimeMs > mtime) mtime = s.mtimeMs;
   }
-  return `${stats.length}:${size}:${mtime}:${liveSince}:${REV_EPOCH}`;
+  return `${stats.length}:${size}:${mtime}:${liveSince}:${cut}:${REV_EPOCH}`;
+}
+
+/** The prompt the thread ends before. A resume reads the file again, and has that prompt back. */
+function cutAt(sessionId: string, liveSince: number | null): string | null {
+  const back = liveSince === null ? null : takenBack(sessionId);
+  return back && liveSince !== null && back.since >= liveSince ? back.prompt : null;
+}
+
+function before<T extends { role: string; at?: string }>(turns: T[], prompt: string | null): T[] {
+  const at = prompt === null ? -1 : turns.findIndex((t) => t.role === "user" && t.at === prompt);
+  return at < 0 ? turns : turns.slice(0, at);
 }
 // A restart can bring new parser code, so it moves every rev and a phone's held copy re-downloads.
 const REV_EPOCH = Date.now().toString(36);
@@ -70,6 +82,7 @@ export async function transcriptRevAt(sessionId: string): Promise<{ paths: strin
     rev: combinedRev(
       files.map((f) => f.stat),
       liveSince,
+      cutAt(sessionId, liveSince),
     ),
     liveSince,
   };
@@ -147,7 +160,7 @@ function scanTranscript(sessionId: string, files: TranscriptFile[], liveSince: n
       traceCatch(err);
       return undefined;
     });
-    return advance(held, files, liveSince);
+    return advance(held, files, liveSince, cutAt(sessionId, liveSince));
   })();
   scans.delete(sessionId); // re-insert: Map order is the eviction order
   scans.set(sessionId, scan);
@@ -170,10 +183,16 @@ async function carriesOn(fed: TranscriptParsers["files"], files: TranscriptFile[
  * Feeds what the files grew by, oldest file first (ADR 29): that is true write order, because only
  * the newest file was ever appended to.
  */
-async function advance(held: TranscriptScan | undefined, files: TranscriptFile[], liveSince: number | null): Promise<TranscriptScan> {
+async function advance(
+  held: TranscriptScan | undefined,
+  files: TranscriptFile[],
+  liveSince: number | null,
+  cut: string | null,
+): Promise<TranscriptScan> {
   const rev = combinedRev(
     files.map((f) => f.stat),
     liveSince,
+    cut,
   );
   if (held?.rev === rev && held.parsers.files.every((f, i) => f.path === files[i]?.path)) return held;
   const parsers = held && (await carriesOn(held.parsers.files, files)) ? held.parsers : newParsers();
@@ -190,7 +209,7 @@ async function advance(held: TranscriptScan | undefined, files: TranscriptFile[]
   return {
     parsers,
     rev,
-    turns: attachResults(parsers.branch.turns(liveSince)),
+    turns: attachResults(before(parsers.branch.turns(liveSince), cut)),
     backgroundTasks: parsers.tasks.tasks().map((t) => ({ ...t })), // a notice changes a task in place
     queuedPending: parsers.queue.pending(),
     usage: parsers.usage.newest(),
@@ -285,7 +304,7 @@ async function readTail(sessionId: string, n: number): Promise<TranscriptTail | 
       if (end >= 0) feed(parsers, next.line, { path, from: end, to: next.end });
       end = next.end;
     }
-    const turns = attachResults(parsers.branch.turns(liveSince));
+    const turns = attachResults(before(parsers.branch.turns(liveSince), cutAt(sessionId, liveSince)));
     if (turns.length <= n) continue;
     const read = { queuedPending: parsers.queue.pending(), usage: parsers.usage.newest(), cwd: parsers.cwd, promptAt: parsers.promptAt };
     return { ...(await composed({ ...read, turns: turns.slice(-n) }, paths)), partial: true };

@@ -105,8 +105,9 @@ describe("nobody is watching from the phone", () => {
     const stopped = await s.send("interrupt");
     expect(await sent).toEqual({ ok: true });
     expect(stopped).toMatchObject({ ok: true, stopped: { outcome: "reverted", text: COUNT } });
-    expect(await s.send("clear-input")).toEqual({ ok: true });
+    expect(await s.send("clear-input", { at: await s.at(COUNT) })).toEqual({ ok: true });
     await boxHolds(s, "");
+    expect(await s.thread()).toEqual([]);
     expect(await s.message(say("INSTEAD"))).toEqual({ ok: true });
     await s.says("assistant: INSTEAD");
     expect(await s.thread()).toEqual([`user: ${say("INSTEAD")}`, "assistant: INSTEAD"]);
@@ -135,7 +136,7 @@ describe("nobody is watching from the phone", () => {
       expect(await s.send("config", { effort: "low" })).toMatchObject({ ok: true });
       await boxHolds(s, "");
       await s.type("another");
-      expect(await s.send("rewind", { upCount: 1, text: say("OVER"), mode: "conversation" })).toEqual({ ok: true });
+      expect(await s.rewind(say("OVER"))).toEqual({ ok: true });
       await boxHolds(s, say("OVER"));
       expect(await s.message(say("INSTEAD"))).toEqual({ ok: true });
       await s.says("assistant: INSTEAD");
@@ -203,16 +204,35 @@ describe("nobody is watching from the phone", () => {
       await s.message(say(w));
       await s.says(`assistant: ${w}`);
     }
-    expect(await s.send("rewind", { upCount: 1, text: "Another prompt", mode: "conversation" })).toEqual({
+    expect(await s.rewind(say("DROPPED"), "Another prompt")).toEqual({
       ok: false,
       reason: "rewind-mismatch",
     });
     await boxHolds(s, "");
-    expect(await s.send("rewind", { upCount: 1, text: say("DROPPED"), mode: "conversation" })).toEqual({ ok: true });
+    expect(await s.rewind(say("DROPPED"))).toEqual({ ok: true });
     await boxHolds(s, say("DROPPED"));
     expect(await s.message(say("INSTEAD"))).toEqual({ ok: true });
     await s.says("assistant: INSTEAD");
     expect(await s.thread()).toEqual([`user: ${say("KEPT")}`, "assistant: KEPT", `user: ${say("INSTEAD")}`, "assistant: INSTEAD"]);
+  });
+
+  test.concurrent("a stopped tool is over once its message is rewound, and the next rewind counts without that message", async () => {
+    const s = await box.open();
+    for (const w of ["KEPT", "FIRST"]) {
+      await s.message(say(w));
+      await s.says(`assistant: ${w}`);
+    }
+    const run = "Run exactly this Bash command: echo ran";
+    await s.message(run);
+    await s.sees(/Do you want to proceed/);
+    await s.keys("Escape");
+    await s.says("user: [Request interrupted by user for tool use]");
+    expect((await s.transcript()).pendingTool).toBeDefined();
+    expect(await s.rewind(run)).toEqual({ ok: true });
+    expect((await s.transcript()).pendingTool).toBeUndefined();
+    expect(await s.thread()).toEqual([`user: ${say("KEPT")}`, "assistant: KEPT", `user: ${say("FIRST")}`, "assistant: FIRST"]);
+    expect(await s.rewind(say("FIRST"))).toEqual({ ok: true });
+    expect(await s.thread()).toEqual([`user: ${say("KEPT")}`, "assistant: KEPT"]);
   });
 
   for (const rows of [11, 60])
@@ -221,7 +241,7 @@ describe("nobody is watching from the phone", () => {
       const list = `Reply with just OK. Ignore this list:\n${Array.from({ length: rows }, (_, i) => `row ${i}`).join("\n")}`;
       await s.message(list);
       await s.says("assistant: OK");
-      expect(await s.send("rewind", { upCount: 1, text: list, mode: "conversation" })).toEqual({ ok: true });
+      expect(await s.rewind(list)).toEqual({ ok: true });
       await s.sees(new RegExp(`row ${rows - 1}\\s+─`));
       expect(await s.message(say("NEXT"))).toEqual({ ok: true });
       await s.says("assistant: NEXT");

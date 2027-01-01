@@ -338,6 +338,15 @@ scenario("a rewind from a message drops what came after and puts it back to edit
   await p.hold(".pm-row", "Rewind to here");
   await p.typedIs(say("DROPPED"));
   await until("the later turn to go", async () => !(await p.text(PROMPT)).includes("DROPPED"));
+  await until("the bridge to have it too", async () => !(await s.thread()).join().includes("DROPPED"));
+  await p.tap('[aria-label="Back to sessions"]');
+  await p.tap(".frow", "KEPT");
+  await p.typedIs(say("DROPPED"));
+  await p.sees(PROMPT, "KEPT");
+  expect(await p.text(PROMPT)).not.toContain("DROPPED");
+  const other = await openOn(s);
+  await other.sees(PROMPT, "KEPT");
+  expect(await other.text(PROMPT)).not.toContain("DROPPED");
   await p.send(say("INSTEAD"));
   await p.sees(REPLY, "INSTEAD");
   expect(await s.thread()).toEqual([`user: ${say("KEPT")}`, "assistant: KEPT", `user: ${say("INSTEAD")}`, "assistant: INSTEAD"]);

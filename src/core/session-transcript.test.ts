@@ -2,6 +2,8 @@ import { expect, setSystemTime, test } from "bun:test";
 import { appendFileSync, copyFileSync, mkdirSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PATHS } from "./config";
+import { NATIVE_STATUS_DIR } from "./session-state";
+import { takeBack } from "./taken-back";
 import { getTranscript, getTranscriptTail, transcriptRevAt, usageReader } from "./session-transcript";
 import { parseRecord } from "./claude-formats";
 import { op, record } from "../../test/helpers/transcript-lines";
@@ -167,4 +169,37 @@ test.each<[string, string[], number | null]>([
   const usage = usageReader();
   for (const line of lines) usage.feed(parseRecord(line)!);
   expect(usage.newest()).toEqual(used === null ? null : { tokens: used });
+});
+
+test("a message taken back stays out of the thread for as long as the Claude that dropped it runs", async () => {
+  const id = "taken-back-session";
+  mkdirSync(join(PATHS.transcripts, "-repo"), { recursive: true });
+  mkdirSync(NATIVE_STATUS_DIR, { recursive: true });
+  const at = new Date().toISOString();
+  const path = join(PATHS.transcripts, "-repo", `${id}.jsonl`);
+  writeFileSync(
+    path,
+    said("user", "u1", null, "one") + said("assistant", "a1", "u1", "two") + said("user", "u2", "a1", "three", { timestamp: at }),
+  );
+  const claude = (startedAt: number) =>
+    writeFileSync(
+      join(NATIVE_STATUS_DIR, `${id}.json`),
+      JSON.stringify({ kind: "interactive", sessionId: id, pid: process.pid, startedAt, updatedAt: startedAt }),
+    );
+  const read = async () => {
+    const { turns, rev } = await getTranscript(id);
+    expect((await transcriptRevAt(id))?.rev).toBe(rev);
+    return { rev, texts: turns.map((t) => t.content.map((b) => (b.type === "text" ? b.text : b.type)).join()) };
+  };
+  claude(Date.now() - 1000);
+  const whole = await read();
+  takeBack(id, at);
+  const cut = await read();
+  expect([whole.texts, cut.texts]).toEqual([
+    ["one", "two", "three"],
+    ["one", "two"],
+  ]);
+  expect(cut.rev).not.toBe(whole.rev); // a phone that holds the whole thread must fetch this one
+  claude(Date.now() + 1000); // a resume reads the file again
+  expect((await read()).texts).toEqual(whole.texts);
 });

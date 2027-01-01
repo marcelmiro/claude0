@@ -33,6 +33,7 @@ import { readPaneStatusline, contextWindow, setSessionModelEffort, isModelArg, i
 import { pageOpenLine } from "../core/page-builds";
 import { resolveSessionPane } from "../core/pane-session";
 import { isRewinding, rewindSession } from "../core/rewind";
+import { takeBack } from "../core/taken-back";
 import { sendMessage, clearPaneInput } from "../core/send-message";
 import { getTranscript, getTranscriptTail, transcriptRevAt, pendingScriptsFor } from "../core/session-transcript";
 import { pendingToolFields } from "../core/slim-turns";
@@ -2040,6 +2041,16 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
 
 type SessionHandler = (id: string, ctx: RouteCtx) => Response | Promise<Response>;
 
+/** Once Claude has let go of the prompt, every device's thread ends before it. */
+async function andTakeBack(id: string, prompt: string, done: Promise<SendResult>): Promise<SendResult> {
+  const r = await done;
+  if (r.ok) {
+    takeBack(await shownSessionId(id), prompt);
+    kickSessionsPush(id);
+  }
+  return r;
+}
+
 /** The dispatcher decodes and checks the id. */
 const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, SessionHandler> = {
   "GET transcript": async (id, { url }) => {
@@ -2181,12 +2192,11 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
   },
   "POST rewind": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["rewind"]>(req);
-    if (typeof body.upCount !== "number" || typeof body.text !== "string" || (body.mode !== "conversation" && body.mode !== "both")) {
+    const { upCount, at, text, mode } = body;
+    if (typeof upCount !== "number" || typeof at !== "string" || typeof text !== "string" || (mode !== "conversation" && mode !== "both")) {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
-    const { upCount, text, mode } = body;
-    const r = await inOrder(id, () => rewindSession(id, upCount, text, mode));
-    return sendResult(r);
+    return sendResult(await inOrder(id, () => andTakeBack(id, at, rewindSession(id, upCount, text, mode))));
   },
   "POST message": (id, { req }) => withReceipt(req, () => takeMessage(id, req)),
   "POST answer": async (id, { req }) => {
@@ -2290,8 +2300,10 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
   // Called after a confirmed interrupt-revert: Claude parked the prompt back in the pane's input
   // and the composer restored it on the phone, so the pane's copy would flip later interrupts from
   // revert to keep and pollute the draft guard (ADR 9). C-y brings it back at the Mac.
-  "POST clear-input": async (id) => {
-    return sendResult(await inOrder(id, () => clearPaneInput(id)));
+  "POST clear-input": async (id, { req }) => {
+    const { at } = await jsonBody<SessionVerbBodies["clear-input"]>(req);
+    if (typeof at !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    return sendResult(await inOrder(id, () => andTakeBack(id, at, clearPaneInput(id))));
   },
   "POST config": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["config"]>(req);

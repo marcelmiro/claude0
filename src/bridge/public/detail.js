@@ -8,12 +8,11 @@ import {
   deciding,
   decidingDialog,
   decidingQuestion,
-  hiddenInterrupts,
   historySession,
   openSubagent,
   pendingImageSends,
   pendingSends,
-  rewindFloor,
+  takenBack,
   searchJump,
   selectedId,
   openMenu,
@@ -87,11 +86,11 @@ const REPLY_LAG_MS = 1000;
 /**
  * The list says Claude is done a moment before its reply is in the thread, or before a stopped message is out
  * of it. The live row stays that long, or the thread would shrink and grow again.
- * @param {boolean} owned @param {import("../../types").TranscriptPayload | null} t @param {boolean} can
+ * @param {boolean} owned @param {import("../../types").SlimTurn[]} thread @param {boolean} can
  */
-function useHeldLive(owned, t, can) {
+function useHeldLive(owned, thread, can) {
   // Not the array itself: the thread is read again as the turn ends, whether or not anything was added.
-  const turns = `${t?.turns.length} ${t?.turns.at(-1)?.at} ${hiddenInterrupts.value.length}`;
+  const turns = `${thread.length} ${thread.at(-1)?.at}`;
   const last = useRef({ turns: "", until: 0 }); // `until`: 0 while Claude works
   const [, again] = useState(0);
   if (!owned && !last.current.until) last.current.until = Date.now() + REPLY_LAG_MS;
@@ -119,18 +118,17 @@ export function Detail() {
   // Claude isn't there yet while a message resumes it: nothing is working, and there is nothing to stop.
   const resuming = [...pendingSends.value, ...pendingImageSends.value].some((p) => p.restoring);
   const status = !session ? "" : resuming ? "archived" : session.status;
-  const turns = t ? t.turns : []; // the full branch: Claude's /rewind picker counts over it
-  // The turns before the rewound message, until the resend lands. upCount/canCode still use the full
-  // branch, since Claude's picker is un-rewound until then, so a second rewind targets correctly.
-  const floor = rewindFloor.value;
-  const keepTurns = floor ? floor.keepTurns : turns.length;
-  const displayTurns = floor ? turns.slice(0, keepTurns) : turns;
+  // Claude's /rewind picker counts over these: it drops a message taken back at once too (2.1.358).
+  const gone = takenBack.value?.sessionId === selectedId.value ? takenBack.value.at : null;
+  const cutAt = gone && t ? t.turns.findIndex((turn) => turn.at === gone && turn.role === "user") : -1;
+  const turns = !t ? [] : cutAt < 0 ? t.turns : t.turns.slice(0, cutAt);
+  const calling = cutAt < 0 ? t?.pendingTool : undefined; // one still named as its turn is taken back is over
   // CompactingRow stands in for both the /compact sent from here and the bridge's `compacting`. A
   // summary newer than the PreCompact means it already landed.
-  const outgoing = outgoingSends(t, status, displayTurns);
+  const outgoing = outgoingSends(t, status, turns);
   const pendingCompact = outgoing.compact;
   const compactingSince = t && t.compactingSince ? Date.parse(t.compactingSince) : null;
-  const lastSummaryAt = Math.max(0, ...displayTurns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at ?? "")));
+  const lastSummaryAt = Math.max(0, ...turns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at ?? "")));
   const compactingLive = !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact;
   const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || null;
   const rawQuestions = t && (t.openQuestions || (t.openQuestion ? [t.openQuestion] : null));
@@ -147,22 +145,21 @@ export function Detail() {
   const blocked = asked || dialog;
   const sending = outgoing.texts.some((p) => p.fresh) || pendingImageSends.value.some((p) => p.fresh);
   const owned = liveOwned(
-    displayTurns,
+    turns,
     {
       status,
       asked: !!asked,
       dialog: !!dialog,
       compacting: compactingLive,
       sending,
-      pendingId: t && t.pendingTool ? t.pendingTool.toolUseId : undefined,
+      pendingId: calling?.toolUseId,
     },
     isPromptTurn,
   );
-  const ownsLive = useHeldLive(owned, t, !sending && !blocked && !compactingLive);
+  const ownsLive = useHeldLive(owned, turns, !sending && !blocked && !compactingLive);
   // Until its tool_use record is in the thread, a stand-in chip (RunningTool) shows at the bottom.
   const liveInThread =
-    !!(t && t.pendingTool) &&
-    displayTurns.some((turn) => (turn.content || []).some((b) => b.type === "tool_use" && b.id === t.pendingTool?.toolUseId));
+    !!calling && turns.some((turn) => (turn.content || []).some((b) => b.type === "tool_use" && b.id === calling.toolUseId));
   // An archived session has no pane: a message resumes it first. A blocked one stays answerable:
   // discovery can mislabel a live blocked session as archived.
   const archived = status === "archived" && !blocked;
@@ -178,8 +175,8 @@ export function Detail() {
   const retry = useRef(/** @type {((message: import("./failed-sends.js").FailedSend) => void) | null} */ (null));
   const failures = failedSends.value.filter((m) => m.sid === selectedId.value && !m.retrying);
   const reviewing = !!review || failures.length > 0;
-  const searchHit = useMemo(() => (t && !t.partial && search && !floor ? resolveSearchHit(turns, search) : null), [t, search, floor]);
-  const closing = useMemo(() => ({ reply: closingReply(turns), at: newestTurnAt(turns) }), [t]);
+  const searchHit = useMemo(() => (t && !t.partial && search ? resolveSearchHit(turns, search) : null), [t, search, cutAt]);
+  const closing = useMemo(() => ({ reply: closingReply(turns), at: newestTurnAt(turns) }), [t, cutAt]);
   const answer = answerFor(closing.reply, Math.max(tick.value, Date.now()) - closing.at); // `tick` redraws it each minute
   const finished = !compactingLive && !blocked && !sending && status !== "running" && status !== "waiting";
 
@@ -207,7 +204,7 @@ export function Detail() {
     const w = win.current;
     const opens = w.id !== selectedId.value;
     const size = !opens ? w.size : search || tailOf.current === selectedId.value ? THREAD_WINDOW : THREAD_WINDOW_FIRST;
-    const newest = Math.max(0, keepTurns - size);
+    const newest = Math.max(0, turns.length - size);
     if (opens) {
       const from = Math.min(newest, reloaded?.from ?? newest);
       win.current = { id: selectedId.value, from, size, fresh: transcriptFresh.value, grown: from < newest };
@@ -233,7 +230,7 @@ export function Detail() {
   while (start > 0 && !startsAt(start)) start--;
   const skip = gap.current;
   if (skip) {
-    skip.to = Math.min(skip.to, keepTurns - THREAD_WINDOW);
+    skip.to = Math.min(skip.to, turns.length - THREAD_WINDOW);
     while (skip.from < skip.to && !startsAt(skip.from)) skip.from++;
     while (skip.to > skip.from && !startsAt(skip.to)) skip.to--;
     if (skip.to <= skip.from || !searchHit || searchHit.index >= skip.from) gap.current = null;
@@ -668,7 +665,7 @@ export function Detail() {
   const percent = tokens != null && size ? Math.round((tokens * 100) / size) : null;
   // A copy the bridge hasn't confirmed can end on a question already answered, unless the list says nothing came after it.
   const current = threadFresh || (!listUnconfirmedSince && !!session && Date.parse(activityAt(session)) === closing.at);
-  const usualAnswer = finished && !away && current && !floor && !reviewing && !outgoing.texts.length ? answer : "";
+  const usualAnswer = finished && !away && current && !reviewing && !outgoing.texts.length ? answer : "";
   // The card says what is wanted; a locked box under it would only say so again. A draft stays in view.
   const bare = !!blocked && !(selectedId.value && readDrafts()[selectedId.value]);
   // The iPhone's bar is a row of the list: the name has the first line, everything else the second.
@@ -780,28 +777,16 @@ export function Detail() {
             }
           }
           const upByIndex = upCountByIndex(turns);
-          const reverted = new Set(hiddenInterrupts.value.flatMap((h) => (h.sessionId === selectedId.value ? [h.at] : [])));
-          /** @type {Set<number>} */
-          const hiddenIdx = new Set();
-          turns.forEach((t, i) => {
-            if (t.at && reverted.has(t.at) && isPromptTurn(t)) hiddenIdx.add(i);
-          });
           // A /compact queued behind a running turn is written as bare text before the compaction
           // starts; while it runs, the live row stands for it.
-          const lastTurn = turns[keepTurns - 1];
-          if (compactingLive && lastTurn && lastTurn.command && isCompactCommand(lastTurn.command)) hiddenIdx.add(keepTurns - 1);
+          const last = turns.at(-1);
+          const end = compactingLive && last?.command && isCompactCommand(last.command) ? turns.length - 1 : turns.length;
           const waitsAlone =
-            !ownsLive &&
-            (sending || !answered(displayTurns)) &&
-            !!t &&
-            status === "running" &&
-            !blocked &&
-            !t.pendingTool &&
-            !compactingLive;
+            !ownsLive && (sending || !answered(turns)) && !!t && status === "running" && !blocked && !calling && !compactingLive;
           // Part of the list, so a message takes the place at once that it has when Claude Code records it.
           const going = html`${compactingLive && !blocked && html`<${CompactingRow} since=${compactingFrom} />`}
             <${Outgoing} sends=${outgoing} />
-            ${!ownsLive && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
+            ${!ownsLive && calling && !blocked && !liveInThread && html`<${RunningTool} tool=${calling} />`}
             ${(waitsAlone || outgoing.unconfirmed) && html`<${SendState} since=${outgoing.opensAt ?? Date.parse(t?.lastPromptAt ?? "")} waiting=${outgoing.unconfirmed} working=${waitsAlone} />`}
         ${failures.map(
           (m) => html`<${FailedSend}
@@ -815,30 +800,30 @@ export function Detail() {
           const isGoing =
             waitsAlone ||
             (compactingLive && !blocked) ||
-            (!ownsLive && !!t?.pendingTool && !blocked && !liveInThread) ||
+            (!ownsLive && !!calling && !blocked && !liveInThread) ||
             outgoing.queued.length + outgoing.texts.length + outgoing.images.length + failures.length > 0;
           /** @param {number} from @param {number} to */
           function thread(from, to) {
             const items = [];
-            for (let i = from; i < Math.min(turns.length, to); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
+            for (let i = from; i < Math.min(end, to); i++) items.push({ turn: turns[i], i });
             return html`<${Thread}
                 items=${items}
                 earlier=${turns.slice(0, from)}
-                live=${to === keepTurns && ownsLive}
+                live=${to === turns.length && ownsLive}
                 searchHit=${searchHit}
-                background=${to === keepTurns ? work.waitedOn : null}
+                background=${to === turns.length ? work.waitedOn : null}
                 needsYou=${!!blocked}
                 upBy=${upByIndex}
                 editAfter=${editAfter}
                 partial=${!!(t && t.partial)}
-                going=${to === keepTurns && isGoing && going}
+                going=${to === turns.length && isGoing && going}
                 goingAt=${outgoing.opensAt ?? failures[0]?.at ?? null}
               />`;
           }
-          if (!gap.current || !skip) return thread(start, keepTurns);
+          if (!gap.current || !skip) return thread(start, turns.length);
           return html`${thread(start, skip.from)}
             <${EarlierTurns} root=${scrollRef} onNear=${fillGap} key=${`${skip.from}:${skip.to}`} gap />
-            ${thread(skip.to, keepTurns)}`;
+            ${thread(skip.to, turns.length)}`;
         })()}</div>
         ${!archived && session && html`<${HandoffCard} key=${`handoff-${session.id}`} current=${session.inbox?.handoff} sessionId=${session.id} />`}
         ${
@@ -876,7 +861,7 @@ export function Detail() {
           </button>`
           }
           ${
-            displayTurns.filter(isPromptTurn).length >= 2 &&
+            turns.filter(isPromptTurn).length >= 2 &&
             html`<div class=${`promptnav${showJump ? " show" : ""}`}>
             <button onClick=${() => jumpPrompt(-1)} aria-label="Previous prompt">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"

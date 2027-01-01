@@ -69,7 +69,7 @@ export const launchNotice = signal(
 export const menuText = signal(
   /**
    * `can`: what else can be done with this one, before Copy; `note`: under them.
-   * @type {{ text: string, upCount?: number, canCode?: boolean, copyOnly?: boolean, assistant?: boolean, note?: string,
+   * @type {{ text: string, at?: string, upCount?: number, canCode?: boolean, copyOnly?: boolean, assistant?: boolean, note?: string,
    *   can?: { id: string, key: string, label: string, run: () => unknown }[] } | null}
    */
   (null),
@@ -113,19 +113,13 @@ export const inboxStale = signal(false);
 export const dictationAvailable = signal(false); // the host has an OpenAI key
 export const skillPins = signal(/** @type {string[]} */ ([])); // config ui.composerSkills
 
-// Shows only `keepTurns` turns while a rewind is committed on the pane but not in the JSONL:
-// Claude's /rewind is an in-memory checkpoint until the next send, so the transcript still
-// returns the abandoned branch. Held until the file's `rev` changes.
-export const rewindFloor = signal(/** @type {{ keepTurns: number, rev: string | undefined } | null} */ (null));
+// The prompt just handed back, by a rewind or a Stop, named by its turn's `at`: the thread ends before it
+// at once. The bridge remembers it from then on (core/taken-back.ts), so this lasts until a thread comes without it.
+export const takenBack = signal(/** @type {{ sessionId: string, at: string } | null} */ (null));
 // One-shot composer autofill, which the Composer consumes and clears. An empty `text` only
 // focuses the box. `keepDraft` puts the fill above text already there instead of replacing it.
 export const composerPrefill = signal(/** @type {{ text: string, sessionId: string | null, keepDraft?: boolean } | null} */ (null));
 
-// Reverted prompts hidden from the thread, by record timestamp as `/interrupt` named it. Claude
-// Code never deletes the turn from the JSONL, so the thread would keep showing the message the
-// user is re-editing. The timestamp also tells an unchanged resend from the prompt it replaces.
-// A turn Claude kept stays in the thread, as it does in the terminal.
-export const hiddenInterrupts = signal(/** @type {{ sessionId: string, at: string }[]} */ ([]));
 // The session whose open question was just declined ("Chat about this"), so the dock flips to
 // the composer before the transcript catches up.
 export const clarifying = signal(/** @type {string | null} */ (null));
