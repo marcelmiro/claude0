@@ -842,6 +842,38 @@ scenario("Find is in the session's menu, and its keyboard stays up from match to
   expect(await p.run(`document.activeElement?.closest(".findcard") !== null`)).toBe(true);
   await p.tap('.findcard [data-do="close"]');
   await p.gone(".findcard");
+  // A finger on the conversation: scrolling it keeps Find, a tap closes it.
+  await p.tap(".morebtn");
+  await p.tap(".pm-row", "Find");
+  await p.sees(".findcard input");
+  const touch = (/** the event */ type: string, y: number) =>
+    p.run(
+      `document.querySelector(".detail .scroll").dispatchEvent(new PointerEvent(${JSON.stringify(type)}, { bubbles: true, pointerType: "touch", clientX: 100, clientY: ${y} }))`,
+    );
+  await touch("pointerdown", 300);
+  await touch("pointerup", 200);
+  expect(await p.run(`document.querySelector(".findcard") !== null`)).toBe(true);
+  await touch("pointerdown", 300);
+  await touch("pointerup", 302);
+  await p.gone(".findcard");
+});
+
+scenario("a message longer than its box fades where it goes on, and a short one after it is clear", async () => {
+  const p = await openOn(await box.open());
+  const fades = (above: string, below: string) =>
+    until(`the box fading ${above} above and ${below} below`, async () => {
+      const now = await p.run(
+        `(() => { const s = getComputedStyle(document.querySelector('${BOX}')); return s.getPropertyValue("--more-above") + " " + s.getPropertyValue("--more-below"); })()`,
+      );
+      return now === `${above} ${below}`;
+    });
+  await p.fill(BOX, Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n"));
+  await p.run(`document.querySelector('${BOX}').scrollTop = 0`);
+  await fades("0px", "24px");
+  await p.run(`document.querySelector('${BOX}').scrollTop = 9999`);
+  await fades("24px", "0px");
+  await p.fill(BOX, "short");
+  await fades("0px", "0px");
 });
 
 scenario("a long swipe on a row archives it, and Undo brings it back", async () => {

@@ -308,6 +308,40 @@ html:not(.desk) :is(.nask > button, .live-tap, .wfold, .prrow):active {
 .dock textarea {
   scrollbar-width: none; /* macOS draws one beside the words, in the middle of the box */
 }
+/* The words fade out at an edge they go on past instead. Only while there is room to scroll: Chrome keeps the last
+   fade when the words get short again. */
+.dock textarea:not(.fits) {
+  scroll-padding-block: 20px; /* the cursor's line stays clear of it */
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--more-above), #000 calc(100% - var(--more-below)), transparent);
+  mask-image: linear-gradient(transparent, #000 var(--more-above), #000 calc(100% - var(--more-below)), transparent);
+  animation:
+    more-above linear both,
+    more-below linear both;
+  animation-timeline: scroll(self), scroll(self);
+  animation-range:
+    0 24px,
+    calc(100% - 24px) 100%;
+}
+@property --more-above {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --more-below {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes more-above {
+  to {
+    --more-above: 24px;
+  }
+}
+@keyframes more-below {
+  from {
+    --more-below: 24px;
+  }
+}
 .dock textarea::-webkit-scrollbar {
   display: none;
 }

@@ -1585,6 +1585,8 @@ describe("the keyboard, on a Mac", () => {
     await p.sees(".find-at", "2 of 2");
     await p.click('.findcard [data-do="older"]');
     await p.sees(".find-at", "1 of 2");
+    // As Safari: the click moves no cursor.
+    await p.run(`addEventListener("mousedown", (e) => e.preventDefault(), { capture: true, once: true })`);
     await p.click(REPLY);
     await p.gone(".findcard");
     await p.is("no match lit", `!CSS.highlights.has("found-now")`);

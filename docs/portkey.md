@@ -235,8 +235,9 @@ reply, folded ones too, but not the work steps or a compaction's summary: those 
 ⇧Enter, ↓ or ⌃J for a newer. The match drives the thread's window as a search result does (`searchHit`, `detail.js`) and opens the report it is
 in, which folds again once the match moves on, except the one Find was closed on. Matches are painted with CSS custom highlights
 (`found`, `found-now`), so the reply's own elements stay as they are. Closing it leaves the keys on the match. It closes by itself as soon as
-anything else takes its cursor, a click in the conversation or iOS's keyboard going down, so the message box is never away for
-long; only leaving the app keeps it (`focusout`). A reload closes it.
+anything else takes its cursor, iOS's keyboard going down too, so the message box is never away for long; only leaving the app
+keeps it (`focusout`). A click or a tap anywhere outside the card closes it as well: Safari leaves the cursor in the field for a click
+on much of the page. A finger that scrolls keeps it. A reload closes it.
 
 ## Report images
 
@@ -328,6 +329,9 @@ because the thumb is already at the top after tapping +, then the others A–Z (
 
 One bubble with the conversation fading out under it (`.composerwrap` in `index.html`): the text, and one button at
 its right (§ Composer button). The box's corners are the button's plus the padding, so the gap round it is even.
+
+Longer than the box, the text scrolls with no scrollbar: its last visible line fades on each side it goes on past
+(`.dock textarea:not(.fits)`, `wide.css`), and is clear at the top and the end. `grow` (`composer.js`) says whether it fits.
 
 The thread runs under the box by a fixed `--lap`, not by the box's height: the box still takes its own room in
 the page, so following output, the keyboard's ride and every "at the end" test work as if nothing overlapped.

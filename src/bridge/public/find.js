@@ -94,6 +94,7 @@ export const findOpen = () => !!card;
 export const inFind = () => !!card && document.activeElement === card.input;
 export const closeFind = () => card?.close();
 
+const TAP_PX = 10; // a finger that moves further is scrolling
 const SCREEN_AT = 0.35; // how far down the thread a match comes to stand
 const DRAW_TRIES = 30; // frames
 
@@ -187,9 +188,11 @@ export function openFind() {
       if (gone && card) close();
     }),
   ];
-  function close() {
+  /** @param {boolean} [toMatch] the keys go on from the match, when they were in its field */
+  function close(toMatch = true) {
     if (!card) return;
     card = null;
+    ears.abort();
     asked++;
     const on = here?.startContainer.parentElement ?? null;
     if (on) leftFind.keep(); // the report it is in stays open
@@ -199,7 +202,7 @@ export function openFind() {
     for (const end of stop) end();
     const typing = document.activeElement === input;
     el.remove();
-    if (typing) leftFind.on(on);
+    if (typing && toMatch) leftFind.on(on);
   }
   input.addEventListener("input", search);
   input.addEventListener("keydown", (e) => {
@@ -218,8 +221,29 @@ export function openFind() {
     if (what === "close") close();
     else if (what) go(what === "older");
   });
-  // Only while it is typed in, or its buttons are pressed: anything else is back to the conversation. Not as the app
-  // is left: the field has its cursor again on the way back.
+  // Only while it is typed in, or its buttons are pressed: anything else is back to the conversation. Safari leaves the
+  // cursor where it is for a click on much of the page, so a click says so itself, and for a finger a tap: it scrolls
+  // through the matches too.
+  const outside = (/** @type {Event} */ e) => !(e.target instanceof Node && el.contains(e.target));
+  /** @type {{ x: number, y: number } | null} */
+  let tapped = null;
+  const ears = new AbortController();
+  const hear = { capture: true, signal: ears.signal };
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      tapped = e.pointerType !== "mouse" && outside(e) ? { x: e.clientX, y: e.clientY } : null;
+      if (e.pointerType === "mouse" && outside(e)) close(false);
+    },
+    hear,
+  );
+  document.addEventListener(
+    "pointerup",
+    (e) => tapped && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < TAP_PX && close(false),
+    hear,
+  );
+  document.addEventListener("pointercancel", () => (tapped = null), hear);
+  // Not as the app is left: the field has its cursor again on the way back.
   el.addEventListener("focusout", (e) => {
     if (document.hasFocus() && !(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) close();
   });
