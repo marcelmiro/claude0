@@ -59,7 +59,8 @@ async function device(s: ClaudeSession, name: keyof typeof DEVICES = "iphone") {
           requestAnimationFrame(frame);
         })();
       })()`),
-    counted: () => run("seen"),
+    // Two frames on: what was just drawn is counted by the next one.
+    counted: () => run("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(seen))))"),
     /** What the proxy before the bridge says while there is none, the next `times` it is asked. */
     async badGateway(urlPattern: string, times: number) {
       cdp.on("Fetch.requestPaused", (r) => {

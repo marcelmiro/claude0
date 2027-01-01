@@ -1056,6 +1056,26 @@ scenario("the / menu narrows as you type, and the arrows and Return pick from it
   await p.gone(".slash-menu");
 });
 
+scenario("All skills writes the / in front of the draft, ready to type the rest", async () => {
+  const p = await openOn(await box.open());
+  await p.slide(".cbtn", '[data-act="all"]');
+  await p.typedIs("/");
+  await p.press(..."com");
+  await p.sees(".slash-item.active", "/compact");
+  await p.press("Enter", ..."keep the notes");
+  await p.typedIs("/compact keep the notes");
+  await p.slide(".cbtn", '[data-act="all"]');
+  await p.typedIs("/ keep the notes"); // a command already there is replaced
+  await p.press(..."cos");
+  await p.tap(".slash-item", "/cost");
+  await p.typedIs("/cost keep the notes");
+  await p.slide(".cbtn", '[data-act="all"]');
+  await p.press(..."mod");
+  await p.tap(".slash-item", "/model");
+  await p.sees(".pm-models .pm-row", "Sonnet");
+  await p.typedIs("keep the notes");
+});
+
 scenario("Return goes on with a list, one Backspace takes the number back, and an empty one is never sent", async () => {
   const s = await box.open();
   const p = await openOn(s);
@@ -1107,6 +1127,25 @@ scenario("a dictated message lands after what was typed, is cleaned up, and goes
   await p.typedIs(`Hello. ${say("SPOKEN")}`);
   await p.tap(SEND);
   await p.sees(REPLY, "SPOKEN");
+});
+
+scenario("a dictated message is measured in the box it ends up in, so a finger can scroll what doesn't fit", async () => {
+  const text = `${Array.from({ length: 23 }, (_, i) => `spoken${i}`).join(" ")}.`;
+  const p = await openOn(await box.open(), {
+    "/dictation": { available: true },
+    "/dictate": { ok: true, id: "take", text },
+    "/dictation/clean": { ok: true, text },
+  });
+  await p.slide(".cbtn", '[data-act="dictate"]');
+  await p.sees(".taketime", "0:01");
+  await p.tap('[aria-label="Stop dictating"]');
+  await p.typedIs(text);
+  await p.gone(".composer.taking");
+  await until("a box that knows its text doesn't fit", () =>
+    p.run(
+      `(() => { const el = document.querySelector("${BOX}"); return el.scrollHeight > el.clientHeight + 1 && !el.classList.contains("fits"); })()`,
+    ),
+  );
 });
 
 scenario("a conversation opened without a signal comes in by itself once there is one", async () => {

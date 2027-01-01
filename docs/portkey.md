@@ -353,7 +353,8 @@ empty and sends once there is a draft. Everything else is in the menu it pulls u
 - **Pins** are config `ui.composerSkills` (default `["/compact"]`, served by `GET /composer`).
   A skill goes to the front of the draft and replaces any leading `/command`; the rest of the
   draft becomes its arguments (`withSkill`, `shared/message-text.js`). It never sends. **All
-  skills** opens the repo-scoped slash menu, and a pick there goes to the front the same way.
+  skills** puts a `/` at the front with the cursor behind it and the keyboard up, which opens the
+  repo-scoped slash menu as typing the `/` does: letters narrow it, and a pick replaces them.
   A touch outside that menu and the textarea closes it.
 - **Clear** empties text, attachments and bash mode; the "Cleared" notice's Undo puts all
   three back for 5s. With nothing to clear the row stays, dimmed and inert, so the menu keeps

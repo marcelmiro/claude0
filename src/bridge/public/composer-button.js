@@ -257,8 +257,8 @@ export function ComposerButton({
       : { act: canClear ? "clear" : "", cls: canClear ? "danger" : "danger off", icon: "✕", label: "Clear" },
     null,
     { act: "attach", icon: CB_ICONS.clip, label: "Attach" },
-    { act: "all", icon: "⋯", label: "All skills" },
-    ...[...pins].reverse().map((p) => ({ act: p, cls: "skill", icon: CB_ICONS.slash, label: p })),
+    { act: "all", icon: CB_ICONS.slash, label: "All skills" },
+    ...[...pins].reverse().map((p) => ({ act: p, cls: "skill", icon: "", label: p })),
     ...(canDictate ? [null, { act: "dictate", icon: CB_ICONS.mic, label: "Dictate" }] : []),
   ];
   const sends = job === "send" || answerReady;

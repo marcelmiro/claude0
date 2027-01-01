@@ -79,7 +79,7 @@ export function Composer({ disabled, status, away, retry, usualAnswer }) {
       syncHasText();
     },
   };
-  const slash = useSlashMenu(sid, box, insertSkill);
+  const slash = useSlashMenu(sid, box);
   const dictation = useDictation(box);
   function grow() {
     const el = ref.current;
@@ -237,6 +237,16 @@ export function Composer({ disabled, status, away, retry, usualAnswer }) {
     slash.close();
     setComposerText(withSkill(el.value, name), { focus: document.activeElement === el });
   }
+  /** As if "/" were typed at the front: the letters that follow narrow the list. */
+  function allSkills() {
+    const el = ref.current;
+    if (!el) return;
+    setComposerText(withSkill(el.value, "/").trimEnd());
+    el.focus({ preventScroll: true }); // before any await: iOS raises the keyboard only inside the gesture
+    el.setSelectionRange(1, 1);
+    el.scrollTop = 0;
+    void slash.match(el);
+  }
   function clearDraft() {
     const el = ref.current;
     if (!el) return;
@@ -325,6 +335,20 @@ export function Composer({ disabled, status, away, retry, usualAnswer }) {
     fadeText.current = false;
     ref.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
   }, [bashMode]);
+  // Its width changes without a word typed: a dictation's row goes, the iPad's list opens, the phone turns. The text
+  // then wraps to other lines, and a box still marked `fits` would take no finger to scroll it.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const resized = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      grow();
+    });
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, [ref.current]);
   // Native `beforeinput` (insertLineBreak/insertParagraph) is the reliable Return signal across iOS
   // soft and hardware keyboards.
   //
@@ -541,7 +565,7 @@ export function Composer({ disabled, status, away, retry, usualAnswer }) {
           onStop=${onStop}
           onClear=${clearDraft}
           onSkill=${insertSkill}
-          onAllSkills=${slash.openAll}
+          onAllSkills=${allSkills}
           onFiles=${onFiles}
         />
       </div>
