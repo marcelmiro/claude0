@@ -259,6 +259,14 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     const word = `(() => { const r = document.createRange(), t = document.querySelector("${PROMPT}").firstChild; r.setStart(t, 0); r.setEnd(t, 5); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`;
     await p.doubleClick(word);
     await p.is("its first word", `getSelection().toString().trim() === "Reply"`);
+    await p.run(`getSelection().removeAllRanges()`);
+    // macOS selects the word under a right-click before the page hears of it.
+    await p.run(
+      `addEventListener("contextmenu", () => getSelection().selectAllChildren(document.querySelector("${PROMPT}")), { capture: true, once: true })`,
+    );
+    await p.rightClick(PROMPT, "SELECTED");
+    await p.sees(".pm-row", "Copy");
+    await p.is("nothing selected", `getSelection().toString() === ""`);
   });
 
   scenario("a message sent with a file is edited and copied without its path, and the file comes back to the box", async () => {
@@ -1420,7 +1428,7 @@ describe("the keyboard, on a Mac", () => {
     });
     await p.run(`document.querySelector("${PROMPT}").style.paddingBottom = "300px"`);
     await Bun.sleep(200);
-    expect(await at()).toBe(200);
+    await until("it to stand where it stood", async () => (await at()) === 200);
   });
 
   scenario("Undo stays for as long as the mouse is on it", async () => {
@@ -1558,6 +1566,32 @@ describe("the keyboard, on a Mac", () => {
     await p.sees(".report.folded");
     await Bun.sleep(300);
     expect(Math.abs(Number(await p.run(last)) - at)).toBeLessThan(3);
+  });
+
+  scenario("⌘V pastes into the message box from anywhere, and a click beside Find closes it", async () => {
+    const s = await box.open();
+    await s.message(say("PASTED"));
+    await s.says("assistant: PASTED");
+    const p = await screen(s);
+    await p.sees(REPLY, "PASTED");
+    for (const from of ["j", "Meta+b"]) {
+      await p.press(from);
+      await p.is("not in the box", `!(${IN_BOX})`);
+      await p.press("Meta+v"); // the browser pastes where the cursor is by then
+      await p.is("in the box", IN_BOX);
+      await p.press("Escape");
+    }
+    await p.press("Space", '"kept', "Meta+f", '"pasted');
+    await p.sees(".find-at", "2 of 2");
+    await p.click('.findcard [data-do="older"]');
+    await p.sees(".find-at", "1 of 2");
+    await p.click(REPLY);
+    await p.gone(".findcard");
+    await p.is("no match lit", `!CSS.highlights.has("found-now")`);
+    await p.is(
+      "the draft there",
+      `document.querySelector("${BOX}").value === "kept" && !!document.querySelector("${BOX}").checkVisibility({ visibilityProperty: true })`,
+    );
   });
 
   scenario("y on a message still waiting its turn copies its words, not what the page says of it", async () => {
@@ -1739,6 +1773,10 @@ describe("the keyboard, on a Mac", () => {
     await p.sees(".toast", "once it has your answer");
     await p.press("y");
     await p.sees(REPLY, "Done.");
+    await p.is(
+      "the list to know it too",
+      `import("/state.js").then(({ sessions }) => sessions.value.find((s) => s.id === "${s.id}")?.status === "ready")`,
+    );
     await p.sees(`.frow[data-id="${s.id}"]`);
     await p.press("Meta+w");
     await p.sees(".page:not([inert]) .work-view");
@@ -1757,9 +1795,13 @@ describe("the keyboard, on a Mac", () => {
     );
     await p.press("Meta+.");
     await p.sees('.pm-row[data-item="fork"]');
-    await p.press("Escape");
+    await p.press("Meta+f"); // Fork's letter, but Find wherever it is pressed
+    await p.sees(".findcard");
+    await p.gone(".pm-stage");
+    await p.press("Escape", "Meta+b");
+    await p.is("the row", ON_ROW);
     expect(await p.run("window.asked.length")).toBe(0);
-    await p.press("d");
+    await p.press("f");
     await p.is("a fork asked for", `window.asked.length === 1 && window.asked[0].includes("${s.id}")`);
   });
 

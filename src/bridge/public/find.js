@@ -218,6 +218,11 @@ export function openFind() {
     if (what === "close") close();
     else if (what) go(what === "older");
   });
+  // Only while it is typed in, or its buttons are pressed: anything else is back to the conversation. Not as the app
+  // is left: the field has its cursor again on the way back.
+  el.addEventListener("focusout", (e) => {
+    if (document.hasFocus() && !(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) close();
+  });
   leftFind.from();
   card = { el, input, close, go };
   dock.append(el);

@@ -136,8 +136,8 @@ function actionsOf(s) {
       was: s.inbox?.note,
       asks: (text) => guarded(losesWork, (x) => blockSession(x, reasonOf(text)))(),
     },
-    { id: "fork", key: "d", label: "Fork", run: () => void forkSession(s) },
-    here && { id: "find", key: "f", label: "Find", run: openFind },
+    { id: "fork", key: "f", label: "Fork", run: () => void forkSession(s) },
+    here && { id: "find", keys: "⌘F", label: "Find", run: openFind },
     here && { id: "files", key: "g", label: "Changed files", run: () => (filesView.value = true) },
     here &&
       hasWork(bg) && {

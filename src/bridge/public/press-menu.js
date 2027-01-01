@@ -13,6 +13,7 @@ import { still as prefersStill } from "./pages.js";
  * @typedef {object} Action
  * @property {string} id also its icon
  * @property {string} [key] the letter that runs it
+ * @property {string} [keys] shown in its place: what runs it from anywhere, for one without a letter
  * @property {string} label
  * @property {boolean} [hold] runs only once it has been held until it fills
  * @property {string} [value] what it is now, at the row's end
@@ -221,8 +222,8 @@ function shrink(el, to, still) {
 let keysOf = null;
 /** @param {KeyboardEvent} e @returns {boolean} handled: while a menu is open every key is, but what is being typed in it */
 export const menuKey = (e) => keysOf?.key(e) ?? false;
-/** Whether ⌘ with this key is one of its letters, which then does what the letter does: ⌘M would put the window away. @param {KeyboardEvent} e */
-export const menuTakes = (e) => e.metaKey && !e.shiftKey && (keysOf?.has(e.key.toLowerCase()) ?? false);
+/** Whether ⌘ with this key is one of its letters, which then does what the letter does: ⌘M would put the window away. ⌘F is Find everywhere. @param {KeyboardEvent} e */
+export const menuTakes = (e) => e.metaKey && !e.shiftKey && !/^f$/i.test(e.key) && (keysOf?.has(e.key.toLowerCase()) ?? false);
 /** The key that opened it goes on being held, for the row it stands on. @param {KeyboardEvent} e */
 export const holdLit = (e) => keysOf?.hold(e);
 
@@ -428,7 +429,7 @@ export function openPressMenu(scene, host) {
       value && h("span", `pm-value${a.id === "work" ? " pm-running" : ""}`, value),
       opens && icon("more", "pm-more"),
       hold && h("span", "pm-hold", "Hold"),
-      letter(a.key),
+      letter(a.key ?? a.keys),
       hold && h("span", "pm-why"),
     );
     el.dataset.item = a.id;

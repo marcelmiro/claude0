@@ -234,7 +234,9 @@ reply, folded ones too, but not the work steps or a compaction's summary: those 
 "test". It starts at the latest match that isn't below the screen and goes back in time: Enter, ↑ or ⌃K for an older one,
 ⇧Enter, ↓ or ⌃J for a newer. The match drives the thread's window as a search result does (`searchHit`, `detail.js`) and opens the report it is
 in, which folds again once the match moves on, except the one Find was closed on. Matches are painted with CSS custom highlights
-(`found`, `found-now`), so the reply's own elements stay as they are. Closing it leaves the keys on the match. A reload closes it.
+(`found`, `found-now`), so the reply's own elements stay as they are. Closing it leaves the keys on the match. It closes by itself as soon as
+anything else takes its cursor, a click in the conversation or iOS's keyboard going down, so the message box is never away for
+long; only leaving the app keeps it (`focusout`). A reload closes it.
 
 ## Report images
 
@@ -499,7 +501,8 @@ removes everything after the message, and there is no undo. Let go early it says
 offered while Claude works, nor in a parked or archived session, which has no Claude to take the message back; the note then says
 what would help. Both work on the words alone, without the `[File: …]` and `[Image #N]` Claude was given (`stripAttachmentPrefix`).
 Editing reads the files back into the box: images from the transcript, others from `GET /uploads/<uuid>/<name>` for the 24 hours the
-bridge keeps them (`bringFiles`, `actions.js`). On a Mac the words select like any text; by touch a long press is taken.
+bridge keeps them (`bringFiles`, `actions.js`). On a Mac the words select like any text; by touch a long press is taken. macOS selects the word under a right-click before the
+page hears of the click, so the menu gives way only to text selected before the button went down (`onSelection`, `press.js`).
 
 ## Links out
 
@@ -985,16 +988,17 @@ work (`closesOrFills`): Escape closes a menu, an image or a page over the conver
 - **Going far in the messages**: K and J go from one of the user's messages to the next, and on while held. ⌃U and ⌃D scroll half a screen,
   g and G go to either end. l on a message or its folded report opens the report and h, from anywhere in it, folds it. ⌃O goes back to what was being read before
   K, J, g, G or Find (`before`), and again to return.
+- **⌘V** outside a field puts the cursor in the message box before the browser pastes, so text, files and images land there.
 - **From the message box** ⌃⇧K and ⌃⇧J do what K and J do, and ⌃O comes back: while Claude works, Escape is Stop, so the box
   can't be left by it. ⌃ with h, j, k and l moves the mark while the cursor stays in the box (`boxKey`).
   Typing takes the mark away; Enter acts on it only while the box is empty.
 - **In search** ⌃L opens the repos and ⌃H closes them; ⌃H, macOS's backspace, never edits the words.
 - **In the list** a row takes its own menu's letters (`runLetter`, as ⌘ does: what a letter does and when is only in
-  `actionsOf`): e archive, s snooze, b block, d fork, y copy ID,
+  `actionsOf`): e archive, s snooze, b block, f fork, y copy ID,
   u restore.
 - **⌘ with a letter does what that letter does in the session's menu**, from anywhere: E, S, U and Y to the highlighted row or
-  else the open session, G (changed files), W (background work) and M (model and effort) to the open one. ⌘F is
-  Find (§ Find). Two have another use: ⌘B is the
+  else the open session, G (changed files), W (background work) and M (model and effort) to the open one. Three have another use: ⌘F is
+  Find (§ Find), in an open menu too, where the letter F is Fork; ⌘B is the
   list and back, and ⌘D dictation, which is used some forty times as often as Fork; Fork has its letter only.
 - **⌘[ and ⌘]** go back and forward through the sessions opened (`past`, `ahead`). One archived since it was opened is
   skipped, as finished with; one that was archived already when it was opened, from the list or a search, is not.

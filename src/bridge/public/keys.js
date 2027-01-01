@@ -168,7 +168,7 @@ function listKey(e) {
     return false;
   }
   const s = sessionOf(row);
-  if (/^[esubdy]$/.test(e.key)) return (s && runLetter(e.key, s, row ?? null, e), true); // F, G, W and M are the open session's
+  if (/^[esubfy]$/.test(e.key)) return (s && runLetter(e.key, s, row ?? null, e), true); // G, W and M are the open session's
   switch (e.key) {
     case "j":
       return (moveInList(1), true);
@@ -717,7 +717,12 @@ function commandKey(e) {
     case ".":
       return (openMenuFrom(s, menuFrom(), { row: firstOf(s) }), true);
     case "f":
+      sessionMenu.value = menuText.value = null;
       return (openFind(), true);
+    case "v":
+      // Wherever the keys are: the cursor is in the box before the browser pastes, files and images too.
+      if (!document.activeElement?.matches("input, textarea")) goToBox();
+      return false;
     case "w":
       return (toggleWork(), true);
     case "m":
@@ -802,8 +807,8 @@ function onKey(e) {
   if (sessionMenu.value) {
     if (!e.metaKey || menuTakes(e)) return menuKey(e);
     if (e.shiftKey && /^g$/i.test(e.key) && menuStep.value.page === "prs") return ((sessionMenu.value = null), true);
-    if (/^[bfgkmnw[\]]$/i.test(e.key)) sessionMenu.value = null;
-    else return (e.key === "." && (sessionMenu.value = null), /^[.esd]$/.test(e.key));
+    if (/^[bdfgkmnw[\]]$/i.test(e.key)) sessionMenu.value = null;
+    else return (e.key === "." && (sessionMenu.value = null), /^[.es]$/.test(e.key));
   }
   if (e.metaKey) return !e.ctrlKey && commandKey(e);
   if (e.key === "Tab" && !e.shiftKey && place !== "list" && liveComposer.fill?.()) return true;
@@ -976,7 +981,7 @@ if (typeof document !== "undefined") {
     if (!wide.value) return;
     place = "messages";
     const at = el && blockOf(el);
-    drawn(() => (at?.isConnected ? standOnBlock(at) : goToMessages()));
+    drawn(() => place === "messages" && !findOpen() && (at?.isConnected ? standOnBlock(at) : goToMessages())); // unless the next key already moved on
   };
   afterLeaving.step = (id) => {
     if (place !== "list" || listId !== id) return;

@@ -305,6 +305,12 @@ html:not(.desk) :is(.nask > button, .live-tap, .wfold, .prrow):active {
   -webkit-user-select: none;
   user-select: none;
 }
+.dock textarea {
+  scrollbar-width: none; /* macOS draws one beside the words, in the middle of the box */
+}
+.dock textarea::-webkit-scrollbar {
+  display: none;
+}
 .dock :is(textarea, input) {
   -webkit-user-select: text;
   user-select: text;

@@ -64,6 +64,19 @@ const lpCancel = () => clearTimeout(lpTimer);
 // the text when a send silently never lands.
 export const lpStartCopyOnly = (/** @type {string} */ text) => () => lpArm(() => (menuText.value = { text, copyOnly: true }));
 
+let selected = ""; // as the button went down
+if (typeof document !== "undefined") document.addEventListener("pointerdown", () => (selected = String(getSelection())), true);
+/**
+ * Whether a right-click is on text the user had selected, and so the browser's. macOS selects the word under any other
+ * one before it says so: that is taken back.
+ * @param {Event} e
+ */
+export function onSelection(e) {
+  if (!isDesk || !e.isTrusted) return false;
+  if (selected && String(getSelection()) === selected) return true;
+  getSelection()?.removeAllRanges();
+  return false;
+}
 let touching = false; // some browsers send a long press as a context menu too
 // A link keeps the platform's context menu (see lpStartAsst).
 export const lpProps = (/** @type {(e: ElementEvent<TouchEvent | MouseEvent>) => void} */ start) => ({
@@ -74,7 +87,7 @@ export const lpProps = (/** @type {(e: ElementEvent<TouchEvent | MouseEvent>) =>
   onContextMenu: (/** @type {ElementEvent<MouseEvent>} */ e) => {
     if (e.target.closest("a")) return;
     // A mouse or a trackpad has no long press: a right-click opens the same menu, unless it is on selected text.
-    if (isDesk && getSelection()?.toString()) return;
+    if (onSelection(e)) return;
     e.preventDefault();
     if (touching) return;
     start(e);
