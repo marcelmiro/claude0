@@ -4,7 +4,7 @@
  */
 import { parseRecord } from "../core/claude-formats";
 import { traceCatch } from "../core/debug";
-import { humanInput } from "../core/human-input";
+import { humanInput, maybeInput } from "../core/human-input";
 import { linesNewestFirst } from "../core/jsonl-reader";
 import { isConversationalRecord, resolveTranscriptPath } from "../core/last-turn";
 import { has, isRecord, parseJson, str } from "../core/parse";
@@ -38,7 +38,7 @@ export async function sessionAsk(id: string): Promise<SessionAsk | null> {
     if (hit?.mtime === mtimeMs) return hit.ask;
     let ask: SessionAsk | null = null;
     for (const line of linesNewestFirst(path)) {
-      const rec = parseRecord(line);
+      const rec = line.includes('"assistant"') || maybeInput(line) ? parseRecord(line) : null;
       if (!rec || rec.isSidechain) continue;
       if (rec.type === "assistant" && isConversationalRecord(rec)) ask = askIn(rec);
       const typed = humanInput(rec);
