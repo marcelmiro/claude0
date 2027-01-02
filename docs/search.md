@@ -84,7 +84,7 @@ too. The branch replaces the passage when a query word is nowhere else on the ro
 
 ## Opening a result
 
-History keeps the results, query, repo filter and both scroll positions while the thread is open.
+History keeps the results, query, repo filter and scroll position while the thread is open.
 `searchJump` carries the row's passage until Back or a session switch. Viewing a failed send in
 another session keeps the result for the return trip. Back returns to the results even for a live or
 newly restored session.

@@ -10,7 +10,7 @@ Decisions: [ADR 6](adr/0006-wrapping-claude-code.md) (guarded keystrokes),
 [ADR 12](adr/0012-bang-commands.md) (shell mode),
 [ADR 31](adr/0031-dialogs-covering-the-input-box.md) (dialogs).
 
-## Pre-flight (`prepareInput`)
+## Pre-flight (`clearForInput`)
 
 `sendMessage`, `setSessionModelEffort` and `rewindSession` all run it before any key. The
 order matters — each step clears a widget that would swallow the next step's keys:

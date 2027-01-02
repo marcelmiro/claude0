@@ -6,7 +6,7 @@ over Tailscale.
 
 ## Provision
 
-From a claude0 checkout on the host (see the main README's Install section):
+From a claude0 checkout on the host (README, Set it up):
 
 ```sh
 c0 setup --role host [--tz <IANA zone>] [--swap-gb <n>]
@@ -31,7 +31,7 @@ something is wrong.
   join does not disable key expiry, and an expired node key strands the box.
   On a tagged node portkey admits the one person whose devices are its peers; if
   the tailnet has several, set `CLAUDE0_BRIDGE_OWNER=<login>` in
-  `~/.config/claude0/bridge.env` ([ADR 33](../docs/adr/0033-bridge-access-is-identity-not-a-token.md)).
+  `~/.config/claude0/bridge.env` ([ADR 33](adr/0033-bridge-access-is-identity-not-a-token.md)).
 - **Logins**: `claude` and `gh auth login` are guided stops. Setup prints the
   exact commands instead of attempting them non-interactively.
 - **State from another machine.** Starting fresh is fine. To replicate an
@@ -64,7 +64,18 @@ take. Ghostty must not bind the chord (`keybind = super+shift+v=unbind`;
 `c0 doctor` warns otherwise). Refusals (no image, no Claude prompt focused,
 host unreachable) surface as macOS notifications; the chord is
 `terminal.imagePasteKey` in the config
-([ADR 27](../docs/adr/0027-image-paste-is-a-service-hotkey-plus-path-paste.md)).
+([ADR 27](adr/0027-image-paste-is-a-service-hotkey-plus-path-paste.md)).
+
+## The bridge's settings
+
+Environment variables, in `~/.config/claude0/bridge.env`. The rest is in the code (`src/bridge/server.ts`), and access is
+[ADR 33](adr/0033-bridge-access-is-identity-not-a-token.md).
+
+| Variable               | Default     | Notes                                                                                                                                                |
+| ---------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLAUDE0_BRIDGE_HOST`  | `127.0.0.1` | Loopback only, or the bridge refuses to start: the tailnet reaches it through `tailscale serve`, which strips forged identity headers.               |
+| `CLAUDE0_BRIDGE_PORT`  | `8473`      | The bare `:443` URL is left for the host's other services ([ADR 32](adr/0032-portkey-serves-on-its-own-port.md)).                                    |
+| `CLAUDE0_BRIDGE_OWNER` | derived     | The tailnet login allowed in. Unset: the node's user, or on a tagged node the one person whose devices are its peers. Set it when there are several. |
 
 ## After a reboot
 
@@ -89,14 +100,14 @@ most once; which directory it resumes in is `resolveRestoreTarget`
 
 ## The user units
 
-Installed and enabled by `c0 setup --role host` from `../config/units/`:
+Installed and enabled by `c0 setup --role host` from `config/units/`:
 
-| Unit                      | Purpose                                                                                                                                                            |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tmux.service`            | tmux server at boot; resurrect restore on start, `kill-server` on stop (no session-map save at stop, [ADR 16](../docs/adr/0016-systemd-units-replace-launchd.md)). |
-| `claude0-bridge.service`  | The portkey bridge, `Restart=always`; optional `EnvironmentFile` for a non-default port.                                                                           |
-| `claude0-monitor.service` | Monitor tick while no tmux client is attached, plus the unconditional 5-min resurrect autosave (the host's only periodic saver).                                   |
-| `claude0-daemon.service`  | The inbox daemon: snooze wakes, discovery snapshots, sidebar renderer. Wake alerts are Web Push (a headless host has no banner tier).                              |
+| Unit                      | Purpose                                                                                                                                                    |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tmux.service`            | tmux server at boot; resurrect restore on start, `kill-server` on stop (no session-map save at stop, [ADR 16](adr/0016-systemd-units-replace-launchd.md)). |
+| `claude0-bridge.service`  | The portkey bridge, `Restart=always`; optional `EnvironmentFile` for a non-default port.                                                                   |
+| `claude0-monitor.service` | Monitor tick while no tmux client is attached, plus the unconditional 5-min resurrect autosave (the host's only periodic saver).                           |
+| `claude0-daemon.service`  | The inbox daemon: snooze wakes, discovery snapshots, sidebar renderer. Wake alerts are Web Push (a headless host has no banner tier).                      |
 
 ## Tailscale: relay-only on the VM (not part of setup)
 
@@ -122,19 +133,15 @@ The knob is an unsupported debug interface. After a tailscale upgrade, confirm
 `only-tcp-443` nodeAttr on a tagged device; it is undocumented, and untried
 because tagging a device detaches it from its user.
 
-After a deploy the phone keeps running the previous portkey build until the
-update installs in the background and the "Portkey updated" banner is tapped
-([ADR 38](../docs/adr/0038-portkey-shell-is-cache-first-with-explicit-updates.md)).
-
 ## Personal AWS ops (not part of setup)
 
 My own operations for the AWS box; nothing here is installed by `c0 setup`.
 
-| File                                 | Purpose                                                                                                                                                                         |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `aws/dlm-policies.sh`                | DLM snapshot schedules (4-hourly/3d + daily/14d on `claude0-backup=true` volumes) + budget-stop guardrail pointer. CLI-only; the console can't do sub-daily.                    |
-| `aws/snapshot-check.{service,timer}` | Hourly staleness probe: newest snapshot older than 5h → push to the phone. Copy to `~/.config/systemd/user/` and enable by hand; needs the aws CLI and `ec2:DescribeSnapshots`. |
+| File                                        | Purpose                                                                                                                                                                         |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy/aws/dlm-policies.sh`                | DLM snapshot schedules (4-hourly/3d + daily/14d on `claude0-backup=true` volumes) + budget-stop guardrail pointer. CLI-only; the console can't do sub-daily.                    |
+| `deploy/aws/snapshot-check.{service,timer}` | Hourly staleness probe: newest snapshot older than 5h → push to the phone. Copy to `~/.config/systemd/user/` and enable by hand; needs the aws CLI and `ec2:DescribeSnapshots`. |
 
 The 2026-08 cutover record is archived at
-`../docs/history/vm-cutover-runbook.md`; decision records are ADRs 14–17 and
+`docs/history/vm-cutover-runbook.md`; decision records are ADRs 14–17 and
 22–23.

@@ -29,7 +29,7 @@ test("every ADR has a numbered title, Date and Status lines, and no addenda", as
 
 test("relative links in the map, glossary, docs and ADRs resolve", async () => {
   const broken: string[] = [];
-  for (const rel of ["CLAUDE.md", "GLOSSARY.md", "deploy/README.md", ...DOCS, ...ADRS]) {
+  for (const rel of ["CLAUDE.md", "GLOSSARY.md", "README.md", ...DOCS, ...ADRS]) {
     for (const m of (await read(rel)).matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
       const target = m[1]!;
       if (/^[a-z]+:/.test(target)) continue;

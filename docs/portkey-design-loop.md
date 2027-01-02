@@ -14,7 +14,7 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
 2. **Decision-relevant only.** Show what changes what the user does next; hide the
    normal case. Auto mode shows only when it's off; progress is the done count
    (`91/165`), never a rate; a failed screen read drops that info silently.
-3. **Touch, one thumb.** "I only use touch screen with portkey." Put a control
+3. **Touch, one thumb; on a Mac, the keyboard.** Put a control
    where the thumb already is, make it one tap, and start a gesture's response
    on its first movement so drag-and-release works.
 4. **Pages.** Navigation is the back arrow and swipe-right; a flow opens a page,
@@ -48,6 +48,9 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
    bridge; with several running they refuse until you name one (`c0 dev down --fixtures`), so
    the link the owner has open stays up. Stop them all before removing the worktree.
    See [dev bridge lifetime and shared state](portkey.md#which-checkout-the-bridge-runs).
+
+On a Mac, where `c0 dev` doesn't run, a fixture bridge starts with
+`CLAUDE0_BRIDGE_FIXTURES=1 CLAUDE0_BRIDGE_PORT=0 bun run bin/claude0.ts bridge`.
 
 ## Which mode
 

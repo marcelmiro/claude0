@@ -73,8 +73,8 @@ What the user sees:
   thread is unconfirmed from open (or foreground) until a payload for that session
   applies, and the title pill says so after 1.5s ([portkey § Wait states](portkey.md#wait-states)).
   A tail slice counts as current.
-- **While partial**: a "loading earlier messages" row, no rewind (its floor is an
-  absolute turn index), and on the partial→full swap the scroll position keeps its place
+- **While partial**: a "loading earlier messages" row, no rewind (how far back a message is can't be
+  counted from a tail), and on the partial→full swap the scroll position keeps its place
   when the user has scrolled off the bottom.
 - **Rewind** ends the thread before the message at once (`takenBack`), until a thread comes without
   it: the bridge remembers the message from then on ([pane-input § Messages taken back](pane-input.md#messages-taken-back)).

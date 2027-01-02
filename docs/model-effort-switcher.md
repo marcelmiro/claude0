@@ -6,18 +6,17 @@ effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
 `setSessionModelEffort`, `commandConfirmation`), `bridge/public/session-menu.js` (the menu's model page), `bridge/public/sheets.js` (`configLabel`). Mechanics are guarded by
 `src/e2e/sessions.test.ts` ([testing](testing.md)).
 
-## The sheet
+## The menu page
 
 - One `Model and effort` page: model options as rows, named by version (aliases only: `opus[1m]`,
-  `fable`, `sonnet`, `haiku`; `default` runs the current Opus too, so it has no row), effort as a chip row. `/model` and `/effort` in the composer
-  both open it. One tap applies one change and closes — the config route
+  `fable`, `sonnet`, `haiku`; `default` runs the current Opus too, so it has no row), effort as one sliding scale. `/model` and `/effort` in the composer
+  both open it. One tap applies one change and the page stays; a pick by key closes it. The config route
   (`POST /sessions/:id/config`) takes a single field per request.
-- The ⋯ session sheet has a row whose label is the current values (`Opus 5.6 · High`) and opens
-  the picker. It renders only for the open conversation with a live pane, because the values
+- The ⋯ session menu has a "Model and effort" row with the current values at its right (`Opus 5.6 · High`). It renders only for the open conversation with a live pane, because the values
   come from the loaded transcript's pane scrape, and not while Claude waits for an answer, when it takes no command. An unparsed value is left out.
 - Ultracode is a switch beside the effort level since 2.1.358, on for this session only. `/effort
 ultracode` turns it on; only the slider at the Mac (`/effort`, then Tab) turns it off, and the
-  sheet doesn't show whether it is on.
+  menu doesn't show whether it is on.
 - One note at its foot says what isn't visible: both also become the default for new sessions, except
   Ultracode, and a model switch re-reads the whole conversation on Claude's next step.
 
@@ -25,13 +24,13 @@ ultracode` turns it on; only the slider at the Mac (`/effort`, then Tab) turns i
 
 - Current _effort_ depends on the user's `~/.claude/statusline.sh` rendering
   `.effort.level` as the final word of some `•`-delimited segment, bare or parenthesized
-  (`• Opus 5.5 (high)`). Without that statusline edit the switcher still works; the sheet
+  (`• Opus 5.5 (high)`). Without that statusline edit the switcher still works; the menu
   just can't pre-mark the active level. No structured source exists: the native
   `~/.claude/sessions/<pid>.json` carries no model or effort field.
 - Token-scan rules and Opus version mapping (the current Opus marks the `opus[1m]` row; an
   older Opus keeps its full id and marks none): `parseStatusline`'s docblock.
 - Family aliases are version-free, so a version bump is one edit in `shared/models.js`: the
-  menu's sub-label, or for Opus `CURRENT_OPUS`, which also decides which Opus marks the row.
+  menu's label, or for Opus `CURRENT_OPUS`, which also decides which Opus marks the row.
 
 ## Applying a change (`setSessionModelEffort`)
 

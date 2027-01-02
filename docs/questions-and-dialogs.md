@@ -19,11 +19,11 @@ one that makes it dangerous when there is one, and opens to the whole. Above the
 break and which files (`risksOf`, `risks.js`, over the whole command): "Overwrites /srv/gen.ts". Writing over a file under `/tmp` is no risk. The model-switch confirm is one sentence and two
 buttons (`DialogCard`), so `y` and `n` answer it.
 
-The dock keeps its navigation and shows `PendingComposer` in place of the editor. It reads
-the session's saved draft and has no input handlers. “Answer in your own words…” (the picker's "Chat about this") declines the whole
+The dock keeps its navigation and shows `PendingComposer` in place of the editor when there is a saved draft, which it reads
+with no input handlers, and no box otherwise. “Answer in your own words…” (the picker's "Chat about this") declines the whole
 question, including any unsubmitted choices. It opens the editor with the caret after
 the restored draft. Answering or deciding also restores the editor, without focusing it.
-A dialog's card lists the pane's lines under its title and Dismiss (Esc) as its last row; the dock says “Dialog pending”.
+A dialog's card lists the pane's lines under its title and Dismiss (Esc) as its last row, unless one of its options is a "No".
 
 ## Which prompt a session gets
 
@@ -43,7 +43,7 @@ The bridge checks these in order, so each blocked session gets exactly one kind
    approval hook and the event log skip subagents' tools, so the card can only show what
    the pane shows. Its command gets the same destructive-command check as an approval.
 
-The Home badge and the conversation use the same predicates, so they agree on which
+The Home row and the conversation use the same predicates, so they agree on which
 prompt to show. They differ in when they look. Home evaluates dialogs only for
 `waiting` sessions. The open conversation recomposes its payload, dialog included, on every
 JSONL append (the transcript watcher), on the 2.5s poll while a send or queue is in flight,
