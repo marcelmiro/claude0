@@ -210,6 +210,14 @@ html.wide .detail .scroll.thread:has(> .decision) {
   color: var(--muted);
   font-size: 15px;
 }
+.wempty button {
+  min-height: 44px;
+  padding: 0 16px;
+  background: none;
+  border: 0;
+  color: var(--fg);
+  font: inherit;
+}
 .wempty .bykey,
 html.keys .wempty .bytouch {
   display: none;

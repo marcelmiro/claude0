@@ -1949,6 +1949,9 @@ describe("the keyboard, on a Mac", () => {
     await p.is("the list back over the messages", `${ON_ROW} && !!document.activeElement.offsetParent`);
     await p.press("Escape");
     await p.is("it gone again", `${ON_MESSAGE} && !document.querySelector(".rail").offsetParent`);
+    await p.run(`import("/state.js").then((s) => { s.selectedId.value = null; })`);
+    await p.click(".wempty button"); // with no session open, the only way back for a finger
+    await p.is("the list back", `!!document.querySelector(".rail").offsetParent`);
   });
 });
 

@@ -13,6 +13,7 @@ import {
   launching,
   launchNotice,
   openSubagent,
+  hideRail,
   pickerLaunch,
   railHidden,
   railPeek,
@@ -196,7 +197,9 @@ export const sessionPages = () => [
 ];
 
 const Empty = () =>
-  html`<div class="wempty"><span class="bykey">⌘] opens the next session</span><span class="bytouch">Pick a session</span></div>`;
+  html`<div class="wempty"><span class="bykey">⌘] opens the next session</span><span class="bytouch">Pick a session</span>
+    ${railHidden.value && html`<button onClick=${() => hideRail(false)}>Show the list</button>`}
+  </div>`;
 
 export function WideApp() {
   void windowWidth.value;
