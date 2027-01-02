@@ -66,7 +66,7 @@ const LEAD = String.raw`^[\s*_>-]*`;
 export const NEEDS_YOU = new RegExp(`${LEAD}Needs you\\b`, "im");
 export const RUNNING = new RegExp(`${LEAD}Running:`, "i");
 /** Not a bare "Done.", an ordinary reply. */
-export const DONE = new RegExp(`${LEAD}Done[\\s*_]*[:—–-]`);
+export const DONE = new RegExp(`${LEAD}Done[\\s*_]*[:—–-]`, "i");
 export const ALSO_POSSIBLE = new RegExp(`${LEAD}Also possible\\b`, "i");
 
 /** The line Claude Code writes as a `user` record when you stop a turn. */
