@@ -464,7 +464,9 @@ function timelineSvg(spec, W) {
     H = spans.length * rowH + 20;
   const u = unit ? ` ${unit}` : "";
   let g = "";
-  for (let v = from; v <= end + step / 1e6; v += step) {
+  // Counted, not added up: on a start as large as a nanosecond clock, v + step is v, and the loop would never end.
+  for (let k = 0; k * step <= (end - from) * (1 + 1e-9); k++) {
+    const v = from + k * step;
     const text = `${+v.toPrecision(12)}${v === from ? u : ""}`;
     g += `<line x1="${x(v)}" x2="${x(v)}" y1="0" y2="${H - 20}" class="grid"/>`;
     g += T(x(v), H - 4, text, v === from ? "start" : x(v) + textW(text, 11) / 2 > W ? "end" : "middle", "tick");

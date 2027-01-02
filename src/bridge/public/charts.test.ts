@@ -162,6 +162,11 @@ test("a timeline carries each name and length over its bar, in the start column'
   const html = render(`<!-- chart: timeline -->\n${src}`);
   expect(values(html)).toEqual({ shown: ["4 min", "13.5 min", "0.5 min"], hidden: [] });
   expect(html).not.toContain("data-v");
+  const clock = rows("Step | Start (ns) | End", [
+    "Queue | 1735689600000000000 | 1735689600000000100",
+    "Push | 1735689600000000100 | 1735689600000000300",
+  ]);
+  expect(render(`<!-- chart: timeline -->\n${clock}`)).toContain("<figure"); // drawn at all: its ticks once never ended
   // What its 0 is, when the header says.
   expect(html).toContain('<div class="ch-title">min after 22:04</div>');
   expect(render(`<!-- chart: timeline -->\n${src.replace(" after 22:04", "")}`)).not.toContain("ch-title");
