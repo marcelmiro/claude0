@@ -760,24 +760,32 @@ function dictate() {
 }
 
 // A question or an approval takes the message box away mid-sentence, and the letters still coming
-// must not answer it.
+// must not answer it. With a draft left in the box the first one after a pause is suspect too: it only says so.
 let typedAt = 0;
+/** @type {{ box: HTMLTextAreaElement, sid: string | null } | null} */
+let typedIn = null;
 const TYPING_MS = 800;
 /** @param {KeyboardEvent} e */
 function strayTyping(e) {
-  if (document.activeElement && document.activeElement === messageBox()) {
+  const at = document.activeElement;
+  if (at instanceof HTMLTextAreaElement && at === messageBox()) {
     place = "box";
     typedAt = Date.now();
+    typedIn = { box: at, sid: selectedId.value };
     return false;
   }
-  if (place !== "box" || pageOpen()) return false;
+  if (place !== "box" || pageOpen() || at?.matches("input, textarea")) return false;
   const box = messageBox();
   if (box && document.activeElement === document.body) {
     box.focus({ preventScroll: true }); // it lost the cursor to a redraw; the key goes on into it
     return false;
   }
-  if (Date.now() - typedAt < TYPING_MS && (e.key.length === 1 || e.key === "Enter")) {
+  const typing = Date.now() - typedAt < TYPING_MS;
+  const midway = typedIn?.sid === selectedId.value && !!typedIn.box.value.trim();
+  if ((typing || midway) && !e.metaKey && !e.ctrlKey && (e.key.length === 1 || e.key === "Enter")) {
+    if (!typing) notify("You were typing. Press it again to answer");
     typedAt = Date.now();
+    typedIn = null;
     return true;
   }
   place = "messages";

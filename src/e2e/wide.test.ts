@@ -831,6 +831,23 @@ describe("the keyboard, on a Mac", () => {
     await p.is("it closed", `!document.querySelector(".wfold-wrap.open")`);
   });
 
+  scenario("with a message half written, the first letter after a pause doesn't answer what took its box", async () => {
+    const s = await box.open();
+    const p = await screen(s);
+    const file = "from-a-pause";
+    await p.press("Space", '"and then');
+    await s.message(COMMAND(file));
+    await p.sees(".btn-allow");
+    await Bun.sleep(900);
+    await p.press("y");
+    await p.sees(".toast", "You were typing");
+    expect(await p.run(`!!document.querySelector(".btn-allow")`)).toBe(true);
+    await Bun.sleep(900);
+    await p.press("y");
+    await p.sees(REPLY, "Done.");
+    expect(box.files(box.paths.project)).toContain(file);
+  });
+
   scenario("a destructive command takes a held y", async () => {
     const s = await box.open();
     const p = await screen(s);
@@ -1165,9 +1182,11 @@ describe("the keyboard, on a Mac", () => {
     const p = await screen(s);
     await p.sees(REPLY, "PAGED");
     await p.sees(".frow.sel.needs-you"); // Block is only for what is in the inbox
-    await p.press("Meta+.", "b");
+    await p.press("Space", '"a draft', "Meta+.", "b"); // from the message box, whose own letters are let through
     await p.is("the Block page", `document.activeElement === document.querySelector(".pm-block input")`);
-    await p.press('"h', "Control+h");
+    await p.press('"ci');
+    await p.is("what was typed", `document.querySelector(".pm-block input").value === "ci"`);
+    await p.press("Control+h");
     await p.gone(".pm-block");
     await p.press("Enter"); // back on the row it came from
     await p.sees(".pm-block");
