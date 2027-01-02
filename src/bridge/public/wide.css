@@ -1920,7 +1920,7 @@ html.desk .findcard button:not(:disabled):hover {
 .connpill.down {
   color: var(--red);
 }
-:is(.detail, .subagent-view) .tm-body {
+:is(.detail, .subagent-view) :is(.tm-body, .ch-table summary) {
   font-size: 13px;
 }
 :is(.detail, .subagent-view) .tdetail {

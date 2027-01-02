@@ -174,7 +174,7 @@ export function layoutTable({ head, rows }, avail, measure, box) {
  * @param {import("marked").Token} t
  * @returns {t is import("marked").Tokens.Table}
  */
-const isTable = (t) => t.type === "table" && Array.isArray(t.header) && Array.isArray(t.align) && Array.isArray(t.rows);
+export const isTable = (t) => t.type === "table" && Array.isArray(t.header) && Array.isArray(t.align) && Array.isArray(t.rows);
 
 /**
  * Renders top-level tables for the width `width()` returns (0 leaves them to marked). A table in
@@ -210,7 +210,7 @@ export function sizedTables(width, metrics = browserMetrics) {
  * @param {{ measure: Measure, box: Box }} [metrics]
  * @returns {string | null}
  */
-function tableHtml(token, inline, avail, metrics = browserMetrics()) {
+export function tableHtml(token, inline, avail, metrics = browserMetrics()) {
   if (!token.rows.length) return null;
   const head = token.header.map((c) => runsOf(c.tokens));
   const rows = token.rows.map((r) => r.map((c) => runsOf(c.tokens)));
@@ -254,7 +254,7 @@ let browser = null;
 /**
  * @returns {{ measure: Measure, box: Box }}
  */
-function browserMetrics() {
+export function browserMetrics() {
   if (browser) return browser;
   const probe = document.createElement("div");
   probe.className = "bubble assistant md";
@@ -330,23 +330,4 @@ function browserMetrics() {
     return raw(font, text) * scale;
   };
   return (browser = { measure, box });
-}
-
-// The whole cell must be the number, so hashes (f4b1911) and prose never count.
-export const NUMBER = /^[+-]?[$€£]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*[kKMB]?\s*%?$/;
-
-/** @param {Element | null} root */
-export function alignNumbers(root) {
-  for (const table of root ? root.querySelectorAll("table") : []) {
-    const rows = [...table.querySelectorAll("tbody tr")];
-    if (!rows.length) continue;
-    const cols = Math.max(...rows.map((r) => r.children.length));
-    for (let c = 0; c < cols; c++) {
-      const cells = rows.map((r) => r.children[c]).filter((td) => td !== undefined);
-      if (!cells.length || !cells.every((td) => NUMBER.test((td.textContent || "").trim()))) continue;
-      for (const td of cells) td.classList.add("num");
-      const th = table.querySelector(`thead tr > :nth-child(${c + 1})`);
-      if (th) th.classList.add("num");
-    }
-  }
 }

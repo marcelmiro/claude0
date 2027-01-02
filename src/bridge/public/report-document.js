@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html, md } from "./markup.js";
-import { alignNumbers } from "./table-layout.js";
+import { alignNumbers, chartHover, chartTap } from "./charts.js";
 import { FigureCaption, Lightbox } from "./lightbox.js";
 import { lightbox, transcript } from "./state.js";
 import { REPORT_ID, reportParts, SMALL_IMAGE_WIDTH } from "./report-parts.js";
@@ -25,7 +25,8 @@ function Prose({ text, width, onTap, said }) {
   const out = md(text, width);
   useLayoutEffect(() => alignNumbers(ref.current), [out]);
   return html`<div ref=${ref} class="bubble md doc" data-said=${said}
-    onClick=${(/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) => (openDrawing(e) ? e.preventDefault() : onTap?.(e, text))}
+    onClick=${(/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) => (chartTap(e) || openDrawing(e) ? e.preventDefault() : onTap?.(e, text))}
+    onPointerOver=${chartHover} onPointerLeave=${chartHover}
     dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }
 

@@ -911,6 +911,22 @@ scenario("a drawing in a reply is shown as a picture, and a tap opens it full si
   expect(await p.run(`document.querySelector(".lightbox img").offsetWidth > 350`)).toBe(true); // as wide as the screen, past the drawing's own 342
 });
 
+scenario("a tap on a chart shows a value it had no room for, and the next one hides it", async () => {
+  const s = await box.open();
+  const text = `Runs grew.\n\n<!-- chart: bar -->\n| Day | Runs |\n|---|---|\n${Array.from({ length: 14 }, (_, i) => `| ${i + 1} | ${1200 + i} |`).join("\n")}\n\nDone: close me`;
+  await s.message(`Reply with exactly this text:\n${text}`);
+  await s.says(`assistant: ${text}`);
+  const p = await openOn(s);
+  await p.sees(".chart g.b");
+  const shown = () =>
+    p.run(`[...document.querySelectorAll(".chart .val")].filter((t) => getComputedStyle(t).display !== "none").map((t) => t.textContent)`);
+  expect(await shown()).toEqual(["1,213"]);
+  await p.tap('.chart g.b[data-v="1,204"] rect');
+  await until("the fifth day's value", async () => JSON.stringify(await shown()) === '["1,204","1,213"]');
+  await p.tap('.chart g.b[data-v="1,204"] rect');
+  await until("it to go again", async () => JSON.stringify(await shown()) === '["1,213"]');
+});
+
 scenario("a message longer than its box fades where it goes on, and a short one after it is clear", async () => {
   const p = await openOn(await box.open());
   const fades = (above: string, below: string) =>

@@ -105,6 +105,15 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
           for (const type of ["mousePressed", "mouseReleased"])
             await cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
       },
+      /** The mouse over the middle of it, nothing pressed. */
+      point: async (selector: string) => {
+        const at = await evaluate(
+          cdp,
+          `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`,
+        );
+        const [x, y] = Array.isArray(at) ? at.map(Number) : [];
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      },
       holdDown: (selector: string, holding = "") => (mac ? click(cdp, selector, "left", holding, 700) : hold(cdp, selector, holding)),
       /** One press, from a button to a row of its menu. */
       pull: (from: string, to: string) => (mac ? drag : slide)(cdp, from, to),
@@ -169,6 +178,34 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     await p.sees(REPLY, "PONG");
     await p.typedIs("");
     expect((await s.thread()).slice(-2)).toEqual([`user: ${say("PONG")}`, "assistant: PONG"]);
+  });
+
+  scenario("lines too close for their values show them in the legend, under the mouse or on a tap", async () => {
+    const s = await box.open();
+    const text =
+      "Paid passed organic.\n\n<!-- chart: line -->\n| Week | Organic | Paid |\n|---|---|---|\n| W1 | 120 | 80 |\n| W2 | 130 | 128 |\n| W3 | 150 | 200 |\n\nDone: close me";
+    await s.message(`Reply with exactly this text:\n${text}`);
+    await s.says(`assistant: ${text}`);
+    const p = await openOn(s);
+    const place = '.chart g.b[data-v="130|128"] rect';
+    await p.sees(place);
+    const reads = (values: string) =>
+      p.is(
+        `the legend to read "${values}"`,
+        `[...document.querySelectorAll(".ch-legend b")].map((b) => b.textContent).join(" ") === ${JSON.stringify(values)}`,
+      );
+    await reads(" ");
+    if (mac) {
+      await p.point(place);
+      await reads("130 128");
+      await p.point(BOX);
+      await reads(" ");
+    }
+    await p.tap(place); // a click keeps what the mouse showed
+    await reads("130 128");
+    if (mac) return;
+    await p.tap(place);
+    await reads(" ");
   });
 
   scenario("Stop before an answer hands the message back to edit", async () => {

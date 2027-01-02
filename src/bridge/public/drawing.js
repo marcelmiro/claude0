@@ -8,6 +8,8 @@ export const DRAWING = "drawing";
 const THEME =
   ":root{--fg:#fff;--muted:#a0a0a0;--line:#383838;--card:#2a2a2a;--s1:#338ced;--s2:#e24d8b;--s3:#d28e05;--s4:#9887ef;" +
   'font:13px -apple-system,BlinkMacSystemFont,"Inter",sans-serif;fill:var(--fg)}' +
+  // Claude tends to name a font of its own, which would read as another app's.
+  'text,tspan{font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif!important}' +
   // A drawing of outlines turns filling off for all of it, which would hide its labels.
   ':where(svg[fill="none"] text:not([fill],g[fill] *)){fill:var(--fg)}';
 

@@ -3,6 +3,7 @@ import { h } from "preact";
 import htm from "htm";
 import { Marked } from "marked";
 import { sizedTables } from "./table-layout.js";
+import { HINT, chartedTables } from "./charts.js";
 import { DRAWING, drawingHtml } from "./drawing.js";
 
 export const html = htm.bind(h);
@@ -16,7 +17,7 @@ export const html = htm.bind(h);
 
 // marked has no sanitizer, so escape any raw html token (marked escapes code spans itself,
 // codeBlock its blocks) and defang javascript: links in `md`. Enough for a tailnet-only,
-// single-user bridge. A comment renders as nothing, as anywhere markdown is read.
+// single-user bridge. A chart hint comment renders as nothing: its table draws as the chart.
 const escapeHtml = (/** @type {string} */ t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeCode = (/** @type {string} */ t) => escapeHtml(t).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -67,7 +68,7 @@ marked.use({
       (lang === DRAWING && drawingHtml(code)) || codeBlock(code.replace(/\n$/, "")),
     html: (/** @type {string | { text: string }} */ token) => {
       const t = typeof token === "string" ? token : token.text;
-      return escapeHtml(t.replace(/<!--[\s\S]*?-->/g, ""));
+      return HINT.test(t) ? "" : escapeHtml(t);
     },
   },
 });
@@ -76,6 +77,7 @@ marked.use({
 let tableWidth = 0;
 let tableSeen = false; // the parse in progress reached a table, so its HTML depends on the width
 marked.use(sizedTables(() => ((tableSeen = true), tableWidth)));
+marked.use(chartedTables(() => ((tableSeen = true), tableWidth)));
 // Rendered HTML by source text, so an SSE re-render parses only new turns. Text with a table is
 // cached per width too; other text has one entry, so a rotation re-parses only tables.
 /** @type {Map<string, string>} */

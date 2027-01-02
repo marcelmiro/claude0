@@ -23,8 +23,8 @@ test.each([
   ["the first words under a heading", "## Result\n\nThe [build](https://x.example) is `green`.", false, "The build is green."],
   ["a first line that opens with a PR number", "#144 is merged.\n\nDone: close me.", false, "#144 is merged."],
   [
-    "prose, not a code block, a drawing or a comment",
-    "```sh\nrm -rf x\n```\n```drawing\n<svg/>\n```\n<!-- note -->\nCleaned up.",
+    "prose, not a code block, a drawing or a chart hint",
+    "```sh\nrm -rf x\n```\n```drawing\n<svg/>\n```\n<!-- chart: bar -->\nCleaned up.",
     false,
     "Cleaned up.",
   ],

@@ -23,6 +23,11 @@ test("its viewBox decides its size, doubled for the full-screen viewer, whatever
   expect(file).toContain('stroke-width="2"');
 });
 
+test("the app's font beats one the drawing names", () => {
+  const file = imageIn(drawingHtml('<svg viewBox="0 0 9 9"><text font-family="Courier">a</text></svg>') ?? "");
+  expect(file).toMatch(/text,tspan\{font-family:[^}]*!important\}/);
+});
+
 test("nothing in a drawing can leave the image's address", () => {
   const html = drawingHtml(`<svg viewBox="0 0 9 9"><text>'"><script>alert(1)</script>"</text></svg>`) ?? "";
   expect(html.match(/<[a-z]+/g)).toEqual(["<figure", "<img"]);
@@ -35,10 +40,4 @@ test("what wouldn't draw, and an svg that is quoted as code, shows as code", () 
     expect(md("```drawing\n" + body + "\n```"), body).toStartWith("<pre><code>");
   }
   expect(md("```svg\n" + SVG + "\n```")).toStartWith("<pre><code>");
-});
-
-test("a comment renders as nothing, and other raw HTML as its own text", () => {
-  expect(md("<!-- note -->\n| a | b |\n|---|---|\n| 1 | 2 |")).not.toContain("note");
-  expect(md("<!-- a --> kept <!-- b -->")).toContain("kept");
-  expect(md("<b onclick=x>hi</b>")).toContain("&lt;b onclick=x&gt;");
 });

@@ -388,5 +388,5 @@ test("the live row owns the last exchange only while its own turn runs", () => {
 });
 
 test("a note flattens to one line of prose", () => {
-  expect(plainText("## Plan\n- **one** `x`\n\n<!-- note -->\n| a | b |\n|---|---|\n\n[link](http://x)")).toBe("Plan one x link");
+  expect(plainText("## Plan\n- **one** `x`\n\n<!-- chart: bar -->\n| a | b |\n|---|---|\n\n[link](http://x)")).toBe("Plan one x link");
 });
