@@ -315,6 +315,22 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     await until("its window to close", async () => !(await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n").includes(s.pane));
     await p.tap(".frow.done", word("SHELVED"));
     await p.sees(`${BOX}[placeholder="Message to restore…"]`);
+    await p.sees(REPLY, word("SHELVED"));
+    await p.run(`Promise.all([import("/state.js"), import("/data.js")]).then(([{ transcript }, { openAgent }]) => {
+      const at = new Date().toISOString();
+      const agent = { agentId: "gone", agentType: "general-purpose", description: "Count the birds", status: "running", startedAt: at };
+      const mine = { ...transcript.value, subagents: [agent] };
+      transcript.value = mine;
+      const { get } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(transcript), "value");
+      Object.defineProperty(transcript, "value", { configurable: true, get, set() {} });
+      openAgent(agent, []);
+    })`);
+    await p.sees(".subagent-view", "Stopped"); // it ended with its Claude, whatever its own file says
+    await p.run(`Promise.all([import("/state.js"), import("/data.js")]).then(([{ transcript }, { closeSubagent }]) => {
+      delete transcript.value;
+      closeSubagent();
+    })`);
+    await p.gone(".subagent-view");
     await p.send(say("BACK"));
     await p.sees(".frow.sel.running", word("SHELVED")); // at once, not once Claude is up
     await p.sees(REPLY, "BACK");

@@ -222,7 +222,7 @@ export function SubagentView() {
   const o = openSubagent.value;
   const data = subTranscript.value;
   const turns = data?.turns ?? [];
-  const agent = transcript.value?.subagents?.find((a) => a.agentId === o?.agentId);
+  const agent = bgParts(transcript.value).agents.find((a) => a.agentId === o?.agentId);
   const live = agent?.status === "running";
   const at = live ? agent?.startedAt : agent?.finishedAt;
   const since = at ? formatTimeAgo(at, { now: tick.value }) : "";
