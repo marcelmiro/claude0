@@ -20,6 +20,10 @@ import { callParts, isIdlePing, isPromptTurn, turnMarkerText } from "./transcrip
 export const found = signal(null);
 /** The calls and agents' reports Find opened, and those it was closed on. @type {Set<string>} */
 export const keptOpen = new Set();
+effect(() => {
+  void selectedId.value;
+  keptOpen.clear(); // its marks count turns, so another session has the same ones
+});
 /** keys.js and report.js fill these in: what to do as Find opens (`from`), as it folds what it opened (but its match, to `keep` it), and as it closes on a match. */
 export const leftFind = { from: () => {}, fold: (/** @type {boolean} */ _keep) => {}, on: (/** @type {HTMLElement | null} */ _el) => {} };
 
