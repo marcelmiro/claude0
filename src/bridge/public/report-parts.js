@@ -2,7 +2,10 @@
 // top-level paragraph counts, so a quoted or fenced example stays prose.
 import { lexer } from "./vendor/marked.mjs";
 
-export const REPORT_ID = /^[\w-]{22}$/;
+const ID = String.raw`[\w-]{22}`;
+export const REPORT_ID = new RegExp(`^${ID}$`);
+/** Every report a text could link to, for the bridge to look up. */
+export const REPORT_LINKS = new RegExp(String.raw`/\?r=(${ID})(?![\w-])`, "g");
 /** px: as wide as a figure is drawn on any device, times its pixel density. What the bridge sends for `?small`. */
 export const SMALL_IMAGE_WIDTH = 1400;
 
