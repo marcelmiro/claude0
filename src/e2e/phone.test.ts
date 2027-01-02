@@ -860,12 +860,18 @@ scenario("Find is in the session's menu, and its keyboard stays up from match to
 
 scenario("a drawing in a reply is shown as a picture, and a tap opens it full size", async () => {
   const s = await box.open();
-  const text = `The queue grew.\n\n\`\`\`drawing\n<svg viewBox="0 0 342 60"><rect width="200" height="20" fill="var(--s1)"/><text x="8" y="50">Queued 200</text></svg>\n\`\`\`\n\nDone: close me`;
+  const text = `The queue grew.\n\n\`\`\`drawing\n<svg viewBox="0 0 342 60" fill="none"><rect width="200" height="20" stroke="var(--s1)"/><text x="8" y="50">Queued 200</text></svg>\n\`\`\`\n\nDone: close me`;
   await s.message(`Reply with exactly this text:\n${text}`);
   await s.says(`assistant: ${text}`);
   const p = await openOn(s);
   await p.sees(REPLY, "The queue grew.");
   await until("the drawing to be drawn", () => p.run(`document.querySelector(".drawing img")?.naturalWidth === 684`));
+  // What the drawing turns off for all of it stays off: the box is an outline, its middle clear.
+  const ink = (x: number, y: number, w: number, h: number) =>
+    p.run(`(() => { const c = document.createElement("canvas"); c.width = 684; c.height = 120; const g = c.getContext("2d");
+      g.drawImage(document.querySelector(".drawing img"), 0, 0); return g.getImageData(${x}, ${y}, ${w}, ${h}).data.some((v) => v > 0); })()`);
+  expect(await ink(100, 10, 100, 20)).toBe(false);
+  expect(await ink(16, 76, 120, 30)).toBe(true); // and its label still shows
   expect(await p.text(REPLY)).not.toContain("svg");
   await p.tap(".drawing img");
   await p.sees(".lightbox img");

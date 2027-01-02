@@ -12,6 +12,7 @@ test("a drawing is an image with its height known, its colours inside it and its
   expect(html).not.toContain("<svg");
   const file = imageIn(html);
   expect(file).toStartWith('<svg xmlns="http://www.w3.org/2000/svg" width="684" height="240" viewBox="0 0 342 120"><style>:root{--fg:#fff');
+  expect(file).toContain('</style><svg viewBox="0 0 342 120"><text'); // inside the theme, so its own settings win
   expect(file).toContain("R&amp;D spend"); // a bare & would break the whole file
 });
 
