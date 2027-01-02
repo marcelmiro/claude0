@@ -1656,6 +1656,60 @@ describe("the keyboard, on a Mac", () => {
     await p.sees(".find-at", "None");
   });
 
+  scenario("⌘F reaches the work and an agent's report, opens down to the words, and stays while folds are opened by hand", async () => {
+    const s = await box.open();
+    await s.message(say("DONE"));
+    await s.says("assistant: DONE");
+    const p = await screen(s);
+    await p.sees(REPLY, "DONE");
+    await p.run(`window.held = import("/state.js").then(({ transcript }) => {
+      const at = new Date().toISOString();
+      const text = (t) => ({ type: "text", text: t });
+      const run = (id, command, description) => ({ type: "tool_use", id, name: "Bash", input: { command, description }, result: { ok: true, head: "", lines: 0 } });
+      const does = (...content) => ({ role: "assistant", at, content });
+      const filler = Array.from({ length: 30 }, (_, i) => text("Line " + i)).map((b) => b.text).join("\\n\\n");
+      const mine = { ...transcript.value, turns: [
+        { role: "user", at, content: [text("no pelican here")] },
+        does(text("Looking at the birds.")), does(run("one", "true", "Count them")), does(run("two", "ls pelican; ls pelican", "List them")),
+        does(text("Counted.\\n\\n" + filler)),
+        { role: "user", at, queued: true, teammate: [{ id: "helper", summary: "", body: "All done.\\n\\nI saw a **peli**can." }] },
+        does(text("The helper is back.")),
+        { role: "user", at, content: [text("and now?")] }, does(text("Nothing more.")),
+      ] };
+      transcript.value = mine;
+      const { get } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(transcript), "value");
+      Object.defineProperty(transcript, "value", { get, set() {} }); // the bridge goes on sending its own
+    })`);
+    await p.sees(REPLY, "Nothing more.");
+    const now = `[...(CSS.highlights.get("found-now") ?? [])][0]`;
+    const litIn = (what: string, where: string) =>
+      p.is(
+        what,
+        `${now}?.toString() === "pelican" && !!${now}.startContainer.parentElement.closest("${where}") && (() => { const r = ${now}.getBoundingClientRect(); return r.height > 0 && r.top > 60 && r.bottom < innerHeight - 80; })()`,
+      );
+    await p.press("Meta+f", '"pelican');
+    await p.sees(".find-at", "1 of 3"); // the message first, before what was run
+    await litIn("the message", ".bubble.user");
+    await p.press("Shift+Enter");
+    await p.sees(".find-at", "2 of 3"); // the command has it twice
+    await litIn("the command, in its step", ".wfold-wrap.open .step.open .tool.open .tdetail");
+    await p.press("Shift+Enter");
+    await p.sees(".find-at", "3 of 3");
+    await litIn("the agent's report", ".tm-body");
+    await p.is("the work folded again", `!document.querySelector(".tool.open")`);
+    await Bun.sleep(700); // the match is held in place for a moment, against the scroll this click starts with
+    await p.click(".wfold");
+    await p.is("the fold is opened or closed by hand", `!!document.querySelector(".findcard")`);
+    await p.is("the cursor still in it", `document.activeElement === document.querySelector(".findcard input")`);
+    await p.press("Enter");
+    await litIn("the command again", ".tool.open .tdetail");
+    await p.press("Escape");
+    await p.gone(".findcard");
+    await litIn("still lit, its folds open", ".tool.open .tdetail");
+    await p.press("k");
+    await p.is("no longer", `!CSS.highlights.has("found-now")`);
+  });
+
   scenario("allowing Claude to snooze itself goes back to the session before it, and Undo comes back", async () => {
     const [a, b] = await Promise.all([box.open(), box.open()]);
     await a.message(say("STAYS"));

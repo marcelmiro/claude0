@@ -155,7 +155,7 @@ There is no router: each screen is a signal, `App` draws those that are set over
 clears the top one. Search and the new-session picker take the list's place under its bar, so an open
 session stands over them: one opened by a notification tap shows at once, and back returns to where the list was.
 From an empty search that is the list itself (`leaveSearch`); from
-[results](search.md#opening-a-result-on-the-phone), the same results. Every exit from a session,
+[results](search.md#opening-a-result), the same results. Every exit from a session,
 archive/snooze/block included, goes through `back` (`data.js`). The open session also survives a relaunch: `open`, `back`
 and every hide stamp it in `localStorage`, and boot reopens it if the stamp is under 10
 minutes old and the list still has the session (`restoreLastOpen` in `data.js`; its `open`
@@ -229,15 +229,22 @@ reports folded, several fit on a screen.
 ### Find
 
 Find, in an open session's menu or ⌘F, takes the message box's place, where the keyboard and the thumb are, and gives it back with its draft (`find.js`; the card is
-a child of the dock, so it follows the iOS keyboard as the box does). It searches the user's messages and every
-reply, folded ones too, but not the work steps or a compaction's summary: those would open by the dozen for a word like
-"test". It starts at the latest match that isn't below the screen and goes back in time: Enter, ↑ or ⌃K for an older one,
-⇧Enter, ↓ or ⌃J for a newer. The match drives the thread's window as a search result does (`searchHit`, `detail.js`) and opens the report it is
-in, which folds again once the match moves on, except the one Find was closed on. Matches are painted with CSS custom highlights
-(`found`, `found-now`), so the reply's own elements stay as they are. Closing it leaves the keys on the match. It closes by itself as soon as
-anything else takes its cursor, iOS's keyboard going down too, so the message box is never away for long; only leaving the app
-keeps it (`focusout`). A click or a tap anywhere outside the card closes it as well: Safari leaves the cursor in the field for a click
-on much of the page. A finger that scrolls keeps it. A reload closes it.
+a child of the dock, so it follows the iOS keyboard as the box does). It searches everything the thread can show, in folds too: messages,
+replies, the notes and calls of the Worked steps, agents' reports, answered questions and `!` commands. Not a compaction's summary, which
+only repeats what is above it. `allSaid` lists them from the turns, and each name (`data-said`) is on the element that draws it, so a new
+kind of row needs both. A call counts once however often its command has the word.
+
+It starts at the latest match that isn't below the screen among the messages and replies, and only without one there in the work: a word like
+"test" is in hundreds of commands. Then it goes through all of them, back in time: Enter, ↑ or ⌃K for an older one,
+⇧Enter, ↓ or ⌃J for a newer. The match drives the thread's window as a search result does (`searchHit`, `detail.js`) and opens every fold it is
+in, down to the call or report (`found.open`). They fold again once the match moves on, except those Find was closed on. What folds and unfolds
+moves the page for some frames, so the match is held in place for `HOLD_FRAMES`. Matches are painted with CSS custom highlights
+(`found`, `found-now`), so the reply's own elements stay as they are. Closing it leaves the keys on the match, lit until the next key or press.
+
+It closes by itself as soon as anything else takes its cursor, iOS's keyboard going down too, so the message box is never away for long; only
+leaving the app keeps it (`focusout`). A click or a tap outside the card closes it as well: Safari leaves the cursor in the field for a click
+on much of the page. Opening and folding something in the thread (`UNFOLDS`) keeps it, since that is looking too, and so does a finger that scrolls. A reload
+closes it.
 
 ## Report images
 

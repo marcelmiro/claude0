@@ -1,11 +1,37 @@
 import { sendKey } from "/sync.js";
 import { isPromptTurn } from "/message-text.js";
+import { editedPath, relPath, toolLabel } from "/tool-label.js";
 export { isPromptTurn, turnMarkerText } from "/message-text.js";
 import { html } from "./markup.js";
 
 /** @typedef {import("../../types").SlimTurn} TranscriptTurn */
 
+/** @typedef {Extract<import("../../types").TranscriptBlock<import("../../types").SlimToolInput>, { type: "tool_use" }>} ToolUse */
+
 export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+/**
+ * What a call's row says, and what it opens to.
+ * @param {ToolUse} b @param {string | undefined} cwd @param {boolean} inStep in a Worked step a command goes by its description
+ */
+export function callParts(b, cwd, inStep) {
+  const input = b.input || {};
+  const path = relPath(editedPath(input), cwd);
+  const isEdit = (EDIT_TOOLS.has(b.name) || b.name === "Read") && !!path;
+  const byDesc = inStep && b.name === "Bash" && !!input.description;
+  const arg = (byDesc ? input.description : toolLabel(input, cwd, !isEdit)) || "";
+  const details = [];
+  if (byDesc) details.push(input.command || "");
+  else if (input.description && input.description !== arg) details.push(input.description);
+  // An Edit's or Read's success line ("file updated") says nothing: show only its error.
+  const result = b.result && (!b.result.ok || !isEdit) ? b.result.head : "";
+  return { path, isEdit, byDesc, arg, details, result };
+}
+
+// A missing summary alone doesn't make an idle ping: agent-message reports carry none but are real
+// content.
+export const isIdlePing = (/** @type {NonNullable<TranscriptTurn["teammate"]>[number]} */ m) =>
+  !m.summary && /"type"\s*:\s*"idle_notification"/.test(m.body);
 
 // Turn indices of the /rewind checkpoints, in order. Counting one Claude's picker leaves out, or missing
 // one it lists, shifts every earlier prompt's upCount, and the server refuses the rewind (rewind-mismatch).

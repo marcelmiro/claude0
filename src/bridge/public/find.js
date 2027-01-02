@@ -1,22 +1,25 @@
-// Find in the open conversation: what was said, by either side, in a folded report too. It stands in the message box's
-// place, where the keyboard and the thumb are, and is drawn by hand: iOS raises the keyboard only for a field focused
-// within the tap.
-import { effect, signal } from "@preact/signals";
-import { exchanges, noteOf } from "./exchanges.js";
+// Find in the open conversation: everything it can show, by either side or an agent, in folds too (docs/portkey.md § Find).
+// It stands in the message box's place, where the keyboard and the thumb are, and is drawn by hand: iOS raises the
+// keyboard only for a field focused within the tap.
+import { effect, signal, untracked } from "@preact/signals";
+import { buildSteps, exchanges, noteOf, toolUses } from "./exchanges.js";
 import { ICONS } from "./icons.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { md } from "./markup.js";
-import { underBox } from "./reading-position.js";
-import { diffView, filesView, openSubagent, selectedId, showAgents, transcript } from "./state.js";
-import { isPromptTurn } from "./transcript.js";
+import { FOLDS, underBox } from "./reading-position.js";
+import { diffView, filesView, foldAnchor, openSubagent, selectedId, showAgents, transcript } from "./state.js";
+import { callParts, isIdlePing, isPromptTurn } from "./transcript.js";
 
 /**
- * @typedef {{ draws: number, mark: string, text: string }} Said one message or reply as it reads on screen. `draws`: the turn
- *   that has to be drawn for it; `mark`: its element's `data-said`
+ * @typedef {import("./exchanges.js").Item} Item
+ * @typedef {{ draws: number, mark: string, raw: string, md?: boolean, aside?: boolean }} Said one thing the thread shows. `draws`: the
+ *   turn that has to be drawn for it; `mark`: its element's `data-said`; `md`: `raw` is markdown; `aside`: a work step, or an agent's report
  * @typedef {{ said: Said, nth: number }} Match
  */
-/** What the thread has to draw, and open, for the current match. @type {import("@preact/signals").Signal<{ sid: string, index: number } | null>} */
+/** What the thread has to draw, and open, for the current match. `open`: the call or agent's report it is in, by its mark. @type {import("@preact/signals").Signal<{ sid: string, index: number, open: string } | null>} */
 export const found = signal(null);
+/** The calls and agents' reports Find was closed on, which stay open. @type {Set<string>} */
+export const keptOpen = new Set();
 /** keys.js and report.js fill these in: what to do as Find opens (`from`), and as it closes on a match. */
 export const leftFind = { from: () => {}, keep: () => {}, on: (/** @type {HTMLElement | null} */ _el) => {} };
 
@@ -33,24 +36,75 @@ function asShown(markdown) {
   }
   return text;
 }
-/** In the order they were said. @param {import("./exchanges.js").Turn[]} turns @returns {Said[]} */
-function allSaid(turns) {
-  const items = turns.map((turn, i) => ({ turn, i }));
-  return exchanges(items, isPromptTurn).flatMap((ex) => {
-    /** @type {Said[]} */
-    const said = [];
-    const at = ex.prompt?.i ?? -1;
-    const text = (ex.prompt?.turn.compactSummary ? [] : (ex.prompt?.turn.content ?? []))
-      .flatMap((b) => (b.type === "text" ? [stripAttachmentPrefix(b.text)] : []))
-      .join("\n");
-    if (text) said.push({ draws: at, mark: `p${at}`, text: text.toLowerCase() });
-    for (const sg of ex.segs) {
-      const i = sg.replyItems[0]?.i;
-      if (sg.reply && i !== undefined) said.push({ draws: i, mark: `${i}`, text: asShown(sg.reply) });
-    }
-    if (ex.lastWords) said.push({ draws: ex.lastWords.i, mark: `${ex.lastWords.i}`, text: asShown(noteOf(ex.lastWords.turn)) });
-    return said;
+/** What `Turn` (turn.js) draws of one. @param {Item} it @returns {Said[]} */
+function turnSaid({ turn, i }) {
+  if (turn.compactSummary) return [];
+  const own =
+    turn.command ?? turn.taskNotice ?? (turn.bash && [turn.bash.command, turn.bash.stdout, turn.bash.stderr].filter(Boolean).join("\n"));
+  if (own) return [{ draws: i, mark: `t${i}`, raw: own }];
+  if (turn.teammate)
+    return turn.teammate
+      .filter((m) => !isIdlePing(m))
+      .map((m, n) => ({ draws: i, mark: `m${i}:${n}`, raw: m.body, md: true, aside: true }));
+  const user = turn.role === "user";
+  return (turn.content ?? []).flatMap((b, n) => {
+    if (b.type === "text") return [{ draws: i, mark: `t${i}:${n}`, raw: user ? stripAttachmentPrefix(b.text) : b.text, md: !user }];
+    if (b.type !== "tool_use" || !b.qa) return [];
+    return b.qa.flatMap((p, k) => [
+      { draws: i, mark: `q${b.id}:${k}`, raw: p.q },
+      { draws: i, mark: `a${b.id}:${k}`, raw: p.a },
+    ]);
   });
+}
+/** What a Worked fold or the live row opens to (`Steps`, report.js). @param {{ items: Item[], end: number }[]} runs @param {Item | null} [but] the note drawn outside it @returns {Said[]} */
+const workSaid = (runs, but = null) =>
+  buildSteps(runs, []).flatMap((st) => {
+    const at = st.items[0]?.i ?? -1;
+    return [
+      ...(st.note && at !== but?.i ? [{ draws: at, mark: `${at}`, raw: st.note, md: true }] : []),
+      ...st.items.flatMap((it) =>
+        it.turn.role === "assistant"
+          ? toolUses([it]).flatMap((b) => {
+              const { path, arg, details, result } = callParts(b, transcript.peek()?.cwd, true);
+              return [{ draws: it.i, mark: `c${b.id}`, raw: [path, arg, ...details, b.input?.message, result].filter(Boolean).join("\n") }];
+            })
+          : turnSaid(it),
+      ),
+    ].map((said) => ({ ...said, aside: true }));
+  });
+/** In the order they were said. @param {import("./exchanges.js").Turn[]} turns @param {boolean} live the last of it is still being worked on @returns {Said[]} */
+function allSaid(turns, live) {
+  const items = turns.map((turn, i) => ({ turn, i }));
+  const exs = exchanges(items, isPromptTurn);
+  return exs.flatMap((ex, n) => {
+    const last = ex.lastWords;
+    const said = [
+      ...(ex.prompt ? turnSaid(ex.prompt) : []),
+      ...ex.segs.flatMap((sg) => {
+        const running = live && n === exs.length - 1 && sg === ex.segs.at(-1);
+        const reply = running ? undefined : sg.replyItems[0];
+        return [
+          ...sg.convo.flatMap(turnSaid),
+          ...workSaid([{ items: running ? [...sg.work, ...sg.replyItems] : sg.work, end: sg.end }], last),
+          ...(reply && sg.reply ? [{ draws: reply.i, mark: `${reply.i}`, raw: sg.reply, md: true }] : []),
+        ];
+      }),
+      ...(last ? [{ draws: last.i, mark: `${last.i}`, raw: noteOf(last.turn), md: true }] : []),
+    ];
+    return said.sort((a, b) => a.draws - b.draws);
+  });
+}
+/** As it reads, or "" when the words aren't in it: drawing the markdown of a whole conversation takes a while. @param {Said} said @param {string} word */
+function readsAs(said, word) {
+  const raw = said.raw.toLowerCase();
+  const plain = (/** @type {string} */ t) => (said.md ? t.replace(/[*_`~\\]/g, "") : t); // a word can run over bold
+  if (
+    !plain(word)
+      .split(/\s+/)
+      .every((w) => plain(raw).includes(w))
+  )
+    return "";
+  return said.md ? asShown(said.raw) : raw;
 }
 /** @param {string} text @param {string} word */
 function places(text, word) {
@@ -60,6 +114,10 @@ function places(text, word) {
 }
 
 const thread = () => document.querySelector(".page:not([inert]) .detail .scroll.thread");
+// A fold's own row, its arrow, or a call: what is opened by hand while looking.
+const UNFOLDS = `${FOLDS}, .foldbtn, .step-pin, .step-calls .tool`;
+/** @param {EventTarget | null} at */
+const unfolds = (at) => at instanceof Element && !at.closest("a") && !!thread()?.contains(at) && !!at.closest(UNFOLDS);
 /** @param {Element} el @param {string} word @returns {Range[]} a word can run over bold and links */
 function rangesIn(el, word) {
   /** @type {{ node: Text, from: number }[]} */
@@ -97,6 +155,9 @@ export const closeFind = () => card?.close();
 const TAP_PX = 10; // a finger that moves further is scrolling
 const SCREEN_AT = 0.35; // how far down the thread a match comes to stand
 const DRAW_TRIES = 30; // frames
+const HOLD_FRAMES = 30;
+const HEAD_ROOM = 48; // an open fold's row stays pinned over what is in it
+const SHOWN = ".reports :is(.bubble, [data-said]:not(:has(.bubble)), .step-note, .tm-sum)";
 
 /** Opens it for the session on screen, or goes back to its field. */
 export function openFind() {
@@ -126,9 +187,19 @@ export function openFind() {
   let here = null;
   let asked = 0;
 
+  /** @param {Match} match @param {boolean} [settled] the fold it is in has had its time to open */
+  function spot(match, settled = false) {
+    const el = thread()?.querySelector(`[data-said="${CSS.escape(match.said.mark)}"]`);
+    const ranges = el ? rangesIn(el, word) : [];
+    const range = ranges[Math.min(match.nth, ranges.length - 1)];
+    if (range?.getClientRects().length || !el || !settled) return range?.getClientRects().length ? range : null;
+    const whole = document.createRange(); // the words are cut off in it
+    whole.selectNodeContents(el);
+    return whole;
+  }
   function paint() {
     const root = thread();
-    const all = root && word ? [...root.querySelectorAll(".reports .bubble")].flatMap((b) => rangesIn(b, word)) : [];
+    const all = root && word ? [...root.querySelectorAll(SHOWN)].flatMap((b) => rangesIn(b, word)) : [];
     light("found", all);
     light("found-now", here ? [here] : []);
   }
@@ -140,32 +211,37 @@ export function openFind() {
   function show() {
     const mine = ++asked;
     here = null;
+    foldAnchor.el = null; // a fold just opened by hand would be held where it was
     const match = matches[at];
-    found.value = match && sid ? { sid, index: match.said.draws } : null;
+    found.value = match && sid ? { sid, index: match.said.draws, open: match.said.mark } : null;
     say();
     if (!match) return paint();
     let tries = 0;
+    let holds = 0;
     const look = () => {
       if (mine !== asked || !card) return;
       const root = thread();
-      const said = root?.querySelector(`[data-said="${match.said.mark}"]`);
-      const ranges = said ? rangesIn(said, word) : [];
-      const range = ranges[Math.min(match.nth, ranges.length - 1)];
-      if (!root || !range) return ++tries < DRAW_TRIES ? void requestAnimationFrame(look) : paint();
-      here = range;
+      if (!here?.startContainer.isConnected) here = spot(match, ++tries >= DRAW_TRIES);
+      if (!root || !here) return tries < DRAW_TRIES ? void requestAnimationFrame(look) : paint();
       const view = root.getBoundingClientRect();
-      const r = range.getBoundingClientRect();
+      const r = here.getBoundingClientRect();
       const floor = Math.min(view.bottom - underBox(root), el.getBoundingClientRect().top);
-      if (r.top < view.top + 12 || r.bottom > floor - 40) root.scrollTop += r.top - view.top - root.clientHeight * SCREEN_AT;
-      paint();
+      if (r.top < view.top + HEAD_ROOM || r.bottom > floor - 40) root.scrollTop += r.top - view.top - root.clientHeight * SCREEN_AT;
+      if (!holds) paint();
+      if (++holds < HOLD_FRAMES) requestAnimationFrame(look); // what folds and unfolds around it moves it
     };
     requestAnimationFrame(look);
   }
-  /** The matches of what is typed. It starts on the last one that isn't below the screen. */
+  /** A call counts once: its command can name a file ten times. @returns {Match[]} */
+  const allMatches = () =>
+    allSaid(word ? (transcript.peek()?.turns ?? []) : [], !!thread()?.querySelector(".live-wrap")).flatMap((said) => {
+      const at = places(readsAs(said, word), word);
+      return (said.mark.startsWith("c") ? at.slice(0, 1) : at).map((_, nth) => ({ said, nth }));
+    });
+  /** The matches of what is typed. It starts on the last one that isn't below the screen, in what was said to each other, if it is there at all. */
   function search() {
     word = input?.value.trim().toLowerCase() ?? "";
-    const all = word ? allSaid(transcript.value?.turns ?? []) : [];
-    matches = all.flatMap((said) => places(said.text, word).map((_, nth) => ({ said, nth })));
+    matches = allMatches();
     const root = thread();
     const floor = root ? root.getBoundingClientRect().bottom : 0;
     const below = new Set(
@@ -173,10 +249,25 @@ export function openFind() {
         x instanceof HTMLElement && x.getBoundingClientRect().top > floor ? [x.dataset.said] : [],
       ),
     );
-    const last = matches.findLastIndex((m) => !below.has(m.said.mark));
-    at = last < 0 ? matches.length - 1 : last;
+    const inSight = (/** @type {Match} */ m) => !below.has(m.said.mark);
+    const last = [(/** @type {Match} */ m) => !m.said.aside && inSight(m), (/** @type {Match} */ m) => !m.said.aside, inSight]
+      .map((fits) => matches.findLastIndex(fits))
+      .find((n) => n >= 0);
+    at = last ?? matches.length - 1;
     show();
   }
+  /** More was said, or a fold was opened by hand: the match stays where it is, and the words just drawn are lit. */
+  function redrawn() {
+    if (!card || !word) return;
+    const was = matches[at];
+    if (was && !here?.startContainer.isConnected) here = here && spot(was);
+    paint();
+  }
+  let waits = 0;
+  const redraws = new MutationObserver(() => {
+    cancelAnimationFrame(waits);
+    waits = requestAnimationFrame(redrawn);
+  });
   const go = (/** @type {boolean} */ older) => {
     if (matches.length < 2) return;
     at = (at + (older ? -1 : 1) + matches.length) % matches.length;
@@ -187,6 +278,16 @@ export function openFind() {
       const gone = selectedId.value !== sid || filesView.value || showAgents.value || !!diffView.value || !!openSubagent.value;
       if (gone && card) close();
     }),
+    effect(() => {
+      if (!transcript.value || !card || !word) return;
+      const was = matches[at];
+      matches = allMatches();
+      const same = matches.findIndex((m) => m.said.mark === was?.said.mark && m.nth === was.nth);
+      if (was && same >= 0) at = same;
+      else at = matches.length - 1;
+      if (was && same >= 0) say();
+      else untracked(show);
+    }),
   ];
   /** @param {boolean} [toMatch] the keys go on from the match, when they were in its field */
   function close(toMatch = true) {
@@ -195,12 +296,21 @@ export function openFind() {
     ears.abort();
     asked++;
     const on = here?.startContainer.parentElement ?? null;
-    if (on) leftFind.keep(); // the report it is in stays open
+    if (on && found.peek()) {
+      leftFind.keep(); // what it is in stays open
+      keptOpen.add(found.peek()?.open ?? "");
+    }
     found.value = null;
     light("found", []);
-    light("found-now", []);
-    for (const end of stop) end();
     const typing = document.activeElement === input;
+    // The words stay lit until the next key or press: the folds around them are open, and say nothing of where.
+    if (!typing || !toMatch) light("found-now", []);
+    else
+      for (const ear of ["keydown", "pointerdown"])
+        document.addEventListener(ear, () => card || light("found-now", []), { capture: true, once: true });
+    redraws.disconnect();
+    cancelAnimationFrame(waits);
+    for (const end of stop) end();
     el.remove();
     if (typing && toMatch) leftFind.on(on);
   }
@@ -221,10 +331,11 @@ export function openFind() {
     if (what === "close") close();
     else if (what) go(what === "older");
   });
-  // Only while it is typed in, or its buttons are pressed: anything else is back to the conversation. Safari leaves the
+  // Only while it is typed in, its buttons are pressed, or folds are opened by hand: anything else is back to the
+  // conversation. Safari leaves the
   // cursor where it is for a click on much of the page, so a click says so itself, and for a finger a tap: it scrolls
   // through the matches too.
-  const outside = (/** @type {Event} */ e) => !(e.target instanceof Node && el.contains(e.target));
+  const outside = (/** @type {Event} */ e) => !(e.target instanceof Node && el.contains(e.target)) && !unfolds(e.target);
   /** @type {{ x: number, y: number } | null} */
   let tapped = null;
   const ears = new AbortController();
@@ -242,6 +353,8 @@ export function openFind() {
     (e) => tapped && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < TAP_PX && close(false),
     hear,
   );
+  document.addEventListener("mousedown", (e) => unfolds(e.target) && e.preventDefault(), hear); // the cursor stays in the field
+  for (const moves of ["wheel", "touchmove", "pointerdown"]) document.addEventListener(moves, () => asked++, { ...hear, passive: true });
   document.addEventListener("pointercancel", () => (tapped = null), hear);
   // Not as the app is left: the field has its cursor again on the way back.
   el.addEventListener("focusout", (e) => {
@@ -250,6 +363,7 @@ export function openFind() {
   leftFind.from();
   card = { el, input, close, go };
   dock.append(el);
+  redraws.observe(thread() ?? dock, { childList: true, subtree: true });
   say();
   input.focus({ preventScroll: true });
 }

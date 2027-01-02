@@ -1,3 +1,7 @@
+/** What opens and closes in a conversation. `isOpen` (keys.js) finds the element that carries `.open`. */
+export const FOLDS =
+  ".report.folded, :is(.wfold, .live-tap):not(.still), .earlier-row, .step:not(.still) > .step-head, .step-calls:not(.only) .tool, .compact-top, .tm-head, .bang-cmd.more";
+
 /**
  * @param {HTMLElement} scroller
  * @param {Element} target

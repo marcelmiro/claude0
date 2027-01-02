@@ -39,7 +39,7 @@ import { closeRepos, openHistory } from "./history.js";
 import { lightboxKey } from "./lightbox.js";
 import { openNewSession } from "./new-session.js";
 import { still } from "./pages.js";
-import { readingMark, underBox } from "./reading-position.js";
+import { FOLDS, readingMark, underBox } from "./reading-position.js";
 import { showPrs } from "./pr.js";
 import { menuKey, menuTakes } from "./press-menu.js";
 import { openMenuFrom, openMessageMenu, pressOn, runLetter } from "./session-menu.js";
@@ -210,9 +210,6 @@ function showList() {
 // --- the messages ------------------------------------------------------------------------
 const BLOCKS =
   ".report.folded, .bubble.user, .bubble.md, .himg, .report-figures figure, .bang-cmd, .qa-a, .tm-head, .wfold, .live-tap, .earlier-row, .step-head, .step-calls .tool, .compact-top, .decision, .handoff, .failed-send";
-/** What opens and closes. `isOpen` finds the element that carries `.open`. */
-const FOLDS =
-  ".report.folded, :is(.wfold, .live-tap):not(.still), .earlier-row, .step:not(.still) > .step-head, .step-calls:not(.only) .tool, .compact-top, .tm-head, .bang-cmd.more";
 const blocks = () =>
   all(BLOCKS, thread() ?? document.createElement("i"))
     .filter((el) => !el.parentElement?.closest(BLOCKS) && el.offsetParent)
