@@ -210,7 +210,7 @@ export function sizedTables(width, metrics = browserMetrics) {
  * @param {{ measure: Measure, box: Box }} [metrics]
  * @returns {string | null}
  */
-export function tableHtml(token, inline, avail, metrics = browserMetrics()) {
+function tableHtml(token, inline, avail, metrics = browserMetrics()) {
   if (!token.rows.length) return null;
   const head = token.header.map((c) => runsOf(c.tokens));
   const rows = token.rows.map((r) => r.map((c) => runsOf(c.tokens)));
@@ -254,7 +254,7 @@ let browser = null;
 /**
  * @returns {{ measure: Measure, box: Box }}
  */
-export function browserMetrics() {
+function browserMetrics() {
   if (browser) return browser;
   const probe = document.createElement("div");
   probe.className = "bubble assistant md";
@@ -330,4 +330,23 @@ export function browserMetrics() {
     return raw(font, text) * scale;
   };
   return (browser = { measure, box });
+}
+
+// The whole cell must be the number, so hashes (f4b1911) and prose never count.
+const NUMBER = /^[+-]?[$€£]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*[kKMB]?\s*%?$/;
+
+/** @param {Element | null} root */
+export function alignNumbers(root) {
+  for (const table of root ? root.querySelectorAll("table") : []) {
+    const rows = [...table.querySelectorAll("tbody tr")];
+    if (!rows.length) continue;
+    const cols = Math.max(...rows.map((r) => r.children.length));
+    for (let c = 0; c < cols; c++) {
+      const cells = rows.map((r) => r.children[c]).filter((td) => td !== undefined);
+      if (!cells.length || !cells.every((td) => NUMBER.test((td.textContent || "").trim()))) continue;
+      for (const td of cells) td.classList.add("num");
+      const th = table.querySelector(`thead tr > :nth-child(${c + 1})`);
+      if (th) th.classList.add("num");
+    }
+  }
 }

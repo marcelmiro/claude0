@@ -13,7 +13,6 @@ Claude0 Ideas Backlog
 ## Mobile bridge (portkey)
 
 ### Other ideas
-- Diagrams drawn for Portkey, once every device uses it: Claude writes mermaid (or something better) and Portkey draws it to fit the screen, with no plain-text version for Claude Code's terminal. Today a diagram is typed out in line characters and gets cut off on the iPhone.
 - Let me step through Needs you in inbox order, including sessions I’ve already read. Reply, snooze or archive to advance. Skip leaves the session in Needs you. Keep one row per session on Home and reserve ⚡ for unread sessions.
 - Keep Stop reachable while drafting a correction. Preserve the draft and warn me if interrupting will submit a queued message.
 - Let me type a custom answer to one question in a multi-question prompt without losing my other selections.

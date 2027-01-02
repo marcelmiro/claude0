@@ -858,6 +858,19 @@ scenario("Find is in the session's menu, and its keyboard stays up from match to
   await p.gone(".findcard");
 });
 
+scenario("a drawing in a reply is shown as a picture, and a tap opens it full size", async () => {
+  const s = await box.open();
+  const text = `The queue grew.\n\n\`\`\`drawing\n<svg viewBox="0 0 342 60"><rect width="200" height="20" fill="var(--s1)"/><text x="8" y="50">Queued 200</text></svg>\n\`\`\`\n\nDone: close me`;
+  await s.message(`Reply with exactly this text:\n${text}`);
+  await s.says(`assistant: ${text}`);
+  const p = await openOn(s);
+  await p.sees(REPLY, "The queue grew.");
+  await until("the drawing to be drawn", () => p.run(`document.querySelector(".drawing img")?.naturalWidth === 342`));
+  expect(await p.text(REPLY)).not.toContain("svg");
+  await p.tap(".drawing img");
+  await p.sees(".lightbox img");
+});
+
 scenario("a message longer than its box fades where it goes on, and a short one after it is clear", async () => {
   const p = await openOn(await box.open());
   const fades = (above: string, below: string) =>

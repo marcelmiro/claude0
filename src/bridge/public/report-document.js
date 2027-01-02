@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html, md } from "./markup.js";
-import { alignNumbers, chartTap } from "./charts.js";
+import { alignNumbers } from "./table-layout.js";
 import { FigureCaption, Lightbox } from "./lightbox.js";
 import { lightbox, transcript } from "./state.js";
 import { REPORT_ID, reportParts } from "./report-parts.js";
@@ -12,13 +12,20 @@ import { noteTraceHeader, sendCaughtWith, traceCatch } from "./trace.js";
 
 /** @typedef {(e: import("./markup.js").ElementEvent<MouseEvent>, text: string) => unknown} OnTap a tap in rendered markdown */
 
+/** @param {MouseEvent} e @returns {boolean} the tap was on a drawing, which opens full size */
+function openDrawing(e) {
+  const img = e.target instanceof HTMLImageElement && e.target.closest(".drawing") ? e.target : null;
+  if (img) lightbox.value = { src: img.src };
+  return !!img;
+}
+
 /** @param {{ text: string, width: number, onTap?: OnTap, said?: number }} props */
 function Prose({ text, width, onTap, said }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const out = md(text, width);
   useLayoutEffect(() => alignNumbers(ref.current), [out]);
   return html`<div ref=${ref} class="bubble md doc" data-said=${said}
-    onClick=${(/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) => (chartTap(e) ? e.preventDefault() : onTap?.(e, text))}
+    onClick=${(/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) => (openDrawing(e) ? e.preventDefault() : onTap?.(e, text))}
     dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }
 

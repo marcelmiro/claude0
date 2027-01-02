@@ -213,7 +213,7 @@ const STATIC: Record<string, string> = {
   "/app.js": "app.js",
   "/markup.js": "markup.js",
   "/table-layout.js": "table-layout.js",
-  "/charts.js": "charts.js",
+  "/drawing.js": "drawing.js",
   "/state.js": "state.js",
   "/bridge-json.js": "bridge-json.js",
   "/request.js": "request.js",

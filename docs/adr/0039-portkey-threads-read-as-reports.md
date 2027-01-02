@@ -1,7 +1,7 @@
-# 39. Portkey threads read as reports; charts come from hinted tables
+# 39. Portkey threads read as reports; Claude draws its own pictures
 
 Date: 2026-12-17
-Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps); amended 2026-12-21 (only the newest reply stays in view; the turns before it fold into one row); amended 2026-12-24 (the session text keeps only rules with a measured effect); amended 2026-12-29 (the Worked row stands over the newest reply, not under it); amended 2027-01-01 (a message sent mid-turn starts an exchange of its own; older reports fold to their first paragraph and closing line)
+Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps); amended 2026-12-21 (only the newest reply stays in view; the turns before it fold into one row); amended 2026-12-24 (the session text keeps only rules with a measured effect); amended 2026-12-29 (the Worked row stands over the newest reply, not under it); amended 2027-01-01 (a message sent mid-turn starts an exchange of its own; older reports fold to their first paragraph and closing line); amended 2027-01-02 (Claude draws pictures as SVG; the charts made from hinted tables are gone)
 
 ## Context
 
@@ -21,7 +21,7 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   past. Rejected by the owner.
 - A markdown table with a one-line `<!-- chart: bar -->` comment above it. The terminal
   shows the table, which it renders well, and the phone draws the chart from the same
-  cells. Chosen.
+  cells. Chosen, until every device read sessions in Portkey.
 
 ## Decision
 
@@ -56,17 +56,21 @@ terminal's own screen beside each one (branch `prototype/report-view`):
 - **The Worked row's time and the live timer are active time**: each turn from its first
   record to its last, minus waits on a question or a plan approval. The idle gaps between
   turns count for nothing.
-- **Charts come from hinted GFM tables.** Every Claude session in a tmux pane is told the
-  convention at start, through the SessionStart hook's output. A table that can't be
-  charted honestly stays a table (the criteria: docs/portkey.md § Charts).
+- **Claude draws its own pictures**, as SVG in a fenced `drawing` block (docs/portkey.md § Drawings). Every
+  session in a tmux pane is told how at start, through the SessionStart hook's output. The marked table existed
+  so that a chart also read well in the terminal. With that gone, a drawing says more: of six requests answered
+  both ways, it was clearer for a flow, a timeline, a screen sketch and a ranking, and even for a plain chart.
+  Measurements in different units stay a table. Mermaid was considered: a large library that draws flows but no
+  screen sketches or charts with a limit. The cost is about twice the text, some 5 seconds more a reply,
+  and no value on tapping a bar.
 
 ## Consequences
 
-- Every session in a tmux pane carries the text in `src/session-context.md` (about 550
+- Every session in a tmux pane carries the text in `src/session-context.md` (about 600
   words), including "make the final reply self-contained", since notes now fold away; a
   rule with no measured effect is dropped (`scripts/reply-shape.ts`). Nested `claude -p`
   runs and claude0's own `claude -p` calls don't get it.
-- The terminal shows a `<!-- chart: … -->` line above a hinted table.
+- The terminal shows a drawing's source. A table marked for a chart before 2027-01-02 shows as a table.
 - Opened, the row reads as steps: each note leads the calls made after it, so the
   work reads by what Claude said it was doing, not as a column of identical chips (most
   Bash chips read "cd /home/…"; every Bash call carries a description, which labels it).

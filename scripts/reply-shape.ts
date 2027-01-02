@@ -178,26 +178,6 @@ const wideTables = (g: Group) => {
   const all = g.finals.flatMap(tables).map((t) => cells(t.split("\n")[0] ?? "").length);
   return `${all.filter((c) => c > 4).length}/${all.length}`;
 };
-// A table a chart hint could draw: 3+ body rows and a column of plain numbers after the first.
-const NUM = /^[$€£]?-?[\d,.]+\s*[kKMB%]?$/;
-const chartable = (t: string) => {
-  const body = t.trim().split("\n").slice(2).map(cells);
-  const width = body[0]?.length ?? 0;
-  return body.length >= 3 && Array.from({ length: width }, (_, c) => c).some((c) => c > 0 && body.every((r) => NUM.test(r[c] ?? "")));
-};
-const hinted = (g: Group) => {
-  let n = 0,
-    hint = 0;
-  for (const f of g.finals) {
-    for (const t of tables(f)) {
-      if (!chartable(t)) continue;
-      n++;
-      const before = f.slice(0, f.indexOf(t)).trimEnd().split("\n").pop() ?? "";
-      if (before.startsWith("<!-- chart:")) hint++;
-    }
-  }
-  return `${hint}/${n}`;
-};
 const longCaptions = (g: Group) => {
   const withFigures = g.finals.filter((f) => /^Figure \d+\. /m.test(f));
   const long = withFigures.filter((f) => [...f.matchAll(/^Figure \d+\. (.*)$/gm)].some((m) => (m[1] ?? "").trim().length > 50));
@@ -212,7 +192,8 @@ const rows: [string, (g: Group) => string | number][] = [
   ["Notes whose first sentence is over 100 chars", (g) => pct(g.sentences.filter((n) => n > 100).length, g.sentences.length)],
   ["Replies with # or ## headings", (g) => share(g, /^#{1,2} /m)],
   ["Tables over 4 columns", wideTables],
-  ["Chartable tables with a chart hint", hinted],
+  ["Replies with a drawing", (g) => share(g, /^```drawing$/m)],
+  ["Replies with a diagram typed in characters", (g) => share(g, /^```(?!drawing)[^\n]*\n(?:(?!```)[^\n]*\n)*?[^\n]*[┌└├│▼►]/m)],
   ["Replies with figures whose caption is over 50 chars", longCaptions],
   ["Replies ending on a status line", (g) => share(g, /\n(Done|Running|Needs you):[^\n]*\s*$/)],
 ];

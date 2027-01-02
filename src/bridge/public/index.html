@@ -102,7 +102,7 @@
          trip per import depth on a cold open. -->
     <link rel="modulepreload" href="/markup.js" />
     <link rel="modulepreload" href="/table-layout.js" />
-    <link rel="modulepreload" href="/charts.js" />
+    <link rel="modulepreload" href="/drawing.js" />
     <link rel="modulepreload" href="/state.js" />
     <link rel="modulepreload" href="/repos.js" />
     <link rel="modulepreload" href="/transcript.js" />
@@ -706,32 +706,10 @@
       .bubble.md.doc .trec .rt { background: none; padding: 12px 0 4px; }
       .bubble.md.doc .trec .rf { padding: 0; margin-top: 6px; }
       .bubble.md.doc .trec .rf:last-child { padding-bottom: 12px; }
-      .bubble.md.doc .chart table { background: none; margin: 4px 0 0; }
 
-      .chart { margin: 16px 0 24px; padding: 16px 12px 8px; background: var(--surface); border-radius: 12px; }
-      .chart svg { display: block; overflow: visible; }
-      .chart text { font: 11px -apple-system, BlinkMacSystemFont, "Inter", sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
-      .chart text.tick { fill: var(--muted); }
-      .chart text.val { fill: var(--fg); font-weight: 600; }
-      .chart text.val.tap { display: none; }
-      .chart g.b.on text.val.tap { display: inline; }
-      .chart svg:has(g.b.on) g.b:not(.on) :is(path, rect:not([fill="transparent"])) { opacity: 0.35; }
-      .chart text.tick.x.tap { display: none; }
-      .chart svg:has(g.b.on) text.tick.x { display: none; }
-      .chart svg g.b.on text.tick.x { display: inline; fill: var(--fg); }
-      .chart text.lab { fill: var(--muted); font-size: 12.5px; }
-      .chart line.grid { stroke: var(--chart-grid); stroke-width: 1; }
-      .ch-split { height: 1px; background: var(--hair); margin: 12px -12px 16px; }
-      .ch-title { font: var(--meta); font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
-      .ch-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 12px; font: var(--meta); font-size: 12px; color: var(--muted); }
-      .ch-legend b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
-      .ch-legend b:not(:empty) { margin-left: 5px; }
-      .ch-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
-      .ch-table summary { display: flex; align-items: center; color: var(--muted); font: var(--meta); font-size: 12.5px; cursor: pointer; list-style: none; padding: 12px 0 8px; margin: 0; }
-      .ch-table summary::-webkit-details-marker { display: none; }
-      .ch-table summary::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
-        transform: rotate(-45deg); margin: 0 0 1px 8px; opacity: 0.7; }
-      .ch-table[open] summary::after { transform: rotate(45deg); margin-bottom: 3px; }
+      /* 12px of padding leaves a 342px viewBox its own size on an iPhone. Wider, it grows by a fifth at most, so its text stays under the reply's size. */
+      .drawing { margin: 16px 0 24px; padding: 12px; background: var(--surface); border-radius: 12px; }
+      .drawing img { display: block; width: 100%; max-width: 410px; height: auto; margin: 0 auto; cursor: zoom-in; }
 
       .wfold-wrap { margin: 0 0 8px; }
       .wfold { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0; color: var(--dim-text); font: var(--meta); cursor: pointer; }

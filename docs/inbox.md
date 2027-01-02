@@ -100,7 +100,8 @@ archived. Handback consent only covers the completion message.
   The manual route never starts a second window.
 
 `claude0 spawn` starts a linked session because the user's own message asked for
-separate sessions; sessions learn it from `src/session-context.md`. The kickoff comes on stdin; the child gets it in the handoff
+separate sessions; sessions learn it from `src/session-context.md`, and how to call it from the
+command run bare. The kickoff comes on stdin; the child gets it in the handoff
 document format, with handback approved when the origin has a reply address. The
 session judges what the user meant; `authorizeLaunch` proves only who asked:
 
