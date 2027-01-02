@@ -741,7 +741,8 @@ scenario("a long note opened in the Worked row keeps its toggle at the top while
   await p.run(`import("/state.js").then(({ transcript }) => {
     const t = transcript.value;
     const at = t.turns[1].at;
-    const text = Array.from({ length: 60 }, (_, i) => "Line " + i + " of the note.").join("\\n\\n");
+    const text = Array.from({ length: 60 }, (_, i) => "Line " + i + " of the note.").join("\\n\\n") +
+      "\\n\\n<!-- chart: bar -->\\n| Day | Runs |\\n|---|---|\\n| Mon | 4 |\\n| Tue | 7 |\\n| Wed | 5 |";
     const call = { type: "tool_use", id: "x1", name: "Bash", input: { command: "true" }, result: { ok: true, head: "", lines: 0 } };
     transcript.value = { ...t, turns: [t.turns[0], { role: "assistant", at, content: [{ type: "text", text }, call] }, ...t.turns.slice(1)] };
   })`);
@@ -749,6 +750,8 @@ scenario("a long note opened in the Worked row keeps its toggle at the top while
   await p.sees(".step");
   await p.run(`document.querySelector(".step:not(.open) .step-head")?.click()`);
   await p.sees(".step.open .step-doc", "Line 59");
+  await p.tap(".step-doc .ch-table summary");
+  await p.sees(".step.open .ch-table[open] td", "Tue"); // the table under its chart, and the step still open
   const middle = `(() => { const t = document.querySelector(".scroll.thread"); t.scrollTop += document.querySelector(".step-doc").getBoundingClientRect().top + 900 - t.getBoundingClientRect().top; })()`;
   await p.run(middle);
   await p.sees(".step-pin.on", "Line 0");
