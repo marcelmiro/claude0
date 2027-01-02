@@ -3,7 +3,7 @@ import { zoomImage } from "./lightbox.js";
 import { md } from "./markup.js";
 import { gist, reportParts, reportReply } from "./report-parts.js";
 import { exchanges } from "./exchanges.js";
-import { isPromptTurn } from "../../shared/message-text.js";
+import { DONE, isPromptTurn, NEEDS_YOU, RUNNING } from "../../shared/message-text.js";
 import type { SlimTurn } from "../../types";
 
 const origin = "https://vm.example.ts.net:8473";
@@ -108,10 +108,18 @@ test("an older report keeps its first paragraph and its closing line", () => {
     ],
     ["the closing line under the last paragraph's own", "First.\n\nLast.\nDone: close me.", "First.", "Done: close me."],
     ["words after the closing line", "First.\n\nNeeds you: **Merge?**\n\nAlso possible: a test.", "First.", "Needs you: **Merge?**"],
+    ["a closing line with its words in bold", "First.\n\n**Needs you**: **Merge?**", "First.", "**Needs you**: **Merge?**"],
     ["no closing line", "Just this.", "Just this.", ""],
     ["only a list", "- one\n- two", "one", ""],
     ["only code", "```\nx\n```", undefined, undefined],
   ];
+  for (const line of ["**Needs you**: a", "> Needs you: a", "needs you: a", "*Running: a", "- Done: a", "Done — a"]) {
+    expect(
+      [NEEDS_YOU, RUNNING, DONE].some((closing) => closing.test(line)),
+      line,
+    ).toBe(true);
+    if (!/^[>-]/.test(line)) cases.push([line, `First.\n\n${line}`, "First.", line]); // a quote or a list isn't a paragraph
+  }
   for (const [name, reply, open, close] of cases) {
     const kept = gist(reply);
     expect([kept?.open, kept?.close], name).toEqual([open, close]);

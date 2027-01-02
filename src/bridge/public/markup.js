@@ -96,7 +96,7 @@ export function md(text, width = 0) {
       out = parsed
         .replace(/href="javascript:[^"]*"/gi, 'href="#"')
         // The question a reply ends on, so it can be marked (wide.css).
-        .replace(/<p>(<strong>)?Needs you:/g, (_, bold) => `<p class="needs">${bold ?? ""}<span>Needs you:</span>`)
+        .replace(/<p>((?:<(?:strong|em)>)*)(Needs you\b:?)/gi, '<p class="needs">$1<span>$2</span>')
         // Beside the app: in its own window there is no way back.
         .replace(/<a href="(?!#)/g, '<a target="_blank" rel="noopener" href="');
     } finally {

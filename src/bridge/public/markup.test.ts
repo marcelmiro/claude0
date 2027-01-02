@@ -43,3 +43,9 @@ test("only a block laid out in columns pans", () => {
   expect(pans("-  still dialed\n+  booked")).toBe(false); // diff markers
   expect(pans("a:\n    b: 1\n    c: 2")).toBe(false); // indentation
 });
+
+test("the question a reply ends on is marked, however Claude wrote it", () => {
+  for (const line of ["Needs you: **Merge?**", "**Needs you**: Merge?", "**Needs you: Merge?**"])
+    expect(md(line)).toContain('<p class="needs">');
+  expect(md("It needs you to merge.")).not.toContain('needs"');
+});

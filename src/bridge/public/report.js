@@ -40,6 +40,7 @@ import {
   transcriptFresh,
 } from "./state.js";
 import { overReload, shownBefore } from "./reload.js";
+import { RUNNING } from "/message-text.js";
 import { fmtGap } from "/time-ago.js";
 import { workWords } from "/tool-label.js";
 import { fmtElapsed, LiveHead, senderName, StepRows, Turn, useTick } from "./turn.js";
@@ -516,7 +517,7 @@ function edgeOf(report, edge) {
 function answerOf(segs) {
   const said = segs.filter((sg) => sg.reply);
   const [first] = said;
-  return said.length > 1 && first && !/^[*_]*Running/i.test(gist(first.reply)?.close ?? "") ? first : said.at(-1);
+  return said.length > 1 && first && !RUNNING.test(gist(first.reply)?.close ?? "") ? first : said.at(-1);
 }
 /** What an older exchange keeps in view: how its message was answered, and how it was left. @param {Seg | undefined} answer @param {Seg} newest */
 function briefOf(answer, newest) {

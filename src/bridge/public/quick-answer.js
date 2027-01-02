@@ -1,16 +1,11 @@
 // The answer usually typed after a report, offered in the empty message box: a right swipe across the
 // box sends it (docs/portkey.md § Swipe to answer).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { isPromptTurn } from "/message-text.js";
+import { ALSO_POSSIBLE, isPromptTurn, NEEDS_YOU, RUNNING } from "/message-text.js";
 import { exchanges, startsExchange } from "./exchanges.js";
 import { html } from "./markup.js";
 
 /** @typedef {import("./exchanges.js").Turn} Turn */
-
-const LEAD = String.raw`^[\s*_>-]*`; // the closing lines are often bold, quoted or in a list
-const NEEDS_YOU = new RegExp(`${LEAD}Needs you\\b`, "i");
-const RUNNING = new RegExp(`${LEAD}Running:`, "i");
-const ALSO_POSSIBLE = new RegExp(`${LEAD}Also possible\\b`, "i");
 
 const CHECK_AFTER_MS = 15 * 60_000; // sooner, the work nearly always reports back by itself
 

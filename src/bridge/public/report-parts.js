@@ -53,7 +53,8 @@ export function reportParts(text, origin) {
   return url ? { id: reportId(url, origin), url, parts } : null;
 }
 
-const CLOSING = /^[*_]*(?:Needs you|Running|Done):/i;
+// As in /message-text.js, which the bridge can't import under that name.
+const CLOSING = /^[\s*_>-]*(?:Needs you\b|Running:|Done[\s*_]*[:—–-])/i;
 /**
  * What an older report keeps in view, as markdown: its first paragraph and its closing line (src/session-context.md).
  * Null when it has neither.
@@ -81,7 +82,7 @@ export function gist(text) {
         : first.raw.trim();
   if (!open && !close) return null;
   // What brings Claude back no longer matters once it is back.
-  return { open, close: /^[*_]*Running/i.test(close) ? close.replace(/,?\s*armed:[\s\S]*$/i, "") : close };
+  return { open, close: /^[\s*_>-]*Running:/i.test(close) ? close.replace(/,?\s*armed:[\s\S]*$/i, "") : close };
 }
 
 /**
