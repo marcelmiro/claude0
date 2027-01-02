@@ -9,7 +9,8 @@ import { queuedAtMark, transcriptMark, userEnqueueAfter } from "./message-queue"
 import { resolveSessionPane } from "./pane-session";
 import { nativeStatus, shownSessionId } from "./session-state";
 import { sendKey } from "./tmux";
-import { isInterruptText, recordToTurnBody } from "./transcript";
+import { recordToTurnBody } from "./transcript";
+import { isInterruptText } from "../shared/message-text.js";
 import type { EscapeOutcome, InterruptReply, SessionStatus } from "../types";
 
 /**

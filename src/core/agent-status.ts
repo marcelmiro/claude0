@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import type { RecordBlock, TranscriptRecord } from "../types";
 import { parseRecord } from "./claude-formats";
 import { linesNewestFirst } from "./jsonl-reader";
-import { isInterruptText } from "./transcript";
+import { isInterruptText } from "../shared/message-text.js";
 import { traceCatch } from "./debug";
 
 /**
