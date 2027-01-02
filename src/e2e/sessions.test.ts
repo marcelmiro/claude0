@@ -222,7 +222,7 @@ describe("nobody is watching from the phone", () => {
       await s.message(say(w));
       await s.says(`assistant: ${w}`);
     }
-    const run = "Run exactly this Bash command: echo ran";
+    const run = "Run exactly this Bash command: touch ran"; // Claude asks for no leave to read or print
     await s.message(run);
     await s.sees(/Do you want to proceed/);
     await s.keys("Escape");

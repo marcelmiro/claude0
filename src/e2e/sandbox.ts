@@ -166,8 +166,13 @@ export async function startSandbox() {
         return said.at;
       },
       /** To before the newest message, which says `text`; `expected` is what the page thinks it says. */
-      rewind: async (text: string, expected = text) =>
-        post(id, "rewind", { upCount: 1, at: await session.at(text), text: expected, mode: "conversation" }),
+      rewind: async (text: string, expected = text) => {
+        const at = await session.at(text);
+        const { turns } = await session.transcript();
+        // Claude's picker lists the commands sent since too.
+        const since = (Array.isArray(turns) ? turns.filter(isRecord) : []).filter((t) => t.command && String(t.at) > at).length;
+        return post(id, "rewind", { upCount: 1 + since, at, text: expected, mode: "conversation" });
+      },
       transcript: () => read(`/sessions/${id}/transcript`),
       /** The session's row in the phone's list. */
       async row(): Promise<Record<string, unknown>> {
@@ -180,7 +185,9 @@ export async function startSandbox() {
         const turns = Array.isArray(tx.turns) ? tx.turns.filter(isRecord) : [];
         return turns.map((t) => {
           const blocks = Array.isArray(t.content) ? t.content.filter(isRecord) : [];
-          return `${String(t.role)}: ${blocks.flatMap((b) => (typeof b.text === "string" ? [b.text] : [])).join(" ")}`;
+          const text = blocks.flatMap((b) => (typeof b.text === "string" ? [b.text] : [])).join(" ");
+          // A real Claude is told to close on a status line (src/session-context.md).
+          return `${String(t.role)}: ${REAL ? text.replace(/\n+(?:Needs you|Running|Done):[^\n]*$/, "") : text}`;
         });
       },
       /** Waits for a whole turn of the thread, and for Claude to finish. */
