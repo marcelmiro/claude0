@@ -59,6 +59,7 @@ export async function noteServedBuild(build) {
     traceCatch(err);
   });
   const kept = await workerBuild(navigator.serviceWorker?.controller ?? null);
+  if (kept && kept !== build) served = RUNNING; // not installed, or not yet: tried again at the next heartbeat
   updateReady.value = (kept ?? build) !== RUNNING;
 }
 
