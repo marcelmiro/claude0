@@ -860,7 +860,7 @@ scenario("Find is in the session's menu, and its keyboard stays up from match to
 
 scenario("a drawing in a reply is shown as a picture, and a tap opens it full size", async () => {
   const s = await box.open();
-  const text = `The queue grew.\n\n\`\`\`drawing\n<svg viewBox="0 0 342 60" fill="none"><rect width="200" height="20" stroke="var(--s1)"/><text x="8" y="50">Queued 200</text></svg>\n\`\`\`\n\nDone: close me`;
+  const text = `The queue grew.\n\n\`\`\`drawing\n<svg viewBox="0 0 342 60" fill="none"><rect width="200" height="20" stroke="var(--s1)"/><text x="8" y="50">Queued 200</text></svg>\n\`\`\`\n\n\`\`\`drawing\n<svg viewBox="0 0 9 9"/>\n<svg viewBox="0 0 9 9"/>\n\`\`\`\n\nDone: close me`;
   await s.message(`Reply with exactly this text:\n${text}`);
   await s.says(`assistant: ${text}`);
   const p = await openOn(s);
@@ -872,7 +872,9 @@ scenario("a drawing in a reply is shown as a picture, and a tap opens it full si
       g.drawImage(document.querySelector(".drawing img"), 0, 0); return g.getImageData(${x}, ${y}, ${w}, ${h}).data.some((v) => v > 0); })()`);
   expect(await ink(100, 10, 100, 20)).toBe(false);
   expect(await ink(16, 76, 120, 30)).toBe(true); // and its label still shows
-  expect(await p.text(REPLY)).not.toContain("svg");
+  // Two drawings in one block would cover each other, so they stay code.
+  expect(await p.run(`[document.querySelectorAll(".drawing").length, document.querySelectorAll("pre").length]`)).toEqual([1, 1]);
+  expect(await p.text(REPLY)).not.toContain("Queued 200");
   await p.tap(".drawing img");
   await p.sees(".lightbox img");
   expect(await p.run(`document.querySelector(".lightbox img").offsetWidth > 350`)).toBe(true); // as wide as the screen, past the drawing's own 342

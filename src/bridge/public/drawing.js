@@ -9,7 +9,7 @@ const THEME =
   ":root{--fg:#fff;--muted:#a0a0a0;--line:#383838;--card:#2a2a2a;--s1:#338ced;--s2:#e24d8b;--s3:#d28e05;--s4:#9887ef;" +
   'font:13px -apple-system,BlinkMacSystemFont,"Inter",sans-serif;fill:var(--fg)}' +
   // A drawing of outlines turns filling off for all of it, which would hide its labels.
-  'svg[fill="none"] text:not([fill],g[fill] *){fill:var(--fg)}';
+  ':where(svg[fill="none"] text:not([fill],g[fill] *)){fill:var(--fg)}';
 
 const escapeAttr = (/** @type {string} */ t) =>
   t
@@ -31,13 +31,17 @@ export function drawingHtml(source) {
   const [w, h] = [Number(box?.[1]), Number(box?.[2])];
   if (!open || !(w > 0 && h > 0)) return null;
   // Its own size would beat the viewBox's.
-  const root = open.replace(/\s(?:width|height|xmlns)=(?:"[^"]*"|'[^']*')/g, "");
+  const root = open
+    .replace(/\s(?:width|height|xmlns)=(?:"[^"]*"|'[^']*')/g, "")
+    .replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+  const own = root + svg.slice(open.length);
+  // On its own, since inside the theme a second drawing in the block would parse, and cover the first.
+  if (typeof DOMParser !== "undefined" && new DOMParser().parseFromString(own, "image/svg+xml").querySelector("parsererror")) return null;
   // Around it, so what the drawing sets on its own root beats the theme. At twice the size, since the full-screen
   // viewer never shows an image larger than it is.
   const file =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${2 * w}" height="${2 * h}" viewBox="0 0 ${w} ${h}">` +
-    `<style>${THEME}</style>${root}${svg.slice(open.length)}</svg>`;
-  if (typeof DOMParser !== "undefined" && new DOMParser().parseFromString(file, "image/svg+xml").querySelector("parsererror")) return null;
+    `<style>${THEME}</style>${own}</svg>`;
   const words = svg
     .replace(/<style\b[\s\S]*?<\/style>/g, "")
     .replace(/<[^>]*>/g, " ")
