@@ -9,6 +9,7 @@ import { unwrapPastedContent } from "./pasted-content";
 import { parseRecord } from "./claude-formats";
 import { isRecord } from "./parse";
 import { traceCatch } from "./debug";
+import { isInterruptText } from "../shared/message-text.js";
 
 /**
  * The tags Claude Code wraps a slash command's records in. The record naming the command becomes a
@@ -62,11 +63,6 @@ export function isPeerNotice(text: string): boolean {
 /** True for one cut short of its closing tag too. */
 export function opensDelivery(text: string): boolean {
   return TEAMMATE_PREFIX.test(text) || DELIVERY_OPENING.test(text);
-}
-
-/** The line Claude Code writes as a `user` record when you stop a turn. */
-export function isInterruptText(text: string): boolean {
-  return text.startsWith("[Request interrupted by user");
 }
 
 export function isTeammateDelivery(text: string): boolean {

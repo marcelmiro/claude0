@@ -183,14 +183,17 @@ function leaveBehind(s) {
 /**
  * Allows Claude's own `snooze-self`, which leaves like a snooze from the menu. The command does the snoozing
  * and can still be refused, so only the list says it is done.
- * @param {SessionRow} s @param {string} toolUseId
+ * @param {SessionRow} s @param {string} toolUseId @returns {Promise<boolean>} whether the bridge took it
  */
 export async function allowSnooze(s, toolUseId) {
   leaveBehind(s);
   const onFailure = (/** @type {ActionFailure} */ { reason }) => notify(`Couldn’t snooze ${listTitle(s)}: ${reason}`);
-  if (!(await action(s.id, "decision", { decision: "allow", toolUseId }, { onFailure }))) return;
-  const row = await parkedRow(s.id);
-  if (row?.inbox?.wakeAt) notify(`Snoozed until ${formatWakeAbs(row.inbox.wakeAt, Date.now())}`, () => void undoDispose("snooze", s, true));
+  if (!(await action(s.id, "decision", { decision: "allow", toolUseId }, { onFailure }))) return false;
+  void parkedRow(s.id).then((row) => {
+    if (row?.inbox?.wakeAt)
+      notify(`Snoozed until ${formatWakeAbs(row.inbox.wakeAt, Date.now())}`, () => void undoDispose("snooze", s, true));
+  });
+  return true;
 }
 /** The session's row once it is parked, or null when that takes too long. @param {string} id @returns {Promise<SessionRow | null>} */
 function parkedRow(id) {

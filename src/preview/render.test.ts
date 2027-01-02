@@ -85,6 +85,8 @@ test("three tool-only turns fold into a tally, unless they are the work since th
       .lines.map(plain)
       .filter((l) => l.startsWith("●"));
   expect(draw(10)).toEqual(["● 3 tool calls · 1 failed · Read ×2, Edit · a.ts, b.ts"]);
+  turns.splice(2, 0, { role: "assistant", content: [{ type: "thinking", text: "Now the next." }], at: at(30) }); // drawn nowhere here
+  expect(draw(10)).toEqual(["● 3 tool calls · 1 failed · Read ×2, Edit · a.ts, b.ts"]);
   expect(draw(31)).toEqual(["● Read /r/a.ts", "● Read /r/b.ts", "● Edit /r/a.ts"]);
 });
 

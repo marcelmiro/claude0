@@ -35,3 +35,9 @@ export function takenBack(sessionId: string): TakenBack | null {
     return null;
   }
 }
+
+/** The one still gone from the Claude running since `liveSince`. A resume reads the file again, and has it back. */
+export function stillTakenBack(sessionId: string, liveSince: number | null): TakenBack | null {
+  const back = liveSince === null ? null : takenBack(sessionId);
+  return back && liveSince !== null && back.since >= liveSince ? back : null;
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isModelSwitchConfirm, landedOnChoice, liveDialog, parseDialog, promptIsFor, staleDialog } from "./dialogs";
+import { isModelSwitchConfirm, landedOnChoice, liveDialog, parseDialog, promptIsFor, staleDialog, switchTarget } from "./dialogs";
 import { RULE, box, screen, viewport } from "../../test/helpers/claude-screen";
 import { fixture } from "../../test/helpers/fixture";
 import type { PaneDialog } from "../types";
@@ -247,6 +247,8 @@ test("liveDialog: over a running turn only a dialog with options counts — Ctrl
 test("isModelSwitchConfirm: only the switch confirm with its cursor on Yes", () => {
   const d = parseDialog(fixture("viewport/model-switch-dialog-running.plain.txt"))!;
   expect(isModelSwitchConfirm(d)).toBe(true);
+  expect(switchTarget(d)).toBe("Haiku 4.5");
+  expect(switchTarget({ ...d, options: ["Yes", "No"] })).toBeUndefined();
   expect(isModelSwitchConfirm({ ...d, cursor: 1 })).toBe(false);
   expect(isModelSwitchConfirm(parseDialog(fixture("viewport/model-picker.plain.txt"))!)).toBe(false);
 });

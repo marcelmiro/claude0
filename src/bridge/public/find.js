@@ -7,8 +7,8 @@ import { ICONS } from "./icons.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { md } from "./markup.js";
 import { FOLDS, underBox } from "./reading-position.js";
-import { diffView, filesView, foldAnchor, openSubagent, selectedId, showAgents, transcript } from "./state.js";
-import { callParts, isIdlePing, isPromptTurn } from "./transcript.js";
+import { anchorFold, diffView, filesView, foldAnchor, openSubagent, selectedId, showAgents, transcript } from "./state.js";
+import { callParts, isIdlePing, isPromptTurn, turnMarkerText } from "./transcript.js";
 
 /**
  * @typedef {import("./exchanges.js").Item} Item
@@ -18,10 +18,14 @@ import { callParts, isIdlePing, isPromptTurn } from "./transcript.js";
  */
 /** What the thread has to draw, and open, for the current match. `open`: the call or agent's report it is in, by its mark. @type {import("@preact/signals").Signal<{ sid: string, index: number, open: string } | null>} */
 export const found = signal(null);
-/** The calls and agents' reports Find was closed on, which stay open. @type {Set<string>} */
+/** The calls and agents' reports Find opened, and those it was closed on. @type {Set<string>} */
 export const keptOpen = new Set();
-/** keys.js and report.js fill these in: what to do as Find opens (`from`), and as it closes on a match. */
-export const leftFind = { from: () => {}, keep: () => {}, on: (/** @type {HTMLElement | null} */ _el) => {} };
+effect(() => {
+  void selectedId.value;
+  keptOpen.clear(); // its marks count turns, so another session has the same ones
+});
+/** keys.js and report.js fill these in: what to do as Find opens (`from`), as it folds what it opened (but its match, to `keep` it), and as it closes on a match. */
+export const leftFind = { from: () => {}, fold: (/** @type {boolean} */ _keep) => {}, on: (/** @type {HTMLElement | null} */ _el) => {} };
 
 /** @type {Map<string, string>} */
 const words = new Map();
@@ -38,7 +42,7 @@ function asShown(markdown) {
 }
 /** What `Turn` (turn.js) draws of one. @param {Item} it @returns {Said[]} */
 function turnSaid({ turn, i }) {
-  if (turn.compactSummary) return [];
+  if (turn.compactSummary || turnMarkerText(turn)) return [];
   const own =
     turn.command ?? turn.taskNotice ?? (turn.bash && [turn.bash.command, turn.bash.stdout, turn.bash.stderr].filter(Boolean).join("\n"));
   if (own) return [{ draws: i, mark: `t${i}`, raw: own }];
@@ -157,7 +161,16 @@ const SCREEN_AT = 0.35; // how far down the thread a match comes to stand
 const DRAW_TRIES = 30; // frames
 const HOLD_FRAMES = 30;
 const HEAD_ROOM = 48; // an open fold's row stays pinned over what is in it
-const SHOWN = ".reports :is(.bubble, [data-said]:not(:has(.bubble)), .step-note, .tm-sum)";
+// Not the one-line copy that stands in for an open step's first line (`.step-pin`): Safari paints a word in that, hidden
+// as it is, across the whole line.
+const SHOWN = ".reports :is(.bubble, [data-said]:not(:has(.bubble)), .step-head .step-note, .tm-sum)";
+/** The words in it that are on screen: a closed step and a report's first lines are cut off. @param {Element} el @param {string} word */
+function litIn(el, word) {
+  const ranges = rangesIn(el, word);
+  if (!el.matches(".step-note, .tm-sum")) return ranges;
+  const end = el.getBoundingClientRect().bottom;
+  return ranges.filter((r) => r.getBoundingClientRect().bottom <= end + 1);
+}
 
 /** Opens it for the session on screen, or goes back to its field. */
 export function openFind() {
@@ -186,6 +199,14 @@ export function openFind() {
   /** @type {Range | null} */
   let here = null;
   let asked = 0;
+  /** @type {Set<string>} */
+  const opened = new Set();
+  /** What the matches before opened. @param {string} [but] the call or report it is closed on */
+  function fold(but) {
+    leftFind.fold(!!but);
+    for (const mark of opened) if (mark !== but) keptOpen.delete(mark);
+    opened.clear();
+  }
 
   /** @param {Match} match @param {boolean} [settled] the fold it is in has had its time to open */
   function spot(match, settled = false) {
@@ -199,7 +220,7 @@ export function openFind() {
   }
   function paint() {
     const root = thread();
-    const all = root && word ? [...root.querySelectorAll(SHOWN)].flatMap((b) => rangesIn(b, word)) : [];
+    const all = root && word ? [...root.querySelectorAll(SHOWN)].flatMap((b) => litIn(b, word)) : [];
     light("found", all);
     light("found-now", here ? [here] : []);
   }
@@ -213,6 +234,7 @@ export function openFind() {
     here = null;
     foldAnchor.el = null; // a fold just opened by hand would be held where it was
     const match = matches[at];
+    if (match && !keptOpen.has(match.said.mark)) (opened.add(match.said.mark), keptOpen.add(match.said.mark));
     found.value = match && sid ? { sid, index: match.said.draws, open: match.said.mark } : null;
     say();
     if (!match) return paint();
@@ -241,6 +263,7 @@ export function openFind() {
   /** The matches of what is typed. It starts on the last one that isn't below the screen, in what was said to each other, if it is there at all. */
   function search() {
     word = input?.value.trim().toLowerCase() ?? "";
+    fold();
     matches = allMatches();
     const root = thread();
     const floor = root ? root.getBoundingClientRect().bottom : 0;
@@ -295,11 +318,11 @@ export function openFind() {
     card = null;
     ears.abort();
     asked++;
+    const match = matches[at];
+    if (!here && match) here = spot(match); // closed before it was drawn
     const on = here?.startContainer.parentElement ?? null;
-    if (on && found.peek()) {
-      leftFind.keep(); // what it is in stays open
-      keptOpen.add(found.peek()?.open ?? "");
-    }
+    if (on) anchorFold(on); // the rest folds around it
+    fold((on && found.peek()?.open) || undefined);
     found.value = null;
     light("found", []);
     const typing = document.activeElement === input;

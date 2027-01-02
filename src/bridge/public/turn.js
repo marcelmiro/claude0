@@ -1,6 +1,6 @@
 import { createContext } from "preact";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { attachedFiles, compactSummaryBody, stripAttachmentPrefix } from "/message-text.js";
+import { attachedFiles, compactSummaryBody, isInterruptText, stripAttachmentPrefix } from "/message-text.js";
 import { fmtGap } from "/time-ago.js";
 import { toolLabel, toolWord } from "/tool-label.js";
 import { html, md } from "./markup.js";
@@ -219,7 +219,7 @@ export function Turn({ turn, i, upCount, canCode, stamp = false }) {
   if (turn.taskNotice) return html`<div class="turn"><div class="sysline" data-said=${`t${i}`}>↳ ${turn.taskNotice}</div></div>`;
   const marker = turnMarkerText(turn);
   if (marker) {
-    return html`<div class="turn"><div class="sysline">⊘ ${/^\[Request interrupted by user/.test(marker) ? "You stopped Claude here" : marker.replace(/^\[|\]$/g, "")}</div></div>`;
+    return html`<div class="turn"><div class="sysline">⊘ ${isInterruptText(marker) ? "You stopped Claude here" : marker.replace(/^\[|\]$/g, "")}</div></div>`;
   }
 
   const role = turn.role === "user" ? "user" : "assistant";

@@ -236,7 +236,7 @@ kind of row needs both. A call counts once however often its command has the wor
 It starts at the latest match that isn't below the screen among the messages and replies, and only without one there in the work: a word like
 "test" is in hundreds of commands. Then it goes through all of them, back in time: Enter, ↑ or ⌃K for an older one,
 ⇧Enter, ↓ or ⌃J for a newer. The match drives the thread's window as a search result does (`searchHit`, `detail.js`) and opens every fold it is
-in, down to the call or report (`found.open`). They fold again once the match moves on, except those Find was closed on. What folds and unfolds
+in, down to the call or report (`found.open`). They stay open while Find looks, so that the row a match is in isn't gone at the next, and fold as the word changes or Find closes, except those it was closed on. What folds and unfolds
 moves the page for some frames, so the match is held in place for `HOLD_FRAMES`. Matches are painted with CSS custom highlights
 (`found`, `found-now`), so the reply's own elements stay as they are. Closing it leaves the keys on the match, lit until the next key or press.
 

@@ -61,6 +61,17 @@ export function withSkill(text, skill) {
   return `${skill} ${String(text || "").replace(/^\/\S+\s*/, "")}`;
 }
 
+// The closing lines a session is told to end on (src/session-context.md): often bold, quoted or in a list.
+const LEAD = String.raw`^[\s*_>-]*`;
+export const NEEDS_YOU = new RegExp(`${LEAD}Needs you\\b`, "im");
+export const RUNNING = new RegExp(`${LEAD}Running:`, "i");
+/** Not a bare "Done.", an ordinary reply. */
+export const DONE = new RegExp(`${LEAD}Done[\\s*_]*[:—–-]`, "i");
+export const ALSO_POSSIBLE = new RegExp(`${LEAD}Also possible\\b`, "i");
+
+/** The line Claude Code writes as a `user` record when you stop a turn. */
+export const isInterruptText = (/** @type {string} */ text) => text.startsWith("[Request interrupted by user");
+
 // Claude Code appends a whole-line bracketed user turn on interrupt ("[Request interrupted by user
 // for tool use]"): a notice, not a prompt. A files-only send ("[File: …]") is bracketed too, but
 // it's the user's message.

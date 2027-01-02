@@ -2,7 +2,10 @@
 // top-level paragraph counts, so a quoted or fenced example stays prose.
 import { lexer } from "./vendor/marked.mjs";
 
-export const REPORT_ID = /^[\w-]{22}$/;
+const ID = String.raw`[\w-]{22}`;
+export const REPORT_ID = new RegExp(`^${ID}$`);
+/** Every report a text could link to, for the bridge to look up. */
+export const REPORT_LINKS = new RegExp(String.raw`/\?r=(${ID})(?![\w-])`, "g");
 /** px: as wide as a figure is drawn on any device, times its pixel density. What the bridge sends for `?small`. */
 export const SMALL_IMAGE_WIDTH = 1400;
 
@@ -53,7 +56,8 @@ export function reportParts(text, origin) {
   return url ? { id: reportId(url, origin), url, parts } : null;
 }
 
-const CLOSING = /^[*_]*(?:Needs you|Running|Done):/i;
+// As in /message-text.js, which the bridge can't import under that name.
+const CLOSING = /^[\s*_>-]*(?:Needs you\b|Running:|Done[\s*_]*[:—–-])/i;
 /**
  * What an older report keeps in view, as markdown: its first paragraph and its closing line (src/session-context.md).
  * Null when it has neither.
@@ -81,7 +85,7 @@ export function gist(text) {
         : first.raw.trim();
   if (!open && !close) return null;
   // What brings Claude back no longer matters once it is back.
-  return { open, close: /^[*_]*Running/i.test(close) ? close.replace(/,?\s*armed:[\s\S]*$/i, "") : close };
+  return { open, close: /^[\s*_>-]*Running:/i.test(close) ? close.replace(/,?\s*armed:[\s\S]*$/i, "") : close };
 }
 
 /**

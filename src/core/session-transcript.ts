@@ -10,9 +10,10 @@ import { type QueuedEntry, namedQueued, queueReplay } from "./message-queue";
 import { readReport } from "./report-images";
 import { liveProcessStartedAt } from "./session-state";
 import { type LightTurn, attachResults, lightTurn } from "./slim-turns";
-import { takenBack } from "./taken-back";
+import { stillTakenBack } from "./taken-back";
 import { listSubagents } from "./subagents";
 import { branchReader } from "./transcript";
+import { REPORT_LINKS } from "../bridge/public/report-parts.js";
 import type { BackgroundTask, ContextUsage, ReportImage, SessionTranscript, SlimTurn, TranscriptRecord } from "../types";
 
 /**
@@ -30,11 +31,8 @@ function combinedRev(stats: { size: number; mtimeMs: number }[], liveSince: numb
   return `${stats.length}:${size}:${mtime}:${liveSince}:${cut}:${REV_EPOCH}`;
 }
 
-/** The prompt the thread ends before. A resume reads the file again, and has that prompt back. */
-function cutAt(sessionId: string, liveSince: number | null): string | null {
-  const back = liveSince === null ? null : takenBack(sessionId);
-  return back && liveSince !== null && back.since >= liveSince ? back.prompt : null;
-}
+/** The prompt the thread ends before. */
+const cutAt = (sessionId: string, liveSince: number | null) => stillTakenBack(sessionId, liveSince)?.prompt ?? null;
 
 function before<T extends { role: string; at?: string }>(turns: T[], prompt: string | null): T[] {
   const at = prompt === null ? -1 : turns.findIndex((t) => t.role === "user" && t.at === prompt);
@@ -349,7 +347,7 @@ async function reportsIn(turns: SlimTurn[]): Promise<[id: string, images: Report
   const ids = new Set<string>();
   for (const t of turns) {
     if (t.role !== "assistant") continue;
-    for (const b of t.content) if (b.type === "text") for (const m of b.text.matchAll(/\/\?r=([\w-]{22})(?![\w-])/g)) ids.add(m[1]!);
+    for (const b of t.content) if (b.type === "text") for (const m of b.text.matchAll(REPORT_LINKS)) ids.add(m[1]!);
   }
   const found = await Promise.all([...ids].map(async (id) => [id, (await readReport(id))?.images] as const));
   return found.flatMap(([id, images]) => (images ? [[id, images]] : []));

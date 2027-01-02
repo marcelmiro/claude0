@@ -30,7 +30,15 @@ import { overReload, shownBefore } from "./reload.js";
 import { landProps } from "./press.js";
 import { dialogSig, EDIT_TOOLS, isPromptTurn, upCountByIndex } from "./transcript.js";
 import { activityAt, isAway, listTitle, plural, shortMode } from "./session-format.js";
-import { back, listUnconfirmedSince, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
+import {
+  back,
+  listUnconfirmedSince,
+  open,
+  refreshSubagent,
+  refreshTranscript,
+  refreshTranscriptSoon,
+  THREAD_WINDOW_FIRST,
+} from "./data.js";
 import { lastTranscriptPushAt, streamLive } from "./stream.js";
 import { SwipeActions } from "./swipe-actions.js";
 import { CompactingRow, RunningTool, SendState } from "./turn.js";
@@ -238,7 +246,7 @@ export function Detail() {
     skip.to = Math.min(skip.to, turns.length - THREAD_WINDOW);
     while (skip.from < skip.to && !startsAt(skip.from)) skip.from++;
     while (skip.to > skip.from && !startsAt(skip.to)) skip.to--;
-    if (skip.to <= skip.from || !hit || hit.index >= skip.from) gap.current = null;
+    if (skip.to <= skip.from || !hit || (hit.index >= skip.from && hit.index < skip.to)) gap.current = null;
   }
   function fillGap() {
     const el = scrollRef.current;
@@ -881,7 +889,6 @@ function noteEnd(el) {
 }
 
 const THREAD_WINDOW = 100;
-const THREAD_WINDOW_FIRST = 20;
 const THREAD_WINDOW_PART = 10;
 const OPENED_MS = 500; // the page has slid in (pages.js)
 const FILL_MS = 50; // a pause between the parts, for a finger that came down meanwhile

@@ -362,6 +362,20 @@ export async function keyboard(cdp: CDP, up: boolean) {
   await until("the page to see the keyboard", () => evaluate(cdp, `document.documentElement.classList.contains("kb") === ${up}`));
 }
 
+/** Whether `js` is true of the page and stays so in every frame for `ms`, on the page's clock. For `until`: what the page comes to rest at. */
+export const stays = async (cdp: CDP, js: string, ms = 300) =>
+  (await evaluate(
+    cdp,
+    `(async () => {
+      const start = performance.now();
+      while (${js}) {
+        if (performance.now() - start >= ${ms}) return true;
+        await new Promise(requestAnimationFrame);
+      }
+      return false;
+    })()`,
+  )) === true;
+
 /** The thread read from its top. One jump can be lost where a finger's many moves can't: the page may draw, and follow its end, before the scroll is reported. */
 export const readFromTop = (cdp: CDP) =>
   until("the thread to stay at its top", () =>
@@ -374,6 +388,13 @@ export const readFromTop = (cdp: CDP) =>
       })`,
     ),
   );
+
+/** The browser's own reload, done once it has loaded: a question to the page before that is lost. */
+export async function refresh(cdp: CDP) {
+  const loaded = new Promise((done) => cdp.on("Page.loadEventFired", done));
+  await evaluate(cdp, "void setTimeout(() => location.reload(), 50)");
+  await loaded;
+}
 
 /** A finger down on the element's middle, moved sideways by `dx` px in steps, then lifted. `ms`: how long the page is told it took. */
 export async function swipe(cdp: CDP, selector: string, dx: number, ms = 500) {

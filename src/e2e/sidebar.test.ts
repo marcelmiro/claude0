@@ -8,7 +8,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { startDesk, type Desk } from "./desk";
 import { lanes } from "./lanes";
-import { DEVICES, evaluate, launchChrome, navigate, waitForSelector } from "./phone-browser";
+import { DEVICES, evaluate, launchChrome, navigate, stays, waitForSelector } from "./phone-browser";
 import { until } from "./sandbox";
 
 const THINK = "Think until I stop you.";
@@ -460,8 +460,10 @@ scenario("a session that starts running appears in the app's Running where it st
   await desk.lists("RUNNING", ["BRAVO", "ALPHA"]);
   const daemonsWord = `import("/state.js").then((s) => s.sessions.value.find((r) => r.id === "${alpha.id}")?.inbox?.runFrom !== undefined)`;
   await until("the app to have it from the daemon", async () => (await evaluate(page, daemonsWord)) === true);
-  await Bun.sleep(500); // drawn
-  const orders = String(await evaluate(page, "window.orders.join(' then ')"));
-  expect(orders.replaceAll(alpha.id, "ALPHA").replaceAll(bravo.id, "BRAVO").split(" then ").at(-1)).toBe("BRAVO,ALPHA");
-  expect(orders).not.toContain(`${alpha.id},${bravo.id}`);
+  const orders = async () =>
+    String(await evaluate(page, "window.orders.join(' then ')"))
+      .replaceAll(alpha.id, "ALPHA")
+      .replaceAll(bravo.id, "BRAVO");
+  await until("ALPHA to stay under BRAVO", () => stays(page, `window.orders.at(-1) === "${bravo.id},${alpha.id}"`, 500), orders);
+  expect(await orders()).not.toContain("ALPHA,BRAVO");
 });

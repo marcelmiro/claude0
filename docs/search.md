@@ -69,7 +69,8 @@ conversations, so they are not in the repo: build them again rather than tune by
 
 Opening a result logs one `search-open:` line with the query, the result's rank and how many matched:
 the phone's in the bridge's journal (through the [network trace](portkey.md#network-trace)), the
-sidebar's in the daemon's. It is the only record of real relevance:
+sidebar's in the daemon's. It is the only record of real relevance. The sessions Portkey lists by name
+above the results, before those are in, log none: the index didn't rank them.
 
 ```sh
 journalctl --user -u claude0-bridge -u claude0-daemon -o cat | grep search-open:

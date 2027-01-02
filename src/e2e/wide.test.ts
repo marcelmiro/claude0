@@ -18,7 +18,9 @@ import {
   navigate,
   pressChord,
   readFromTop,
+  refresh,
   slide,
+  stays,
   swipe,
   tap,
   type,
@@ -143,7 +145,10 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     };
     return it;
   }
-  const openOn = (s: ClaudeSession) => screen(`?s=${s.id}`);
+  async function openOn(s: ClaudeSession) {
+    await until("the list to have the session", async () => (await s.row()).id); // the app drops a link to one it doesn't know
+    return screen(`?s=${s.id}`);
+  }
   const word = (w: string) => `${w}${device.toUpperCase()}`;
 
   scenario("the list opens a session beside it, and a message sent there gets its answer", async () => {
@@ -272,6 +277,7 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
   scenario("a message sent with a file is edited and copied without its path, and the file comes back to the box", async () => {
     const s = await box.open();
     const p = await openOn(s);
+    await p.sees(BOX);
     await p.run(
       `(() => { const d = new DataTransfer(); d.items.add(new File(["kept"], "notes.txt", { type: "text/plain" })); const i = document.querySelector('.detail input[type="file"]'); i.files = d.files; i.dispatchEvent(new Event("change", { bubbles: true })); })()`,
     );
@@ -315,6 +321,22 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     await until("its window to close", async () => !(await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n").includes(s.pane));
     await p.tap(".frow.done", word("SHELVED"));
     await p.sees(`${BOX}[placeholder="Message to restore…"]`);
+    await p.sees(REPLY, word("SHELVED"));
+    await p.run(`Promise.all([import("/state.js"), import("/data.js")]).then(([{ transcript }, { openAgent }]) => {
+      const at = new Date().toISOString();
+      const agent = { agentId: "gone", agentType: "general-purpose", description: "Count the birds", status: "running", startedAt: at };
+      const mine = { ...transcript.value, subagents: [agent] };
+      transcript.value = mine;
+      const { get } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(transcript), "value");
+      Object.defineProperty(transcript, "value", { configurable: true, get, set() {} });
+      openAgent(agent, []);
+    })`);
+    await p.sees(".subagent-view", "Stopped"); // it ended with its Claude, whatever its own file says
+    await p.run(`Promise.all([import("/state.js"), import("/data.js")]).then(([{ transcript }, { closeSubagent }]) => {
+      delete transcript.value;
+      closeSubagent();
+    })`);
+    await p.gone(".subagent-view");
     await p.send(say("BACK"));
     await p.sees(".frow.sel.running", word("SHELVED")); // at once, not once Claude is up
     await p.sees(REPLY, "BACK");
@@ -611,6 +633,7 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     await p.sees(".step");
     await p.run(`document.querySelector(".step:not(.open) .step-head")?.click()`);
     await p.sees(".step.open .tool", "echo 59");
+    await Bun.sleep(1100); // until then the opened step is held where it was
     await p.run(`document.querySelectorAll(".step.open .tool")[30].scrollIntoView({ block: "center" })`);
     await p.sees(".step-pin.on", "Sixty of them.");
     const bars = `(() => {
@@ -703,7 +726,9 @@ describe("the keyboard, on a Mac", () => {
         await navigate(cdp, `${box.url}/?s=${s.id}`);
         await waitForSelector(cdp, BOX);
       },
+      refresh: () => refresh(cdp),
       readFromTop: () => readFromTop(cdp),
+      stays: (js: string, ms?: number) => stays(cdp, js, ms),
       hover: async (selector: string) => {
         const at = `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()`;
         const [x, y] = await Promise.all([run(`${at}.x + 8`), run(`${at}.y + 8`)]);
@@ -813,6 +838,28 @@ describe("the keyboard, on a Mac", () => {
     await p.is("the line beside the call", ON_LINE);
     await p.press("h", "h", "h", "h");
     await p.is("it closed", `!document.querySelector(".wfold-wrap.open")`);
+  });
+
+  scenario("with a message half written, the first letter after a pause doesn't answer what took its box", async () => {
+    const s = await box.open();
+    const p = await screen(s);
+    const file = "from-a-pause";
+    await p.press("Space", '"and then');
+    await s.message(COMMAND(file));
+    await p.sees(".btn-allow");
+    await Bun.sleep(900);
+    await p.press("y");
+    await p.sees(".toast", "You were typing");
+    expect(await p.run(`!!document.querySelector(".btn-allow")`)).toBe(true);
+    await Bun.sleep(900);
+    await p.press("Meta+Enter"); // it sends a message, and allows nothing
+    await Bun.sleep(300);
+    expect(box.files(box.paths.project)).not.toContain(file);
+    await p.press("y");
+    await p.sees(REPLY, "Done.");
+    expect(box.files(box.paths.project)).toContain(file);
+    await p.press("Space", "Meta+Enter"); // the draft waited in the box
+    await p.sees(".bubble.user", "and then");
   });
 
   scenario("a destructive command takes a held y", async () => {
@@ -1149,9 +1196,11 @@ describe("the keyboard, on a Mac", () => {
     const p = await screen(s);
     await p.sees(REPLY, "PAGED");
     await p.sees(".frow.sel.needs-you"); // Block is only for what is in the inbox
-    await p.press("Meta+.", "b");
+    await p.press("Space", '"a draft', "Meta+.", "b"); // from the message box, whose own letters are let through
     await p.is("the Block page", `document.activeElement === document.querySelector(".pm-block input")`);
-    await p.press('"h', "Control+h");
+    await p.press('"ci');
+    await p.is("what was typed", `document.querySelector(".pm-block input").value === "ci"`);
+    await p.press("Control+h");
     await p.gone(".pm-block");
     await p.press("Enter"); // back on the row it came from
     await p.sees(".pm-block");
@@ -1224,23 +1273,36 @@ describe("the keyboard, on a Mac", () => {
       `(() => { const d = new DataTransfer(); d.items.add(new File(["kept"], "kept é.txt", { type: "text/plain" })); const i = document.querySelector('.detail input[type="file"]'); i.files = d.files; i.dispatchEvent(new Event("change", { bubbles: true })); })()`,
     );
     await p.sees(".thumbs .filename", "kept é.txt");
-    await Bun.sleep(300);
+    /** What a reload will find, which is saved a moment after the box shows it. */
+    const saved = (count: number) =>
+      p.is(
+        `${count} files saved`,
+        `caches.open("claude0-draft-files").then((c) => c.keys()).then((all) => all.filter((r) => r.url.includes("${s.id}")).length === ${count})`,
+      );
+    const pxFromEnd = async () => `${String(await p.run(from))}px from the end`;
+    await saved(1);
     await p.reload();
     await p.sees(REPLY, "Word499.");
     await p.sees(".thumbs .filename", "kept é.txt");
-    await Bun.sleep(600);
-    expect(Number(await p.run(from))).toBeLessThan(3);
-    await p.run(`document.querySelector(".detail .thread").scrollBy(0, -500)`);
-    await Bun.sleep(300);
-    const left = Number(await p.run(from));
+    await until("the thread to come back to its end", () => p.stays(`${from} < 3`, 600), pxFromEnd);
+    await until("the thread to stay where it is scrolled", async () => {
+      await p.run(
+        `(() => { const e = document.querySelector(".detail .thread"); e.scrollTop = e.scrollHeight - e.clientHeight - 500; })()`,
+      );
+      return p.stays(`Math.abs(${from} - 500) < 3`);
+    });
     await p.run(`document.querySelector(".thumbs .thumbx").click()`);
-    await Bun.sleep(400);
-    const at = Number(await p.run(from));
+    await p.is("the file gone", `!document.querySelector(".thumbs .thumb")`);
+    await saved(0);
+    let at = 0;
+    await until("the thread to settle without it", async () => {
+      at = Number(await p.run(from));
+      return p.stays(`${from} === ${at}`);
+    });
+    expect(at).toBeGreaterThan(300);
     await p.reload();
     await p.sees(REPLY, "Word300.");
-    await Bun.sleep(900);
-    expect(left).toBeGreaterThan(300);
-    expect(Math.abs(Number(await p.run(from)) - at)).toBeLessThan(80);
+    await until(`the thread to come back to ${at}px from its end`, () => p.stays(`Math.abs(${from} - ${at}) < 80`, 900), pxFromEnd);
     expect(await p.run(`document.querySelectorAll(".thumbs .thumb").length`)).toBe(0);
   });
 
@@ -1258,12 +1320,10 @@ describe("the keyboard, on a Mac", () => {
         await s.message(`Reply with exactly this line: ${Array.from({ length: 300 }, (_, i) => `${w}${i}.`).join(" ")}`);
         await until("the reply", async () => (await s.thread()).some((line) => line.startsWith(`assistant: ${w}0.`)));
       }
-      const again = async () => {
-        await Bun.sleep(300);
-        await p.run("void setTimeout(() => location.reload(), 50)");
-        await Bun.sleep(400);
+      const again = async (what: string, js: string) => {
+        await p.refresh();
         await p.sees(REPLY, "Third299.");
-        await Bun.sleep(900);
+        await until(`${what} again`, () => p.stays(js, 900));
       };
       await p.sees(REPLY, "Third299.");
       const folded = (words: string) => `[...document.querySelectorAll(".report.folded")].find((r) => r.textContent.includes("${words}"))`;
@@ -1276,37 +1336,35 @@ describe("the keyboard, on a Mac", () => {
       await p.sees(".wfold-wrap.open");
       await Bun.sleep(1100); // until then the opened row is held where it was
       /** Where the first reply ends on the screen. */
-      const at = `Math.round([...document.querySelectorAll(".detail .thread .doc")].find((d) => d.textContent.includes("First0.")).getBoundingClientRect().bottom)`;
-      await p.run(`(() => { const e = document.querySelector(".detail .thread"); e.scrollTop += ${at} - 300; })()`);
-      await Bun.sleep(300);
-      const left = Number(await p.run(at));
-      expect(Math.abs(left - 300)).toBeLessThan(5);
-      await again();
-      expect(Math.abs(Number(await p.run(at)) - left)).toBeLessThan(3);
+      const at = `Math.round([...document.querySelectorAll(".detail .thread .doc")].find((d) => d.textContent.includes("First0."))?.getBoundingClientRect().bottom)`;
+      await until("the thread to stay where it is scrolled", async () => {
+        await p.run(`(() => { const e = document.querySelector(".detail .thread"); e.scrollTop += ${at} - 300; })()`);
+        return p.stays(`Math.abs(${at} - 300) < 5`);
+      });
+      const where = `Math.abs(${at} - ${Number(await p.run(at))}) < 3`;
+      await again("the reply where it was", where);
       await p.sees(".wfold-wrap.open");
       await p.is("the same reports open", `document.querySelectorAll(".report.open").length === 2`);
 
       await p.press("Meta+g");
       await p.sees('.page[data-page="files"]');
-      await again();
-      await p.sees('.page[data-page="files"]:not([inert])');
+      await again("the files over it", `!!document.querySelector('.page[data-page="files"]:not([inert])')`);
       await p.press("Meta+g");
-      expect(Math.abs(Number(await p.run(at)) - left)).toBeLessThan(3);
+      await until("the reply where it was, under the files", () => p.stays(where));
 
       await p.press("Space");
       await p.is("the message box", IN_BOX);
-      await again();
-      await p.is("the message box again", IN_BOX);
+      await again("the message box", IN_BOX);
       await p.press("Meta+b");
       await p.is("the row", ON_ROW);
-      await again();
-      await p.is("the row again", ON_ROW);
+      await again("the row", ON_ROW);
 
       await p.press("Meta+k");
       await p.sees(".rail .fsearch input");
       await p.press('"Second3');
-      await again();
-      await p.is("the search again", `document.querySelector(".rail .fsearch input")?.value === "Second3"`);
+      const typed = `document.querySelector(".rail .fsearch input")?.value === "Second3"`;
+      await p.is("the words typed", typed);
+      await again("the search", typed);
     },
   );
 
@@ -1400,7 +1458,11 @@ describe("the keyboard, on a Mac", () => {
     const zoomed = (n: number) => p.is(`zoom ${n}`, `document.querySelector(".lightbox img").style.scale === "${n}"`);
     await p.run(`import("/state.js").then((s) => (s.lightbox.value = { src: "/icon-512.png" }))`);
     await p.sees(".lightbox img");
-    await Bun.sleep(300);
+    // Once it has its size, which fits it to the screen again.
+    await p.is(
+      "it drawn",
+      `document.querySelector(".lightbox img").decode().then(async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); return true; })`,
+    );
     await p.press("Meta+=");
     await zoomed(1.5);
     await p.press("0");
@@ -1498,16 +1560,15 @@ describe("the keyboard, on a Mac", () => {
         await Bun.sleep(300);
         return p.run(`Math.abs(${middle} - 300) < 2`);
       });
-      const top = await p.run(`${T}.scrollTop`);
+      const top = Number(await p.run(`${T}.scrollTop`));
       if (keys[0] === "k") await p.press("Escape", "Escape"); // the highlight, then the box
       await p.press(...keys);
-      await Bun.sleep(400);
-      expect(
-        await p.run(
-          `(() => { const r = document.querySelector("[data-cur]").getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; })()`,
-        ),
-      ).toBe(true);
-      expect(await p.run(`${T}.scrollTop`)).toBe(top);
+      const marked = `(() => { const r = document.querySelector("[data-cur]")?.getBoundingClientRect(); return !!r && r.bottom > 0 && r.top < innerHeight; })()`;
+      await until(
+        "the highlight on screen, and the thread where it was",
+        () => p.stays(`${marked} && ${T}.scrollTop === ${top}`, 400),
+        async () => `marked on screen: ${String(await p.run(marked))}; at ${String(await p.run(`${T}.scrollTop`))}, was ${top}`,
+      );
     }
   });
 
@@ -1640,9 +1701,9 @@ describe("the keyboard, on a Mac", () => {
     await p.is("on screen", `(() => { const r = ${lit}.getBoundingClientRect(); return r.top > 60 && r.bottom < innerHeight - 80; })()`);
     await p.press("Enter");
     await p.sees(".find-at", "1 of 2");
-    await p.is("its report folded as Find moves on", `!document.querySelector(".report.open")`);
+    await p.is("the report before it still open", `!!document.querySelector(".report.open")`);
     await p.press("Shift+Enter");
-    await p.is("open again", `!!${lit}?.startContainer.parentElement.closest(".report.open")`);
+    await p.is("lit in it again", `${lit}?.toString() === "FIRST row 20" && !!${lit}.startContainer.parentElement.closest(".report.open")`);
     await p.press("Escape");
     await p.gone(".findcard");
     await p.is("the mark where the match was", `document.querySelector("[data-cur]")?.textContent.includes("FIRST row 20")`);
@@ -1670,6 +1731,7 @@ describe("the keyboard, on a Mac", () => {
       const filler = Array.from({ length: 30 }, (_, i) => text("Line " + i)).map((b) => b.text).join("\\n\\n");
       const mine = { ...transcript.value, turns: [
         { role: "user", at, content: [text("no pelican here")] },
+        { role: "user", at, content: [text("[Request interrupted by user for tool use]")] },
         does(text("Looking at the birds.")), does(run("one", "true", "Count them")), does(run("two", "ls pelican; ls pelican", "List them")),
         does(text("Counted.\\n\\n" + filler)),
         { role: "user", at, queued: true, teammate: [{ id: "helper", summary: "", body: "All done.\\n\\nI saw a **peli**can." }] },
@@ -1687,7 +1749,10 @@ describe("the keyboard, on a Mac", () => {
         what,
         `${now}?.toString() === "pelican" && !!${now}.startContainer.parentElement.closest("${where}") && (() => { const r = ${now}.getBoundingClientRect(); return r.height > 0 && r.top > 60 && r.bottom < innerHeight - 80; })()`,
       );
-    await p.press("Meta+f", '"pelican');
+    await p.press("Meta+f", '"interrupted');
+    await p.sees(".find-at", "None"); // it reads "You stopped Claude here"
+    await p.run(`document.querySelector(".findcard input").select()`);
+    await p.press('"pelican');
     await p.sees(".find-at", "1 of 3"); // the message first, before what was run
     await litIn("the message", ".bubble.user");
     await p.press("Shift+Enter");
@@ -1696,9 +1761,10 @@ describe("the keyboard, on a Mac", () => {
     await p.press("Shift+Enter");
     await p.sees(".find-at", "3 of 3");
     await litIn("the agent's report", ".tm-body");
-    await p.is("the work folded again", `!document.querySelector(".tool.open")`);
+    await p.is("the command's still open", `!!document.querySelector(".tool.open")`);
     await Bun.sleep(700); // the match is held in place for a moment, against the scroll this click starts with
     await p.click(".wfold");
+    await p.is("folded", `!document.querySelector(".wfold-wrap.open")`);
     await p.is("the fold is opened or closed by hand", `!!document.querySelector(".findcard")`);
     await p.is("the cursor still in it", `document.activeElement === document.querySelector(".findcard input")`);
     await p.press("Enter");
@@ -1706,6 +1772,7 @@ describe("the keyboard, on a Mac", () => {
     await p.press("Escape");
     await p.gone(".findcard");
     await litIn("still lit, its folds open", ".tool.open .tdetail");
+    await p.is("the agent's report folded", `!document.querySelector(".tm-body")`);
     await p.press("k");
     await p.is("no longer", `!CSS.highlights.has("found-now")`);
   });
@@ -1730,6 +1797,23 @@ describe("the keyboard, on a Mac", () => {
     await p.run(`document.querySelector(".toast button").click()`);
     await open(b);
     await p.sees(`.fgroup.needs [data-id="${b.id}"]`);
+  });
+
+  scenario("a snooze the bridge refuses leaves Claude's question to be answered", async () => {
+    const [a, b] = await Promise.all([box.open(), box.open()]);
+    await b.message(`Run exactly this Bash command: snooze-self +3h "look again"`);
+    const p = await screen(a);
+    await p.sees(`.frow[data-id="${b.id}"]`);
+    const open = (s: ClaudeSession) => p.run(`document.querySelector('.frow[data-id="${s.id}"]').click()`);
+    await open(b);
+    await p.sees(".decision h2", "Snooze until");
+    await p.run(
+      `const real = window.fetch; window.fetch = (u, o) => (/decision$/.test(String(u)) ? Promise.resolve(new Response(JSON.stringify({ ok: false, error: "no-pane" }), { status: 409, headers: { "content-type": "application/json" } })) : real(u, o));`,
+    );
+    await p.press("y");
+    await p.sees(".toast", "Couldn’t snooze");
+    await open(b);
+    await p.sees(".decision h2", "Snooze until");
   });
 
   scenario("a toast stays just above the message box as the box grows, shrinks and moves", async () => {
@@ -1891,6 +1975,9 @@ describe("the keyboard, on a Mac", () => {
     await p.is("the list back over the messages", `${ON_ROW} && !!document.activeElement.offsetParent`);
     await p.press("Escape");
     await p.is("it gone again", `${ON_MESSAGE} && !document.querySelector(".rail").offsetParent`);
+    await p.run(`import("/state.js").then((s) => { s.selectedId.value = null; })`);
+    await p.click(".wempty button"); // with no session open, the only way back for a finger
+    await p.is("the list back", `!!document.querySelector(".rail").offsetParent`);
   });
 });
 

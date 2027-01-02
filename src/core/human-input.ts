@@ -4,7 +4,8 @@
  */
 
 import type { TranscriptRecord } from "../types";
-import { isInterruptText, isPeerNotice, opensDelivery, recordToTurnBody } from "./transcript";
+import { isPeerNotice, opensDelivery, recordToTurnBody } from "./transcript";
+import { isInterruptText } from "../shared/message-text.js";
 
 interface HumanInput {
   /** `command` is a slash command ("/review 12"), `bash` a `!` command (its text without the `!`). */

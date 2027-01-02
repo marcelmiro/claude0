@@ -21,7 +21,7 @@ const EDGE_PX = 28;
 export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Where it has been pulled or has slid to. @param {Element} el */
-export const placeOf = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform);
+const placeOf = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform);
 /** Out of the document an element forgets how far it was scrolled. @param {Element} root @returns {[Element, number, number][]} */
 const scrollsIn = (root) =>
   [root, ...root.querySelectorAll("*")].flatMap((el) => (el.scrollTop || el.scrollLeft ? [[el, el.scrollTop, el.scrollLeft]] : []));
@@ -167,7 +167,7 @@ export function Pages({ pages: given, of = null }) {
 
   /** Only the page in use can be seen, touched or read out. */
   const settle = () => {
-    const els = pages.map((p) => at(p.key));
+    const els = now.current.map((p) => at(p.key)); // not `pages`: the finger's listeners keep the first render's
     els.forEach((el, i) => el?.classList.toggle("under", i < els.length - 1));
   };
   /** @param {HTMLElement} top @param {HTMLElement | undefined} under @param {number} from @param {number} to @param {() => void} done */

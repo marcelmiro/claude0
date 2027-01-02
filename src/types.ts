@@ -645,8 +645,8 @@ export interface PaneStatusline {
   effort?: string; // current reasoning effort (low/…/ultracode), when the statusline renders it
 }
 
-/** `cursor` is the selected option's index, -1 for none. `clipped`: its top is off the pane (a permission prompt taller than it). */
-export type PaneDialog = { text: string[]; options: string[]; cursor: number; clipped?: true };
+/** `cursor` is the selected option's index, -1 for none. `clipped`: its top is off the pane (a permission prompt taller than it). `switchTo`: the model it asks to switch to, set by the bridge for its card. */
+export type PaneDialog = { text: string[]; options: string[]; cursor: number; clipped?: true; switchTo?: string };
 
 export type BackgroundTaskKind = "script" | "agent" | "workflow";
 

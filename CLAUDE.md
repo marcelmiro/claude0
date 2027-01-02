@@ -1,6 +1,6 @@
 # Claude0
 
-tmux inbox sidebar + web app for iPhone, iPad and Mac ("portkey") for managing Claude Code sessions: live status detection, attention notifications, AI naming, an inbox lifecycle, and a mobile bridge. Runs on macOS (Ghostty + tmux) or a Linux VM host — per-machine roles: [ADR 22](docs/adr/0022-per-machine-roles.md).
+tmux inbox sidebar + an app for iPhone, iPad and Mac ("portkey") for managing Claude Code sessions: live status detection, attention notifications, AI naming, an inbox lifecycle, and a mobile bridge. Runs on macOS (Ghostty + tmux) or a Linux VM host — per-machine roles: [ADR 22](docs/adr/0022-per-machine-roles.md).
 
 This file is the map. Vocabulary lives in [GLOSSARY.md](GLOSSARY.md).
 
@@ -123,7 +123,7 @@ Each area: its decisions (ADRs), the doc that holds its mechanism, and its entry
 - **Model/effort switcher**: ADR [4](docs/adr/0004-model-effort-switcher-scope.md); doc [model-effort-switcher](docs/model-effort-switcher.md); code `core/model-effort.ts`.
 - **systemd units, tmux-resurrect pairing, restore-path resolution**: ADR [16](docs/adr/0016-systemd-units-replace-launchd.md), [23](docs/adr/0023-dotfiles-independence.md); doc [host](docs/host.md); code `deploy/`, `core/resurrect.ts`.
 - **Setup roles, config defaults, VM layout**: ADR [22](docs/adr/0022-per-machine-roles.md), [20](docs/adr/0020-config-defaults-live-in-code-setup-materializes.md), [17](docs/adr/0017-user-centric-development-layout.md), [15](docs/adr/0015-vm-home-is-users-throxy.md); code `src/cli.ts` (setup/doctor).
-- **Sidebar is the only desk surface: search and new-session modes, preview popup; TUI retired**: ADR [34](docs/adr/0034-sidebar-is-the-only-desk-surface.md) (supersedes [3](docs/adr/0003-tui-requires-a-tty.md)), [35](docs/adr/0035-enter-never-refiles-a-parked-or-recent-row.md); doc [inbox](docs/inbox.md), [preview](docs/preview.md); code `src/sidebar/`, `src/preview/`.
+- **The sidebar is the terminal's only desk surface: search and new-session modes, preview popup; TUI retired**: ADR [34](docs/adr/0034-sidebar-is-the-only-desk-surface.md) (supersedes [3](docs/adr/0003-tui-requires-a-tty.md)), [35](docs/adr/0035-enter-never-refiles-a-parked-or-recent-row.md); doc [inbox](docs/inbox.md), [preview](docs/preview.md); code `src/sidebar/`, `src/preview/`.
 - **Portkey's layout on each device, its pages, menus, keyboard and Find**: doc [portkey](docs/portkey.md) (§ Pages, § Menus, § Find); code `bridge/public/wide.js`, `bridge/public/wide.css`, `bridge/public/pages.js`, `bridge/public/session-menu.js`, `bridge/public/keys.js`, `bridge/public/find.js`.
 - **Offline app shell: cache-first per build, update banner**: ADR [38](docs/adr/0038-portkey-shell-is-cache-first-with-explicit-updates.md), [21](docs/adr/0021-offline-app-shell.md); doc [portkey](docs/portkey.md) (§ App shell and updates); code `bridge/public/sw.js`, `bridge/public/update.js`.
 - **History depth**: ADR [7](docs/adr/0007-history-depth-is-claudes-retention.md); code `core/transcript.ts`.

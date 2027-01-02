@@ -10,6 +10,7 @@ import type { HeldAlert, SessionStatus } from "../types";
 import type { ScriptWaitEntry } from "./script-wait";
 import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
+import { ALSO_POSSIBLE, DONE, NEEDS_YOU, RUNNING } from "../shared/message-text.js";
 
 export const HOLD_CAP_MS = 60 * 60_000;
 /**
@@ -86,22 +87,21 @@ function prose(text: string): string {
     .replace(/https?:\/\/[^\s)]*[^\s).,;:!?]/g, "");
 }
 
-// The closing lines may be bold, italic, quoted or in a list; portkey reads the same ones (quick-answer.js).
 export function asksUser(text: string): boolean {
   const p = prose(text);
   // A question above a `Done:` line was answered in the reply.
-  return /^[\s*_>-]*Needs you\b/im.test(p) || (p.slice(-300).includes("?") && !endsDone(text));
+  return NEEDS_YOU.test(p) || (p.slice(-300).includes("?") && !endsDone(text));
 }
 
 export function endsRunning(text: string): boolean {
   const last = text.trim().split("\n").at(-1) ?? "";
-  return /^[\s*_>-]*Running:/.test(last);
+  return RUNNING.test(last);
 }
 
 /** An `Also possible:` line may follow it. A bare "Done." is an ordinary reply, often to one round of many. */
 function endsDone(text: string): boolean {
-  const last = text.split("\n").findLast((l) => l.trim() && !/^[\s*_>-]*Also possible\b/i.test(l)) ?? "";
-  return /^[\s*_>-]*Done[\s*_]*[:—–-]/.test(last);
+  const last = text.split("\n").findLast((l) => l.trim() && !ALSO_POSSIBLE.test(l)) ?? "";
+  return DONE.test(last);
 }
 
 /**

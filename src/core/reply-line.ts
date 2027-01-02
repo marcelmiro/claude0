@@ -10,6 +10,7 @@ import { humanInput } from "./human-input";
 import { linesNewestFirst } from "./jsonl-reader";
 import { assistantText, recordToTurnBody } from "./transcript";
 import { asksUser } from "./turn-hold";
+import { NEEDS_YOU } from "../shared/message-text.js";
 
 /** A banner's first two lines. */
 const MAX = 80;
@@ -25,14 +26,14 @@ const plain = (s: string) =>
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The few bold words a "Needs you" line opens with, which sessions are told to write for the list (session-context.md). */
-const SHORT_ASK = /^[\s*_>-]*Needs you\b[\s:*_]*?\s\*\*([^*]+)\*\*/i;
-const NEEDS_YOU = /^[\s*_>-]*Needs you\b[\s*_]*[:.,—-]?[\s*_]*/i;
+const SHORT_ASK = new RegExp(String.raw`${NEEDS_YOU.source}[\s:*_]*?\s\*\*([^*]+)\*\*`, "i");
+const BEFORE_ASK = new RegExp(String.raw`${NEEDS_YOU.source}[\s*_]*[:.,—-]?[\s*_]*`, "i");
 
 /** What a reply that asks (`asksUser`) asks: its "Needs you" line, by its bold words when it has them, else its last question. */
 export function askOf(reply: string): string {
   const lines = reply.split("\n");
   const line = lines.findLast((l) => NEEDS_YOU.test(l));
-  if (line) return capital(plain(SHORT_ASK.exec(line)?.[1] ?? line.replace(NEEDS_YOU, "")).replace(/[.:]$/, ""));
+  if (line) return capital(plain(SHORT_ASK.exec(line)?.[1] ?? line.replace(BEFORE_ASK, "")).replace(/[.:]$/, ""));
   const sentences = lines.flatMap((l) => plain(l).split(/(?<=[.?!])\s+/));
   return sentences.findLast((s) => s.includes("?")) ?? "";
 }

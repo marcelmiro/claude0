@@ -13,7 +13,16 @@
  *   `payload`: an omitted one means cleared, but for a bulk field whose hash `bulk` names (`withBulk`).
  */
 
-import type { BulkField, BulkHashes, SessionsPayload, StreamFrame, TranscriptAppend, TranscriptEvent, TranscriptPayload } from "../types";
+import type {
+  BulkField,
+  BulkHashes,
+  SessionsChange,
+  SessionsPayload,
+  StreamFrame,
+  TranscriptAppend,
+  TranscriptEvent,
+  TranscriptPayload,
+} from "../types";
 import { traceCatch } from "../core/debug";
 
 type Controller = Pick<ReadableStreamDefaultController, "enqueue">;
@@ -121,7 +130,13 @@ export function pushSessions(
   }
 }
 
-const unchangedList = ({ inboxStale }: SentList): EncodedBody => ({ type: "sessions", json: `"rows":[],"inboxStale":${inboxStale}` });
+/** `rows` come as JSON: each was encoded once, to be compared. */
+function encodeChange(rows: string[], rest: Omit<SessionsChange, "rows">): EncodedBody {
+  const field: keyof SessionsChange = "rows";
+  return { type: "sessions", json: `"${field}":[${rows.join(",")}],${JSON.stringify(rest).slice(1, -1)}` };
+}
+
+const unchangedList = ({ inboxStale }: SentList) => encodeChange([], { inboxStale });
 
 /** Null when nothing did. */
 function listChange(was: SentList, now: SentList): EncodedBody | null {
@@ -130,10 +145,7 @@ function listChange(was: SentList, now: SentList): EncodedBody | null {
   const before = [...was.rows.keys()];
   const moved = order.length !== before.length || order.some((id, i) => id !== before[i]);
   if (rows.length === 0 && !moved && was.inboxStale === now.inboxStale) return null;
-  return {
-    type: "sessions",
-    json: `"rows":[${rows.join(",")}],${moved ? `"order":${JSON.stringify(order)},` : ""}"inboxStale":${now.inboxStale}`,
-  };
+  return encodeChange(rows, { order: moved ? order : undefined, inboxStale: now.inboxStale });
 }
 
 /** What a client says it holds of a thread. */
