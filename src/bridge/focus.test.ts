@@ -24,6 +24,8 @@ test("a row shows what the newest prompt was answered with, never what an older 
   expect(await row(3, [...asks, typed("A"), says(runs)])).toBeNull();
   const question = { type: "tool_use", id: "q", name: "AskUserQuestion", input: { questions: [{ question: "Which storage?" }] } };
   expect(await row(4, [...asks, typed("A"), says(question)])).toEqual({ kind: "ask", text: "Which storage?" });
+  const answer = { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "q", content: "Disk" }] } };
+  expect(await row(5, [...asks, typed("A"), says(question), answer, says(runs)])).toBeNull();
 });
 
 test("a rewound reply asks nothing on its row", async () => {
