@@ -404,7 +404,7 @@ function start(text: string): void {
 
 function submit(): void {
   const text = input.trim();
-  if (!text) return;
+  if (!text || text.includes("still taking in the picture")) return; // as Claude drops an Enter until it has
   const wasShell = shell;
   input = "";
   shell = false;

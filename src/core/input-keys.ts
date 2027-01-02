@@ -89,15 +89,15 @@ export async function runSendStep(paneId: string, step: SendStep): Promise<"not-
       // first message. With a stash held, the box refills with it on submit: the marker going away is
       // the submit taking, and a retry Enter would send the stash as a second message.
       if (!(await boxTookKeys(paneId))) return "not-typed";
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 8; i++) {
         // Refused on a retry, the earlier Enter may have been the one that sent it.
         if (!(await sendKey(paneId, "Enter"))) return i === 0 ? "no-pane" : null;
         await Bun.sleep(450);
         const styled = await capturePane(paneId, { escapes: true });
-        if (step.held && !stashPresent(flattenStyled(styled, false))) break;
-        if (!inputPending(flattenStyled(styled, true))) break;
+        if (step.held && !stashPresent(flattenStyled(styled, false))) return null;
+        if (!inputPending(flattenStyled(styled, true))) return null;
       }
-      return null;
+      return "not-typed"; // still in the box, where the next send cuts it
   }
 }
 
