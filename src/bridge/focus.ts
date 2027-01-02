@@ -9,10 +9,11 @@ import { linesNewestFirst } from "../core/jsonl-reader";
 import { isConversationalRecord, resolveTranscriptPath } from "../core/last-turn";
 import { has, isRecord, parseJson, str } from "../core/parse";
 import { oneLine, replyLine } from "../core/reply-line";
+import { takenBack } from "../core/taken-back";
 import { handsBack } from "../core/turn-hold";
 import type { PrRead, SessionAsk, TranscriptRecord } from "../types";
 
-const askCache = new Map<string, { mtime: number; ask: SessionAsk | null }>();
+const askCache = new Map<string, { mtime: number; since: number | undefined; ask: SessionAsk | null }>();
 
 /** In the words a notification uses, so the two never disagree. */
 function askIn(rec: TranscriptRecord): SessionAsk | null {
@@ -35,16 +36,19 @@ export async function sessionAsk(id: string): Promise<SessionAsk | null> {
     if (!path) return null;
     const { mtimeMs } = await Bun.file(path).stat();
     const hit = askCache.get(id);
-    if (hit?.mtime === mtimeMs) return hit.ask;
+    const back = takenBack(id);
+    if (hit?.mtime === mtimeMs && hit.since === back?.since) return hit.ask;
     let ask: SessionAsk | null = null;
     for (const line of linesNewestFirst(path)) {
       const rec = line.includes('"assistant"') || maybeInput(line) ? parseRecord(line) : null;
       if (!rec || rec.isSidechain) continue;
+      const at = rec.timestamp ?? "";
+      if (back && at >= back.prompt && Date.parse(at) < back.since) continue; // rewound, though still in the file
       if (rec.type === "assistant" && isConversationalRecord(rec)) ask = askIn(rec);
       const typed = humanInput(rec);
       if (ask || (typed && typed.kind !== "command")) break; // what it asked before a prompt was answered
     }
-    askCache.set(id, { mtime: mtimeMs, ask });
+    askCache.set(id, { mtime: mtimeMs, since: back?.since, ask });
     return ask;
   } catch (err) {
     traceCatch(err);
