@@ -246,9 +246,12 @@ export function ApprovalCard({ approval, onResize }) {
     // Deny resumes the turn too: Claude goes on with the refusal.
     setUnblockOverlay(id);
     const row = sessions.value.find((s) => s.id === id);
-    if (snooze && decision === "allow" && row) return void allowSnooze(row, approval.tool_use_id);
     // The tool this card shows: the bridge refuses if another one is waiting now.
-    void action(id, "decision", { decision, toolUseId: approval.tool_use_id }).then((ok) => {
+    const sent =
+      snooze && decision === "allow" && row
+        ? allowSnooze(row, approval.tool_use_id)
+        : action(id, "decision", { decision, toolUseId: approval.tool_use_id });
+    void sent.then((ok) => {
       if (!ok) {
         clearStatusOverlay(id);
         if (deciding.value === mine) deciding.value = null;

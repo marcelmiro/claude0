@@ -1750,6 +1750,23 @@ describe("the keyboard, on a Mac", () => {
     await p.sees(`.fgroup.needs [data-id="${b.id}"]`);
   });
 
+  scenario("a snooze the bridge refuses leaves Claude's question to be answered", async () => {
+    const [a, b] = await Promise.all([box.open(), box.open()]);
+    await b.message(`Run exactly this Bash command: snooze-self +3h "look again"`);
+    const p = await screen(a);
+    await p.sees(`.frow[data-id="${b.id}"]`);
+    const open = (s: ClaudeSession) => p.run(`document.querySelector('.frow[data-id="${s.id}"]').click()`);
+    await open(b);
+    await p.sees(".decision h2", "Snooze until");
+    await p.run(
+      `const real = window.fetch; window.fetch = (u, o) => (/decision$/.test(String(u)) ? Promise.resolve(new Response(JSON.stringify({ ok: false, error: "no-pane" }), { status: 409, headers: { "content-type": "application/json" } })) : real(u, o));`,
+    );
+    await p.press("y");
+    await p.sees(".toast", "Couldn’t snooze");
+    await open(b);
+    await p.sees(".decision h2", "Snooze until");
+  });
+
   scenario("a toast stays just above the message box as the box grows, shrinks and moves", async () => {
     const s = await box.open();
     const p = await screen(s);
