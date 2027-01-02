@@ -1829,10 +1829,11 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
         sessionId: "",
       };
       const device = body.deviceId;
-      // `sendWebPush` never rejects: a failure is false.
-      void sendWebPush(device, hello).then((sent) => {
-        console.log(`push-hello: ${JSON.stringify({ device, sent })}`);
-      });
+      void sendWebPush(device, hello)
+        .then((sent) => console.log(`push-hello: ${JSON.stringify({ device, sent })}`))
+        .catch((err) => {
+          traceCatch(err);
+        });
     }
     return json({ ok: true });
   },
