@@ -11,6 +11,7 @@ import { scanEditDir, workPullRequest } from "./edit-dir";
 import { detectScriptWaits, type ScriptWait } from "./script-wait";
 import { readLastInputAt, readLastPromptAt, resolveTranscriptPath } from "./last-turn";
 import { sessionPendingToolCall, typedPromptAfter } from "./hook-events";
+import { attentionNow } from "./attention";
 import { loadState } from "./state";
 import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore, LatestEvent } from "./inbox-store";
@@ -119,7 +120,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       scriptSince: undefined, // set below while a wait is live
       runFrom: eff === "running" ? (p?.runFrom ?? since) : eff === "waiting" ? p?.runFrom : undefined,
       fromSnooze: p?.fromSnooze,
-      unread: state.sessions[s.tmuxPane.paneId]?.needsAttention || undefined,
+      unread:
+        (await attentionNow(state.sessions[s.tmuxPane.paneId], { id: s.id, paneId: s.tmuxPane.paneId, status: s.status })) !== null ||
+        undefined,
       real: {
         paneId: s.tmuxPane.paneId,
         target: `${s.tmuxPane.sessionName}:${s.tmuxPane.windowIndex}`,

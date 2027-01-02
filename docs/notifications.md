@@ -40,6 +40,11 @@ prefix rules are CLAUDE.md's gotchas; ⏳ feeds no tier
 ([ADR 26](adr/0026-background-work-is-visibility-only.md)), though a turn that ends on
 its own wait can hold its alert (§ Held turn ends).
 
+Portkey's list and the sidebar know a status before the tick does, so until then they take the
+⚡ from `attentionNow` (`core/attention.ts`), which decides it by the tick's own rules: a row is
+unread as it reaches Needs You and read as it runs again. A read that comes before the tick
+waits for it (`markSessionRead`), or the tick would alert about what was just read.
+
 | Tier | Surface                    | Driven by                                                                                                                  |
 | ---- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | 1    | status-right `⚡ 3 🔄 2`   | counts of the current state (`computeAggregate`, `core/state.ts`; `formatStatus`, `monitor.ts`)                            |

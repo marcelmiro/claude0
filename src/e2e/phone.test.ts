@@ -191,6 +191,34 @@ scenario("a reload with the files open, then a swipe back that stops short, leav
   expect(await p.run(`getComputedStyle(document.querySelector('.page[data-page="home"]')).visibility`)).toBe("hidden");
 });
 
+scenario("a row is unread the moment its session stops, before the monitor has looked, and reading it then still counts", async () => {
+  const s = await box.open();
+  await s.message(say("EARLIER"));
+  await s.says("assistant: EARLIER");
+  const p = await phone();
+  const row = `.frow[data-id="${s.id}"]`;
+  await p.sees(row);
+  await p.run(`(() => {
+    window.was = []; // how the row looked, each time it changed
+    new MutationObserver(() => {
+      const c = document.querySelector('${row}')?.classList;
+      const look = c && (c.contains("running") ? "running" : c.contains("new") ? "unread" : "read");
+      if (look && look !== window.was.at(-1)) window.was.push(look);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  })()`);
+  s.monitorSaw("ready");
+  await s.message(COLOUR);
+  await p.sees(`${row}.needs-you.new`);
+  const was = String(await p.run("window.was.join()"));
+  expect(was).toEndWith("unread");
+  expect(was).not.toContain("running,read");
+  await p.tap(row);
+  await p.sees(".opt", "Green");
+  await Bun.sleep(2500); // read by now
+  s.monitorSaw("waiting", true);
+  await until("the monitor's flag to go", () => !s.flagged());
+});
+
 scenario("Stop before an answer hands the message back to edit", async () => {
   const s = await box.open();
   const p = await openOn(s);

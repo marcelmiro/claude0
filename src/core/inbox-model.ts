@@ -259,11 +259,15 @@ export function stripOverlay(s: InboxSession): SnapshotRow {
 
 /**
  * The snapshot's copy of the flag is one discovery tick behind, so the window name would drop
- * ⚡ seconds before the row did. Pane-less rows keep it: they have no pane to key on.
+ * ⚡ seconds before the row did. It counts only while the monitor hasn't seen the row's status yet
+ * (`attentionNow`). Pane-less rows keep it: they have no pane to key on.
  */
-export function overlayAttention(sessions: InboxSession[], flags: Record<string, { needsAttention: boolean }>): void {
+export function overlayAttention(sessions: InboxSession[], flags: Record<string, { needsAttention: boolean; status: string }>): void {
   for (const s of sessions) {
-    if (s.real) s.unread = flags[s.real.paneId]?.needsAttention || undefined;
+    if (!s.real) continue;
+    const seen = flags[s.real.paneId];
+    const answered = s.real.status === "running" && !s.script; // a script's wait reads as running too
+    s.unread = (!!seen && ((seen.needsAttention && !answered) || (seen.status !== s.real.status && s.unread))) || undefined;
   }
 }
 

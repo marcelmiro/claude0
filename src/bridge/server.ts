@@ -113,6 +113,7 @@ import {
   namingSource,
 } from "../core/names";
 import { buildSessionLabel, disambiguateByRepo, snippet } from "../core/session-label";
+import { attentionNow } from "../core/attention";
 import { loadState, markRead, updateState } from "../core/state";
 import { InboxStore } from "../core/inbox-store";
 import { decideHandoff, pendingHandoff } from "../core/handoff";
@@ -768,18 +769,24 @@ function projectSession(
   };
 }
 
-/** Pane ids: those with the monitor's ⚡, those whose turn-end alert it holds, and since when. */
-async function attentionPanes(): Promise<{ unread: Set<string>; held: Set<string>; since: Map<string, number> }> {
+/** Pane ids: those that want their owner, those whose turn-end alert the monitor holds, and since when. */
+async function attentionPanes(sessions: Session[]): Promise<{ unread: Set<string>; held: Set<string>; since: Map<string, number> }> {
   const state = await loadState();
   const unread = new Set<string>();
   const held = new Set<string>();
   const since = new Map<string, number>();
-  for (const [paneId, st] of Object.entries(state.sessions)) {
-    if (st.needsAttention) unread.add(paneId);
-    if (st.held) held.add(paneId);
-    const at = st.held?.since ?? st.lastTransition;
-    if (at !== undefined) since.set(paneId, at);
-  }
+  await Promise.all(
+    sessions.map(async ({ id, status, tmuxPane }) => {
+      if (!tmuxPane) return;
+      const { paneId } = tmuxPane;
+      const st = state.sessions[paneId];
+      const wants = await attentionNow(st, { id, paneId, status });
+      if (wants !== null) unread.add(paneId);
+      if (st?.held) held.add(paneId);
+      const at = st?.held?.since ?? wants ?? st?.lastTransition;
+      if (at !== undefined) since.set(paneId, at);
+    }),
+  );
   return { unread, held, since };
 }
 
@@ -792,9 +799,15 @@ async function markSessionRead(sessionId: string): Promise<void> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return;
   let cleared = false;
-  updateState(({ sessions }) => (cleared = markRead(sessions[paneId])));
-  if (!cleared) return;
-  kickSessionsPush(sessionId);
+  // Read before the monitor's tick raised it, clearing nothing would leave that tick to alert about it.
+  for (const until = Date.now() + 5000; ; await Bun.sleep(200)) {
+    const state = updateState(({ sessions }) => (cleared = markRead(sessions[paneId])));
+    if (cleared) return kickSessionsPush(sessionId);
+    const status = lastDiscovered?.find((s) => s.id === sessionId)?.status;
+    const comes =
+      status && (await attentionNow((state ?? (await loadState())).sessions[paneId], { id: sessionId, paneId, status })) !== null;
+    if (!comes || Date.now() > until) return;
+  }
 }
 
 // Reads the last discovery: repo membership changes on human timescales, so no sweep of its own.
@@ -1210,9 +1223,9 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   const { sessions } = await discover({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
   lastDiscovered = sessions;
   const approvalIds = new Set(listPendingApprovals().map((a) => a.sessionId));
-  const { unread, held, since } = await attentionPanes();
   const tracked = sessions.filter((s) => s.id); // untracked panes (no id) are unaddressable
   for (const s of tracked) if (s.status === "waiting" && isRewinding(s.id)) s.status = "idle";
+  const { unread, held, since } = await attentionPanes(tracked);
   // Parent session id → its live parked job's id. The job's hook state and scripts are recorded
   // under the job's id, while the phone lists the parent.
   const parkedJobs = await parkedJobSessions();
