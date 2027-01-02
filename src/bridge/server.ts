@@ -29,7 +29,7 @@ import { liveDialog, switchTarget, promptIsFor, answerDialog } from "../core/dia
 import { interruptSession } from "../core/interrupt";
 import { createSession, restoreState, restoreSession, forkSession } from "../core/launch-session";
 import { userEnqueueAfter, rememberQueuedSend, transcriptMark } from "../core/message-queue";
-import { readPaneStatusline, contextWindow, setSessionModelEffort, isModelArg, isEffortArg } from "../core/model-effort";
+import { readPaneStatusline, stepModelEffort, contextWindow, setSessionModelEffort, isModelArg, isEffortArg } from "../core/model-effort";
 import { pageOpenLine } from "../core/page-builds";
 import { resolveSessionPane } from "../core/pane-session";
 import { isRewinding, rewindSession } from "../core/rewind";
@@ -1744,7 +1744,7 @@ async function liveState(
   const pt = pendingToolCall(txId);
   const approval = resolveApproval(txId, id, pt, pane, capture);
   // Only the pane shows the user's custom statusline and the auto/plan mode.
-  const statusline = pane ? await readPaneStatusline(pane, capture) : {};
+  const statusline = pane ? { ...stepModelEffort(txId), ...(await readPaneStatusline(pane, capture)) } : {};
   return {
     ...pendingToolFields(pt),
     pendingScripts: scripts?.length ? withScreenTotals(scripts, capture) : undefined,
