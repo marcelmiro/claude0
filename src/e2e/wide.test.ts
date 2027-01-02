@@ -1266,9 +1266,11 @@ describe("the keyboard, on a Mac", () => {
         await Bun.sleep(900);
       };
       await p.sees(REPLY, "Third299.");
-      await p.run(
-        `for (const words of ["Done.", "First0."]) [...document.querySelectorAll(".report.folded")].find((r) => r.textContent.includes(words)).querySelector(".foldbtn").click()`,
-      );
+      const folded = (words: string) => `[...document.querySelectorAll(".report.folded")].find((r) => r.textContent.includes("${words}"))`;
+      for (const words of ["Done.", "First0."]) {
+        await p.is(`"${words}" folded`, `!!${folded(words)}`); // once the thread has been still a while
+        await p.run(`${folded(words)}.querySelector(".foldbtn").click()`);
+      }
       await p.sees(".wfold", "step");
       await p.run(`document.querySelector(".wfold:not(.still)").click()`);
       await p.sees(".wfold-wrap.open");
