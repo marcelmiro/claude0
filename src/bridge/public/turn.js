@@ -1,11 +1,12 @@
 import { createContext } from "preact";
-import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { attachedFiles, compactSummaryBody, stripAttachmentPrefix } from "/message-text.js";
 import { fmtGap } from "/time-ago.js";
-import { editedPath, relPath, toolLabel, toolWord } from "/tool-label.js";
+import { toolLabel, toolWord } from "/tool-label.js";
 import { html, md } from "./markup.js";
 import { anchorFold, bubbleWidth, transcript } from "./state.js";
-import { commandBody, EDIT_TOOLS, turnMarkerText } from "./transcript.js";
+import { callParts, commandBody, EDIT_TOOLS, isIdlePing, turnMarkerText } from "./transcript.js";
+import { found, keptOpen } from "./find.js";
 import { plural } from "./session-format.js";
 import { openAgent } from "./data.js";
 import { assistantTap, lpProps, lpStart, lpStartAsst, lpStartCopyOnly } from "./press.js";
@@ -17,17 +18,25 @@ import { sendingLabel } from "/wait-state.js";
  * @typedef {import("../../types").SlimTurn} TranscriptTurn
  * @typedef {import("../../types").TranscriptPayload} TranscriptPayload
  * @typedef {import("../../types").SlimToolInput} ToolInput
- * @typedef {Extract<import("../../types").TranscriptBlock<ToolInput>, { type: "tool_use" }>} ToolUse
+ * @typedef {import("./transcript.js").ToolUse} ToolUse
  * @typedef {NonNullable<TranscriptTurn["teammate"]>[number]} TeammateMessage
  */
+
+/** Open by a tap, or because Find's match is in it. @param {string} key its `Said.open` (find.js) */
+function useUnfolded(key, start = false) {
+  const [own, set] = useState(/** @type {boolean | null} */ (null));
+  const here = found.value?.open === key;
+  useLayoutEffect(() => set((was) => (here && was === false ? null : was)), [here && found.value]); // folded by hand before
+  return /** @type {const} */ ([own ?? (here || keptOpen.has(key) || start), (/** @type {boolean} */ v) => (keptOpen.delete(key), set(v))]);
+}
 
 /**
  * A command of the user's own, with what it printed inside it: the last line, and the rest under it.
  * Output is literal text, never markdown.
- * @param {{ bash: NonNullable<TranscriptTurn["bash"]>, at?: string, upCount: number, canCode: boolean }} props
+ * @param {{ bash: NonNullable<TranscriptTurn["bash"]>, said: string, at?: string, upCount: number, canCode: boolean }} props
  */
-function BashTurn({ bash, at, upCount, canCode }) {
-  const [open, setOpen] = useState(false);
+function BashTurn({ bash, said, at, upCount, canCode }) {
+  const [open, setOpen] = useUnfolded(said);
   const printed = [bash.stdout, bash.stderr].map((s) => (s ?? "").trimEnd()).filter(Boolean);
   const lines = printed.join("\n").split("\n");
   const last = (printed[0] ?? "").split("\n").at(-1);
@@ -35,7 +44,7 @@ function BashTurn({ bash, at, upCount, canCode }) {
   const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) =>
     more && !e.target.closest(".bang-body") && setOpen(!open);
   return html`<div class="turn">
-    <div class=${`bang-cmd ran${more ? " more" : ""}${open ? " open" : ""}`} onClick=${toggle} ...${lpProps(lpStart({ text: "!" + bash.command, at, upCount, canCode }))}>
+    <div class=${`bang-cmd ran${more ? " more" : ""}${open ? " open" : ""}`} data-said=${said} onClick=${toggle} ...${lpProps(lpStart({ text: "!" + bash.command, at, upCount, canCode }))}>
       <div class="bang-line"><span class="glyph">!</span>${bash.command}</div>
       ${
         printed.length > 0 &&
@@ -53,10 +62,6 @@ function firstLine(body) {
   return line.length > 120 ? line.slice(0, 120) + "…" : line;
 }
 
-// A missing summary alone doesn't make an idle ping: agent-message reports carry none but are real
-// content.
-export const isIdlePing = (/** @type {TeammateMessage} */ m) => !m.summary && /"type"\s*:\s*"idle_notification"/.test(m.body);
-
 // A background agent reports under its hex agentId, so show its description. A named teammate
 // ("ux") matches no agentId and keeps its name.
 export const senderName = (/** @type {TeammateMessage} */ msg) =>
@@ -64,9 +69,9 @@ export const senderName = (/** @type {TeammateMessage} */ msg) =>
 
 // The toggle covers the byline and summary only, so selecting text in an open body can't collapse
 // it. Reports are agent prose: markdown, with the same trust as assistant output.
-/** @param {{ msg: TeammateMessage, at?: string }} props */
-function TeammateRow({ msg, at }) {
-  const [open, setOpen] = useState(false);
+/** @param {{ msg: TeammateMessage, said: string, at?: string }} props */
+function TeammateRow({ msg, said, at }) {
+  const [open, setOpen] = useUnfolded(said);
   let body = msg.body;
   let isJson = false;
   // Most bodies are prose: parse only one that opens like JSON.
@@ -89,8 +94,8 @@ function TeammateRow({ msg, at }) {
     ${
       open &&
       (isJson
-        ? html`<pre class="tm-body">${body}</pre>`
-        : html`<div class="tm-body md" dangerouslySetInnerHTML=${{ __html: md(body) }}></div>`)
+        ? html`<pre class="tm-body" data-said=${said}>${body}</pre>`
+        : html`<div class="tm-body md" data-said=${said} dangerouslySetInnerHTML=${{ __html: md(body) }}></div>`)
     }
   </div>`;
 }
@@ -130,25 +135,16 @@ export const StepRows = createContext(/** @type {"" | "row" | "only"} */ (""));
 /** @param {{ b: ToolUse, at: string | undefined }} props */
 function ToolChip({ b, at }) {
   const rows = useContext(StepRows);
-  const [open, setOpen] = useState(rows === "only" && !EDIT_TOOLS.has(b.name) && b.name !== "Read");
+  const [open, setOpen] = useUnfolded(`c${b.id}`, rows === "only" && !EDIT_TOOLS.has(b.name) && b.name !== "Read");
   /** @type {ToolInput} */
   const input = b.input || {};
   const name = b.name || "tool";
   const t = transcript.value;
-  const rawPath = editedPath(input);
-  const path = relPath(rawPath, t?.cwd);
-  const isEdit = (EDIT_TOOLS.has(name) || name === "Read") && !!path;
+  const { path, isEdit, byDesc, arg, details, result } = callParts(b, t?.cwd, !!rows);
   const agent = name === "Agent" ? agentFor(input.description) : null;
   const live = !!(t && t.pendingTool && t.pendingTool.toolUseId === b.id && !b.result);
   useTick(live && !!at);
   const res = b.result;
-  const byDesc = !!rows && name === "Bash" && !!input.description;
-  const arg = byDesc ? input.description : toolLabel(input, t?.cwd, !isEdit);
-  const details = [];
-  if (byDesc) details.push(input.command || "");
-  else if (input.description && input.description !== arg) details.push(input.description);
-  // An Edit's or Read's success line ("file updated") says nothing: show only its error.
-  const showRes = res && (!res.ok || !isEdit) && res.head;
   const elapsed = live && at ? fmtElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 1000))) : "";
   const mark = rows ? "" : "▸ "; // in a step they are all calls
   const word = rows ? toolWord(name) : name;
@@ -173,7 +169,7 @@ function ToolChip({ b, at }) {
         }${input.to && html` <span class="tsub">→ ${input.to}</span>`}</span
       >${arg && html`<span class="arg">${arg}</span>`}`;
   }
-  return html`<div class=${cls} onClick=${onTap}>
+  return html`<div class=${cls} data-said=${`c${b.id}`} onClick=${onTap}>
     <div class="tlabel">
       ${label}${res && !res.ok && html`<span class="tres">failed</span>`}${
         elapsed && html`<span class="elapsed">· ${elapsed}</span>`
@@ -184,42 +180,43 @@ function ToolChip({ b, at }) {
     ${open && input.message && html`<div class="tdetail">${input.message}</div>`}
     ${
       open &&
-      showRes &&
+      res &&
+      result &&
       html`<div class=${`tdetail${res.ok ? "" : " bad"}`}>
-      ${res.head}${res.lines > 1 && html` <span class="tlines">· ${res.lines} lines</span>`}
+      ${result}${res.lines > 1 && html` <span class="tlines">· ${res.lines} lines</span>`}
     </div>`
     }
   </div>`;
 }
 
-// `stamp`: show when a peer message arrived. The newest reply's wake has no line of its own.
-/** @param {{ turn: TranscriptTurn, upCount: number, canCode: boolean, stamp?: boolean, said?: string }} props `said`: its name for Find (find.js) */
-export function Turn({ turn, upCount, canCode, stamp = false, said }) {
+// `stamp`: show when a peer message arrived: the rule above it (report.js `Woke`) gives no time.
+/** @param {{ turn: TranscriptTurn, i: number, upCount: number, canCode: boolean, stamp?: boolean }} props `i`: its index in the full branch, which names its parts for Find (`turnSaid`, find.js) */
+export function Turn({ turn, i, upCount, canCode, stamp = false }) {
   if (turn.compactSummary) return html`<${CompactRow} turn=${turn} />`;
 
   if (turn.command) {
     // Single-line template: .bubble is pre-wrap, so template newlines would render.
     return html`<div class="turn">
-      <div class="bubble user" ...${lpProps(lpStartCopyOnly(turn.command))}>${commandBody(turn.command)}</div>
+      <div class="bubble user" data-said=${`t${i}`} ...${lpProps(lpStartCopyOnly(turn.command))}>${commandBody(turn.command)}</div>
     </div>`;
   }
 
   if (turn.bash) {
-    return html`<${BashTurn} bash=${turn.bash} at=${turn.at} upCount=${upCount} canCode=${canCode} />`;
+    return html`<${BashTurn} bash=${turn.bash} said=${`t${i}`} at=${turn.at} upCount=${upCount} canCode=${canCode} />`;
   }
 
-  // Another session's message, not typed by the human: never a user bubble, no long-press. An idle
+  // Another session's message, not typed by the human: never a user bubble, no menu. An idle
   // ping says nothing the owner can use.
   if (turn.teammate) {
     const reports = turn.teammate.filter((m) => !isIdlePing(m));
     if (!reports.length) return null;
     return html`<div class="turn">
-      ${reports.map((m, i) => html`<${TeammateRow} key=${i} msg=${m} at=${stamp ? turn.at : undefined} />`)}
+      ${reports.map((m, n) => html`<${TeammateRow} key=${n} msg=${m} said=${`m${i}:${n}`} at=${stamp ? turn.at : undefined} />`)}
     </div>`;
   }
 
   // Notices and interrupt markers aren't typed messages: a dim line, never a user bubble.
-  if (turn.taskNotice) return html`<div class="turn"><div class="sysline">↳ ${turn.taskNotice}</div></div>`;
+  if (turn.taskNotice) return html`<div class="turn"><div class="sysline" data-said=${`t${i}`}>↳ ${turn.taskNotice}</div></div>`;
   const marker = turnMarkerText(turn);
   if (marker) {
     return html`<div class="turn"><div class="sysline">⊘ ${/^\[Request interrupted by user/.test(marker) ? "You stopped Claude here" : marker.replace(/^\[|\]$/g, "")}</div></div>`;
@@ -238,13 +235,13 @@ export function Turn({ turn, upCount, canCode, stamp = false, said }) {
     const files = blocks.flatMap((b) => (b.type === "text" ? attachedFiles(b.text).map(({ name }) => name) : []));
     if (images.length || files.length) els.push(html`<${Attached} images=${images} files=${files} />`);
   }
-  for (const b of blocks) {
+  for (const [n, b] of blocks.entries()) {
     if (b.type === "image") {
       if (role === "assistant") els.push(drawn(b));
       continue;
     }
     // Captions arrive prefixed with "[Image #N]" and "[File: <path>]": strip them for display only,
-    // long-press and rewind need the raw text.
+    // the menu and a rewind need the raw text.
     const shown = b.type === "text" ? (role === "user" ? stripAttachmentPrefix(b.text) : b.text) : "";
     if (b.type === "text" && shown && shown.trim()) {
       // User text stays literal: it's what you typed.
@@ -252,13 +249,14 @@ export function Turn({ turn, upCount, canCode, stamp = false, said }) {
         role === "assistant"
           ? html`<div
               class="bubble assistant md"
+              data-said=${`t${i}:${n}`}
               onClick=${(/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) => assistantTap(e, b.text)}
               ...${lpProps(lpStartAsst(b.text))}
               dangerouslySetInnerHTML=${{ __html: md(shown, bubbleWidth.value) }}
             ></div>`
           : html`<div
               class="bubble user"
-              data-said=${said}
+              data-said=${`t${i}:${n}`}
               ...${lpProps(lpStart({ text: b.text, at: turn.at, upCount, canCode, images }))}
             >${shown}</div>`,
       );
@@ -266,8 +264,10 @@ export function Turn({ turn, upCount, canCode, stamp = false, said }) {
       // An answered question draws as question and answer. An unanswered, declined or unparseable
       // one has no `qa` and keeps the chip.
       if (b.qa) {
-        for (const p of b.qa) {
-          els.push(html`<div class="qa-q">${p.q}</div><div class="qa-a">${p.a}</div>`);
+        for (const [k, p] of b.qa.entries()) {
+          els.push(
+            html`<div class="qa-q" data-said=${`q${b.id}:${k}`}>${p.q}</div><div class="qa-a" data-said=${`a${b.id}:${k}`}>${p.a}</div>`,
+          );
         }
       } else {
         els.push(html`<${ToolChip} b=${b} at=${turn.at} />`);

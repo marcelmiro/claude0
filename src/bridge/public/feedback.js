@@ -52,7 +52,7 @@ function hider(hide) {
   };
 }
 
-// Successes are silent: a toast on every one is noise.
+// A success is silent unless it can be undone or has something to read: a toast on every one is noise.
 const toastHider = hider(() => (toast.value = null));
 export const toastHover = toastHider.hover;
 /** @param {NonNullable<typeof toast.value>} t @param {number} ms */

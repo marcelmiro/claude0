@@ -135,7 +135,7 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       if (!(await comesUp(win.paneId))) continue;
       let pushed = false;
       // `notifications.native` gates the wake's own alert on every medium. A Mac host alerts through its banner, and
-      // through the phone too when the snooze was set there. With none sent the monitor alerts, once nobody is there.
+      // by push too when the snooze was set in Portkey. With none sent the monitor alerts, once nobody is there.
       if (config.notifications.native) {
         const title = `⏰ Woke — ${row.name ?? row.repo ?? w.sessionId.slice(0, 8)}`;
         const body = `snoozed ${snoozeSpan(w.snoozedAt, now)} ago — due now`;

@@ -1,7 +1,7 @@
 # 13. Inbox: sessions carry a lifecycle, panes exist only for active work
 
 Date: 2026-08-06
-Status: accepted; amended 2026-09-08 (lived-with revisions, see Rejected); unit ownership amended by ADR 22 (2026-08-23); re-entering a pane-less row amended by ADR 35 (2026-11-05), linked sessions amended 2026-12-20 and 2026-12-21
+Status: accepted; amended 2026-09-08 (lived-with revisions, see Rejected); unit ownership amended by ADR 22 (2026-08-23); re-entering a pane-less row amended by ADR 35 (2026-11-05), linked sessions amended 2026-12-20 and 2026-12-21; a wake alerts the device used last, by ADR 40 (2026-12-30); amended 2026-12-30 (a Portkey row says in a few words what its session asks or runs, the sidebar stays labels-only; a family's origin shows by its coloured title, not by name)
 
 How the inbox works — store, daemon, sidebar grammar, glyphs, the snooze form, freshness,
 process shape (formerly this ADR's addenda) — is in [docs/inbox.md](../inbox.md).

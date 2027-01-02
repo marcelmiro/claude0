@@ -31,7 +31,6 @@ import type {
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const agoMs = (ms: number) => Date.now() - ms;
 
-// Rows must come in section order: needs-you → running → parked → done, untagged last.
 const FIXTURE_SESSIONS: SessionRow[] = [
   {
     id: "fix-auth",
@@ -115,8 +114,8 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     firstPrompt: "Retry Web Push sends with backoff",
     modified: ago(9 * 60_000),
     lastTurn: ago(9 * 60_000),
-    // A snooze that came due. The dev server it left running is a service: named on the sub-line,
-    // never the ⏳ wait mark.
+    // A snooze that came due. The dev server it left running is a service, not a wait: its row
+    // doesn't name it.
     pendingScripts: 1,
     background: { kind: "service", label: "Run the ink dev server on port 3000" },
     inbox: { section: "needs-you", since: agoMs(9 * 60_000), woken: true },
@@ -302,7 +301,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
             "2. Set an `HttpOnly` cookie so JS never touches it",
             "3. Gate every other route on the cookie",
             "",
-            // The first table fits as a grid; the second is too wide and becomes records.
+            // On an iPhone the first table fits as a grid; the second is too wide and becomes records.
             "| Route | Today | After |",
             "|---|---|---|",
             "| `GET /sessions` | bearer header | cookie |",
@@ -448,7 +447,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       at: ago(58 * m),
       content: [{ type: "text", text: "Shipping — wiring the cookie into the auth route now." }],
     },
-    // Long stdout, for the "+N lines" expander.
+    // Several lines of output, which fold to the last one.
     {
       role: "user",
       at: ago(45 * m),
@@ -537,8 +536,8 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
   mode: "⏵⏵ auto mode on",
   autoCompactWindow: 500_000,
   statusline: "438k/1M (44%) • marcelmiro/eng-2687-cookie-auth-session-rotation • Opus 5.5 (medium)",
-  // Finished tasks sit on both sides of lastPromptAt, so the page's running, finished and earlier
-  // groups all render.
+  // Finished tasks sit on both sides of lastPromptAt, so the page's Running and Finished sections and
+  // its "N older" row all render.
   pendingScripts: [
     {
       toolUseId: "toolu_fixture1",
@@ -993,7 +992,7 @@ const FIXTURE_HISTORY: HistoryPayload = {
   ],
   total: 6,
   next: null,
-  // cortex lives outside the configured repository roots here, so it gets no chip.
+  // cortex lives outside the configured repository roots here, so the repo filter's menu leaves it out.
   repos: [
     { repo: "claude0", count: 4 },
     { repo: "throxy", count: 1 },

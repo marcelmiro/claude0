@@ -40,8 +40,9 @@ const scriptOf = (s) => {
 const waitingOn = (note) => (/^waiting\b/i.test(note) ? note : `waiting on ${note}`);
 
 /**
- * The one thing worth knowing of a session, after its repo. Colour says whose move it is:
- * peach stops Claude until the owner answers, none for the rest, what a reply ended by asking included.
+ * The one thing worth knowing of a session, after its repo. Colour says whose move it is: peach for what
+ * stops Claude until the owner answers and for a snooze that ended, none for the rest, what a reply ended
+ * by asking included.
  * @param {SessionRow} s
  * @returns {[text: string, tone?: "approve" | "answer" | "you" | "asks"]}
  */

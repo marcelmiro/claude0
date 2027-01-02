@@ -1,7 +1,7 @@
 # 35. Enter never re-files a parked or recent row; peek is removed
 
 Date: 2026-11-05
-Status: accepted; amended 2026-11-05 — search's Enter previews, the preview's Enter opens; amended 2026-11-06 — sidebar `e` on Recent reopens like `b`, landing in the new window's sidebar
+Status: accepted; amended 2026-11-05 — search's Enter previews, the preview's Enter opens; amended 2026-11-06 — sidebar `e` on Recent reopens like `b`, landing in the new window's sidebar; amended 2026-12-30 — in Portkey Restore only puts the row back in Needs You and starts no Claude; a message to a parked or archived session resumes it, and its state clears once the window exists (docs/inbox.md § Portkey Home)
 
 ## Context
 

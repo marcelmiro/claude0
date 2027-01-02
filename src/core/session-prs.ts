@@ -153,7 +153,7 @@ const isDir = async (p: string) => {
 };
 
 /**
- * `root` is the checkout the changes card measures, null when the session has no live repo. This changes
+ * `root` is the checkout `/changes` measures, null when the session has no live repo. This changes
  * `scan`: the PR of every live worktree the session worked in is pinned into `scan.refs`. A ref gh can't
  * resolve is left out: a line may be missing, never wrong.
  */

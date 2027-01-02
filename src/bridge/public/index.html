@@ -248,7 +248,7 @@
         --delbg: rgba(255, 128, 128, 0.1);
         --addgut: #99ffe4;
         --delgut: #ff8080;
-        /* for the teammate colors Claude Code names that the Vesper palette lacks (blue/cyan, purple) */
+        /* not in the Vesper palette: purple is a merged pull request's */
         --tm-blue: #89ddff;
         --tm-purple: #c792ea;
       }
@@ -286,7 +286,7 @@
         pointer-events: none;
         z-index: 50;
       }
-      /* dvh tracks Safari's shrinking viewport (address bar, keyboard). */
+      /* dvh tracks Safari's address bar coming and going; the keyboard doesn't change it. */
       #app {
         height: 100dvh;
         margin: 0 auto;
@@ -558,7 +558,7 @@
       /* h1 and h2 share a size: one level above h3 is all a bubble's width can carry. */
       .bubble.md h1, .bubble.md h2 { font-size: 16.5px; font-weight: 600; margin: 14px 0 6px; }
       .bubble.md h3, .bubble.md h4 { font-size: 15px; font-weight: 600; margin: 12px 0 4px; }
-      /* The bubble turns the iOS long-press callout off for its own copy sheet; links get it back
+      /* The bubble turns the iOS long-press callout off for its own menu; links get it back
          (see lpStartAsst). */
       .bubble.md a { color: var(--peach); -webkit-touch-callout: default; }
       /* Tap-to-copy (assistantTap). The code's top padding reserves a strip for the "copy" hint.
@@ -581,7 +581,7 @@
       .bubble.md strong { font-weight: 700; }
       /* Tables (docs/portkey.md § Tables). This rule is marked's plain <table>, for one that isn't
          sized. display: block makes it its own scroll container, so a table too wide pans inside
-         the bubble and the back-swipe defers to it (hScrollerAt). The negative margin bleeds the
+         the bubble and the back-swipe defers to it (sideScroller). The negative margin bleeds the
          pan to the bubble's edge; the equal padding keeps the inset after the last column.
          `word-break: normal` keeps words whole: table-layout.js counts lines that way. */
       .bubble.md table {
@@ -732,12 +732,12 @@
       .live-head .chev { color: var(--dim-text); }
 
       .navbar { display: flex; align-items: center; }
-      /* at least 44px of hit area; the negative margin keeps it out of the layout */
+      /* 44px of hit area for a finger; a Mac's are smaller (wide.css) */
       .iconbtn { background: none; border: none; min-width: 44px; min-height: 44px; font-size: 20px; line-height: 1; }
       .navtitle { min-width: 0; display: flex; align-items: center; }
       .navtitle .navname { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      /* Loud on purpose: until confirmed, what's shown may be behind the real session. Its delay
-         lives in shared/wait-state.js. */
+      /* Until confirmed, what's shown may be behind the real session. Its delay lives in
+         shared/wait-state.js. */
       .connpill { flex: none; letter-spacing: 0; white-space: nowrap; }
       /* at 390px the pill plus the context % squeeze the session name off the row */
       .navtitle:has(.connpill) .navctx { display: none; }
@@ -745,7 +745,7 @@
       .thread-skeleton p { margin: 0 0 24px; }
       .thread-skeleton span { display: block; height: 9px; margin: 0 0 13px; border-radius: 5px; background: rgba(255, 255, 255, 0.065); }
 
-      /* a flex child, not fixed, so it never overlaps the scroll region or sits under the keyboard */
+      /* a flex child, not fixed, so it never sits under the keyboard */
       .dock {
         flex: none;
         position: relative; /* anchors .dockbtns */
@@ -830,7 +830,7 @@
         left: 0; right: 0; bottom: 100%;
         margin-bottom: 8px;
         z-index: 20;
-        /* dvh, not vh: it tracks the keyboard-shrunk viewport */
+        /* dvh, not vh, which counts what Safari's address bar covers */
         max-height: 40dvh;
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
@@ -1173,8 +1173,9 @@
       .modebadge { flex: none; color: var(--mint); border: 1px solid currentColor; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 
       /* Everything Claude stops for has one shape: what it is, in peach; the question; a grey line; rows
-         with a line over each, whose first 28px hold what marks them (a number, a box, the pencil, $); and
-         the buttons last, the one that goes on in white. Edge to edge at the end of the thread. */
+         with a line over each, whose first 28px hold what marks them (a number, a box, the pencil); and
+         the buttons last, the one that goes on in white. Edge to edge at the end of the thread, or a card
+         where the page is wide (wide.css). */
       .scroll.thread:has(> .decision) { padding-bottom: 0; }
       .decision, .handoff {
         --mark: 18px;
@@ -1341,8 +1342,6 @@
       .tier-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .tier-n { margin-left: auto; flex: none; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
       .tier-loc { flex: none; font-weight: 400; font-variant-numeric: tabular-nums; }
-      /* The fold's steps sit on a 4px grid: a row keeps 12px above and below its first line, an open
-         step puts 8px between its note and its calls, and nothing else adds space inside the fold. */
       /* Sticky insets count from inside the thread's padding (--thread-top), or what scrolls shows over the
          bars. Fixed heights: an open step's bar stands under its fold's. */
       .reports .ex .wfold-wrap.open > .wfold,
@@ -1354,7 +1353,7 @@
       .reports .ex .wfold-wrap.open > .wfold { margin-top: -6px; margin-bottom: 0; }
       .reports .ex .open:has(> .wfold-body) > :is(.wfold, .live-tap) { box-shadow: none; } /* the card's edge is line enough */
       .reports .ex .wfold-body { margin: 0 0 12px; padding: 1px 16px; border: 0; border-radius: 14px; background: var(--decision-bg); }
-      /* the changes card follows: no gap meant for a next prompt */
+      /* nothing follows: no gap meant for a next prompt */
       .reports .ex:last-child > .wfold-wrap:last-child { margin-bottom: -4px; }
       .reports .ex:last-child > .live-wrap:last-child { margin-bottom: -2px; } /* as tall as the Worked row that takes its place */
 
@@ -1371,7 +1370,7 @@
       .step-did.now { color: var(--mint); }
       :is(.step-head, .step-pin) > .chev { flex: none; color: var(--dim-text); }
       .step-head > .chev { margin-top: 7px; }
-      .step-body { margin-top: -5px; padding: 0 0 12px 12px; }
+      .step-body { margin-top: -5px; padding: 0 0 12px 12px; } /* 8px under the note */
       .reports .ex .step-doc .bubble.md.doc { font-size: 15px; line-height: 21px; margin: 0; padding: 0; color: var(--fg); }
       .reports .ex .step-doc .bubble.md.doc p { margin-bottom: 8px; }
       .reports .ex .step-doc .bubble.md.doc > :last-child { margin-bottom: 0; }

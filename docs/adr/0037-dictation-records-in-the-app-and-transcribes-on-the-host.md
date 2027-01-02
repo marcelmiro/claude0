@@ -1,7 +1,7 @@
 # 37. Dictation records in the app and transcribes on the host
 
 Date: 2026-11-18
-Status: accepted
+Status: accepted; amended 2026-12-09 (the newest 200 recordings are kept on the host, to try a transcription change on)
 
 ## Context
 

@@ -164,7 +164,7 @@ function Preview({ src, small, figure }) {
       pan(e.movementX, e.movementY);
     }
   }
-  /** On a Mac a click on the image zooms where it points; beside it, it closes. A finger zooms by pinching, and its tap closes. @param {MouseEvent} e */
+  /** On a Mac a click on the image zooms where it points; beside it, it closes. A finger zooms by pinching; its tap fits a zoomed image again, and closes a fitted one. @param {MouseEvent} e */
   function press(e) {
     if (isDesk && e.target === image.current) {
       if (moved.current) return void (moved.current = false);
@@ -186,7 +186,6 @@ function Preview({ src, small, figure }) {
   }
   /** @param {Touches} e */
   function fingersChanged(e) {
-    // Keep the document-level edge swipe from moving the screen behind the preview.
     e.stopPropagation();
     if (e.type === "touchstart" && e.touches.length === 1) moved.current = false;
     if (e.touches.length > 1) moved.current = true;

@@ -18,7 +18,6 @@ export function repoRank(repo) {
 
 /** @param {SessionRow} s */
 function modifiedMs(s) {
-  // The displayed age's source, so the order matches what the rows read.
   const t = activityAt(s) ? new Date(activityAt(s)).getTime() : NaN;
   return Number.isFinite(t) ? t : 0; // unknown sorts last
 }
@@ -69,7 +68,7 @@ export function withSections(rows, seen, now) {
   });
 }
 
-/** `c0 next`'s order (`nextTier`, src/cli.ts): what blocks Claude, then its questions, then what it finished unread. @param {SessionRow} s */
+/** `c0 next`'s order (`nextTier`, src/cli.ts), but a plan counts as any approval: what blocks Claude, then its questions, then what it finished unread. @param {SessionRow} s */
 const attentionTier = (s) => (s.status === "running" || !s.pending ? 2 : s.pending === "question" ? 1 : 0);
 /** Every session with something new for the owner, the most urgent first and in each kind the one waiting longest. */
 export function attentionSessions() {

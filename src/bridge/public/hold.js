@@ -1,6 +1,6 @@
 // A key that does what is hard to undo has to be held until the button it presses fills. Letting go early does nothing but say so. In the menus a finger and the mouse hold too (press-menu.js).
 
-/** Any hold, here and in the menus. `--hold` is what fills meanwhile. */
+/** Any hold, here and in the menus. The CSS that fills meanwhile has it as `--hold`. */
 export const HOLD_MS = 500;
 /** @typedef {{ run: () => unknown, short?: () => void }} Held */
 /** @type {WeakMap<Element, Held>} */

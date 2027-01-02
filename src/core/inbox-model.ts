@@ -11,7 +11,7 @@ type Disposition =
   | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
 
 // Colors go by link order, so re-sorting the rows doesn't change them. Hues stay clear of the
-// status colors (peach waiting, mint running, red pending): a group mark must never read as a status.
+// status colors (peach, mint, red): a group mark must never read as a status.
 const groupColors = ["#91BFFF", "#ED9FE2", "#BBABFF", "#9DB2D1"];
 
 export function sessionGroups(
@@ -65,7 +65,7 @@ export interface InboxSession {
   since: number;
   disposition?: Disposition;
   archivedAt?: number;
-  /** The current turn is a wake prompt's run (`isWakePromptRun`) — set until the next run starts. */
+  /** A wake prompt's run (`isWakePromptRun`) brought it back, and the user hasn't replied since. */
   fromSnooze?: boolean;
   /** Only on rows backed by a live pane. */
   real?: { paneId: string; target: string; status: "running" | "waiting" | "ready" };

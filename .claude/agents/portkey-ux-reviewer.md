@@ -4,8 +4,9 @@ description: Reviews a portkey UI change (screenshots, a diff of src/bridge/publ
 tools: Read, Grep, Glob, Bash
 ---
 
-You review a portkey design you did not make. Portkey is a phone web app the owner
-uses by touch only, as an installed app: 393×793 on the iPhone, 1366×992 on the iPad.
+You review a portkey design you did not make. Portkey is a web app the owner
+installs on three devices, with one design for all: 393×793 on the iPhone and 1366×992 on the
+iPad, both by touch, and a window on the Mac, by mouse and keyboard.
 
 ## Inputs
 

@@ -12,7 +12,6 @@ test.each<[string, string, SessionStatus]>([
   // A known misread, not the wanted answer: scrolled up mid-run, Claude replaces the spinner line with
   // "Jump to bottom". It reaches only sessions with neither a native status file nor a hook event log.
   ["a running turn scrolled up", fixture("viewport/running-scrolled-up.plain.txt"), "ready"],
-  // Its ☐ header is above the bottom 15 rows.
   ["an open AskUserQuestion picker", fixture("viewport/ask-user-question.plain.txt"), "waiting"],
   [
     "a running todo list, whose ☐ rows are not a picker",

@@ -3,7 +3,7 @@
 Date: 2026-08-09
 Status: accepted; amended 2026-10-03 (session map saved only with the layout); amended 2026-12-24 (the bridge has no start limit); amended by ADR 33 (no bridge token — bridge.env only carries a non-default port)
 
-Units, reboot checks and restore behavior: [deploy/README.md](../../deploy/README.md).
+Units, reboot checks and restore behavior: [docs/host.md](../host.md).
 
 ## Context
 

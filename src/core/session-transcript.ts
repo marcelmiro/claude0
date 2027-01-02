@@ -143,7 +143,7 @@ const newParsers = (): TranscriptParsers => ({
   images: new Map(),
 });
 
-// The sessions read last: a phone preloads up to 14. One that fell out costs a whole read.
+// The sessions read last: a page prefetches up to 14 (`PREFETCH_MAX`, data.js). One that fell out costs a whole read.
 const SCANS_KEPT = 24;
 const scans = new Map<string, Promise<TranscriptScan>>();
 

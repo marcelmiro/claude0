@@ -1,4 +1,4 @@
-// iOS's on-screen keyboard coming and going (docs/portkey.md § iOS keyboard). The message box rides up on it; nothing else moves.
+// iOS's on-screen keyboard coming and going (docs/portkey.md § iOS keyboard). The message box rides up on it, and the thread with it; nothing else moves.
 import { still } from "./pages.js";
 
 const RIDE = /** @type {const} */ ({ duration: 280, easing: "cubic-bezier(0.38, 0.7, 0.125, 1)", fill: "both" }); // close to the keyboard's own

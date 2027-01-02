@@ -1,6 +1,6 @@
 /**
  * Portkey dictation: OpenAI transcription, then a `claude -p` cleanup pass (ADR 37,
- * docs/portkey.md § Dictation). No OpenAI key, no mic button.
+ * docs/portkey.md § Dictation). Without an OpenAI key Portkey offers none.
  */
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { PATHS } from "./config";

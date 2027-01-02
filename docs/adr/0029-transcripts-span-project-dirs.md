@@ -1,7 +1,7 @@
 # 29. A session's transcript spans project dirs — readers stitch, never pick one file
 
 Date: 2026-09-01
-Status: accepted; amended 2026-11-18 (`rev` also carries the live process's start, `count:totalSize:maxMtime:liveSince` — see docs/pane-input.md § Interrupts), 2026-12-24 (restoring into the base repo joins the files), 2026-12-29 (a read carries on where the last one stopped)
+Status: accepted; amended 2026-11-18 (`rev` also carries the live process's start, `count:totalSize:maxMtime:liveSince` — see docs/pane-input.md § Interrupts), 2026-12-24 (restoring into the base repo joins the files), 2026-12-29 (a read carries on where the last one stopped), 2027-01-01 (`rev` also carries a message taken back, ADR 9)
 
 ## Context
 

@@ -86,8 +86,8 @@ export function mayI(name, input) {
 /** @param {number} n @param {string} one */
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /**
- * What a step ran, in one line: "Read 2 files, ran 3 commands", what it did most first and no more than
- * two kinds. A lone call says more of itself: a command's description, a file's name.
+ * What a step ran, in one line: "Read 2 files, ran 3 commands", and of more than two kinds the two it did
+ * most. A lone call says more of itself: a command's description, a file's name.
  * @param {{ name: string, input?: LabelledCall & { to?: string } }[]} calls
  */
 export function workWords(calls) {

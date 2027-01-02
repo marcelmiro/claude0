@@ -1,7 +1,7 @@
 # 5. The phone links out to the pull request rather than growing an in-app reviewer
 
 Date: 2026-07-20
-Status: accepted; amended 2026-09-08 (sidebar PR keyed on the edited checkout); amended 2026-12-08 (portkey shows the session's PR set in a card under the strip); amended 2026-12-30 (no card: the header names one PR and opens the list)
+Status: accepted; amended 2026-09-08 (sidebar PR keyed on the edited checkout); amended 2026-12-08 (portkey shows the session's PR set in a card under the strip); amended 2026-12-30 (no card: the header names one PR and opens the list; a branch without one shows its size, and `local-only` is no longer stated)
 
 How the PR lookup, states and chip work: [docs/changed-files.md](../changed-files.md).
 

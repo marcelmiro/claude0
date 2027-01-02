@@ -10,7 +10,7 @@ import { markRecorded, noteTraceHeader, sendCaughtWith, traceCatch } from "./tra
 
 /** @typedef {import("../../types").NetTraceRequest} NetTraceRequest */
 
-// The bridge records which device drove a session's turn, and pushes only to that one
+// Names this device to the bridge, which alerts the one used last
 // (docs/notifications.md § Where an alert goes).
 export const DEVICE_ID = (() => {
   try {

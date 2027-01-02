@@ -170,8 +170,8 @@ async function awaitModelEffortConfirmation(
     const capture = await captureAfter(paneId, 200);
     const dialog = parseDialog(capture);
     if (dialog) {
-      // A switch on a warm cache asks "Switch model?" first. The phone tap already chose, and its
-      // sheet states the cost. Any other dialog goes to the phone's dialog card.
+      // A switch on a warm cache asks "Switch model?" first. The choice in Portkey already was one, and
+      // its menu states the cost. Any other dialog goes to Portkey's dialog card.
       if (kind !== "model" || !isModelSwitchConfirm(dialog)) return { ok: true, dialog: true };
       if (!accepted) await sendKey(paneId, "Enter");
       accepted = true;

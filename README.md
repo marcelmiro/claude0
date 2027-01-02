@@ -1,143 +1,105 @@
 # Claude0: inbox zero for coding agents
 
-No Claude Code session should sit idle waiting for you to notice it finished
-or got stuck. We treat sessions the way inbox zero treats email: everything is
-either running or resolved. That's the entire idea behind Claude0.
+Running several Claude Code sessions is easy. Noticing which one has stopped to ask you
+something is not. Claude0 puts them all in one inbox: what needs you, what is running, and what
+can wait. You answer one, go to the next, and you're done when nothing needs you.
 
-Parallel sessions are cheap to start and expensive to babysit: each one halts
-the moment it needs an answer, and the only way to know is to go back and
-check. Claude0 watches all of them and brings you the ones that are blocked,
-at your desk or on your phone.
+![Portkey on a Mac and an iPhone, with made-up sessions](docs/images/portkey.webp)
 
-## Features
+**Portkey** is its app for iPhone, iPad and Mac. Read what Claude did, answer its questions,
+approve commands, send or dictate messages, and start new sessions. It notifies the device you
+used last, and your iPhone if you don't respond.
 
-- **Inbox.** Sessions sort by lifecycle: Needs you, Running, Parked,
-  Recently done. You work to keep Needs you empty, acting on each session and
-  moving to the next; that's the 0 in Claude0. Snoozed sessions wake
-  themselves when due; blocked ones wait in Parked with a note.
-- **Notifications.** tmux markers and macOS banners at the
-  desk, Web Push to your phone when you're away. Pushes go only to the device
-  you last messaged the session from.
-- **Phone access.** A web app shows each session's full conversation and lets
-  you approve tools, answer questions, send messages, run bash commands, and
-  read branch diffs.
-- **Session persistence.** Sessions survive tmux restarts and reboots; the
-  layout autosaves every 5 minutes.
-- **Worktree-aware.** New sessions can launch into per-branch git worktrees,
-  and worktree sessions group under their base repo.
+**In the terminal**, the same inbox is a sidebar in tmux.
 
-Everything runs on your computer, or on an always-on Linux host with your Mac
-and phone as thin clients (see [Remote mode](#remote-mode)).
+## Set it up
 
-## Install
+There are two ways to run it:
 
-You need [Bun](https://bun.sh), tmux, Git, and
-[Claude Code](https://code.claude.com/docs/en/installation) on PATH. Remote
-mode also needs Mosh on both machines. On macOS:
+- **On a Linux server that stays on**, with Portkey on your devices. Your sessions keep going
+  when your laptop sleeps.
+- **On your Mac alone**, with the terminal sidebar. Portkey needs the server.
+
+### On a Linux server
+
+You need Ubuntu 24.04, a Claude account, and a free [Tailscale](https://tailscale.com) account,
+which keeps Portkey private to your own devices.
+
+1. Install. It asks for your password once and sets up everything else.
+
+   ```sh
+   sudo apt update && sudo apt install -y git unzip curl
+   curl -fsSL https://bun.sh/install | bash && source ~/.bashrc
+   git clone https://github.com/marcelmiro/claude0 && cd claude0
+   bun run setup
+   ```
+
+2. Log out of the server and back in, then log in to all three:
+
+   ```sh
+   claude
+   gh auth login
+   sudo tailscale up
+   ```
+
+3. Run setup again, now that Tailscale is connected, then restart the server.
+
+   ```sh
+   cd claude0 && bun run setup
+   sudo reboot
+   ```
+
+4. Once it is back, `c0 doctor` checks everything, and `tailscale serve status` shows
+   Portkey's address: `https://<your-server>.ts.net:8473`.
+
+### Portkey on your devices
+
+Install Tailscale on the device and log in with the same account. Then open Portkey's address
+and add it as an app:
+
+- **iPhone or iPad:** in Safari, Share → Add to Home Screen.
+- **Mac:** in Safari, File → Add to Dock. In Chrome, ⋮ → Cast, save and share → Install page as
+  app.
+
+Open it from its new icon and press **Turn on** under the list to get notifications.
+
+To dictate, save an OpenAI API key in `~/.config/claude0/openai-key` on the server.
+
+### On your Mac alone
 
 ```sh
 brew install tmux git oven-sh/bun/bun
 brew install --cask claude-code
-```
-
-A brew-managed Claude Code does not update itself; run `brew upgrade`.
-
-Clone anywhere and run setup:
-
-```sh
-git clone https://github.com/marcelmiro/claude0
-cd claude0
+git clone https://github.com/marcelmiro/claude0 && cd claude0
 bun run setup
 ```
 
-Setup is idempotent. It installs the `c0` command (long form: `claude0`),
-Claude Code hooks, tmux and zsh fragments, session persistence, and the inbox
-daemon. It never replaces personal dotfiles. Update later with
-`git pull && bun run setup`.
+Then start tmux and run `claude` in it.
 
-## Usage
+## In the terminal
 
-Everything is keyboard-driven from inside tmux. `prefix` is tmux's prefix
-key, `ctrl+b` unless you changed it. Press it, release, then type the rest,
-so `prefix a` means `ctrl+b`, release, `a`.
+| Press              | To                                    |
+| ------------------ | ------------------------------------- |
+| `Ctrl+B`, then `A` | go to the next session that needs you |
+| `Option+S`         | go to the sidebar; `?` lists its keys |
+| `Option+Shift+S`   | show or hide the sidebar              |
 
-```text
-alt+s           focus the inbox sidebar, from any window
-alt+shift+s     show or hide the inbox sidebar
-prefix a        jump to the next session that needs you
-```
+To use the server's sessions from your Mac's terminal, install Claude0 on the Mac too, run
+`c0 setup --role client` and open them with `c0 terminal`.
 
-In the focused sidebar, `/` searches every session, `n` starts one in a repo
-you pick, and `?` lists the rest.
+## Update
 
-The whole workflow is `prefix a`. A session needs you, `prefix a`
-jumps to it, you act, you jump again. When Needs you is empty, you're done.
+In the `claude0` folder:
 
 ```sh
-c0                    # list all commands
-c0 config             # print the config file's path
-code $(c0 config)     # open the config in your IDE, swap `code` for yours
+git pull && bun run setup
+systemctl --user restart claude0-bridge claude0-daemon   # on the server
 ```
 
-Remap any of these keys under `tmux.keys` in the config.
+Portkey then offers to reload. `c0 config` prints where your settings are, and `c0 --help` lists
+every command.
 
-## Remote mode
+## Change the code
 
-The install splits across two machines: a Linux host that runs everything,
-and a client that is only a terminal.
-
-On the remote machine, follow [Install](#install) above, then provision it:
-
-```sh
-c0 setup --role host
-c0 doctor
-```
-
-Unlike on Mac, the host installs its own packages. Setup cannot log in for
-you; it ends by printing the interactive steps left (`claude`, `gh auth
-login`, `tailscale up`). See [deploy/README.md](deploy/README.md) for
-details, including the `--tz` and `--swap-gb` overrides.
-
-The host needs nothing from your Mac. To replicate an existing local setup
-instead, copy `~/.claude` and `~/.config/claude0` over and clone your repos
-(different home paths need a rename pass first; see
-[deploy/README.md](deploy/README.md)).
-
-Then, on your local machine:
-
-```sh
-c0 setup --role client   # asks for the host, points `c0 terminal` at it
-c0 terminal              # attach over Mosh
-```
-
-If you use Ghostty (or any terminal with a configurable startup command),
-point it at `c0 terminal` so a failed connection or detach falls through to a
-local login shell:
-
-```text
-/bin/zsh -lc '"$HOME/.local/bin/c0" terminal; exec /bin/zsh -l'
-```
-
-The host's Mosh server keeps a 30-day reconnect window, so a slept or roaming
-laptop reconnects to the same terminal.
-
-Clipboard images can't cross the terminal, so client setup also installs a
-macOS Service: **Cmd+Shift+V** in the terminal pastes the clipboard image into
-the focused Claude prompt on the host (as `[Image #1]`, like a local paste).
-Ghostty binds that chord by default — add `keybind = super+shift+v=unbind` to
-its config (`c0 doctor` reminds you). Change the chord with
-`terminal.imagePasteKey`.
-
-### Phone
-
-The host serves the phone app over Tailscale at `https://<host's tailnet name>:8473/`
-(`tailscale serve status` shows it). There is no token: only you, signed in to the
-tailnet, get in ([ADR 33](docs/adr/0033-bridge-access-is-identity-not-a-token.md)).
-
-Then on your phone:
-
-1. Install the Tailscale app and log in to the same tailnet as the host.
-2. Open the https URL. You should see your sessions listed.
-3. Add the page to your home screen (Share > Add to Home Screen) and open it
-   from that icon; push notifications only work in the installed app. Allow
-   them from the bell in the navbar when it appears.
+Point your coding agent at `CLAUDE.md`. It and everything in `docs/` are written for agents.
+`bun run check` runs every check.

@@ -117,7 +117,7 @@ export const lpStartAsst = (/** @type {string} */ text) => (/** @type {ElementEv
 export function assistantTap(e, src) {
   if (asstLpFired) {
     asstLpFired = false;
-    return; // this click is the tail of a long-press that already opened the sheet
+    return; // this click is the tail of a long-press that already opened the menu
   }
   const code = e.target.closest("pre") || e.target.closest("code");
   if (code) {
@@ -155,7 +155,7 @@ export function rowPress(s) {
     onPointerDown: (/** @type {PointerEvent} */ e) => {
       lpFired = false;
       clearTimeout(lpTimer);
-      if (e.button) return; // a right-click opens the menu itself (wide.js); its release lands on the menu, not here
+      if (e.button) return; // a right-click opens the menu itself (rows.js); its release lands on the menu, not here
       lpTimer = setTimeout(() => {
         lpFired = true;
         openMenu(s);

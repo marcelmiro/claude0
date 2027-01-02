@@ -222,9 +222,8 @@ html.desk .wide-root button:focus-visible {
   outline-offset: -2px;
 }
 
-/* the box holds the cursor nearly always on a Mac: a quiet ring, not a white one */
 html.wide .composer textarea {
-  max-height: min(150px, 20dvh); /* seven lines; the on-screen keyboard shortens it (.kb) */
+  max-height: min(150px, 20dvh); /* seven lines */
 }
 html.desk .composer textarea {
   max-height: min(200px, 25dvh);
@@ -368,10 +367,8 @@ html.wide {
   scroll-padding-bottom: var(--lap); /* `underBox` reads it */
 }
 
-/* the list already says which sessions need the owner */
-
 /* --- the inbox: the tmux sidebar's colours. Peach is "you", mint is "Claude is working", red is
-   ignored for days or blocked, purple is merged. Everything else stays white, muted or dim. --- */
+   ignored for days, purple is merged. Everything else stays white, muted or dim. --- */
 .focus,
 .fwrap {
   flex: 1;
@@ -584,7 +581,7 @@ html.wide .frow {
   font-variant-numeric: tabular-nums;
 }
 .fr-age.hot {
-  color: color-mix(in srgb, var(--red) 76%, var(--bg)); /* full red is kept for an approval and a blocked PR */
+  color: color-mix(in srgb, var(--red) 76%, var(--bg)); /* full red is kept for what failed */
 }
 .fr-state {
   color: var(--muted);
@@ -717,8 +714,8 @@ html.desk .rail :is(.frow, .nsmain, .nswt, .nsdisc):focus-visible {
   text-align: left;
 }
 
-/* --- the pull request: its number and size in the header, one card when asked --- */
-/* the header's right side: PR links, then work in flight, then ⋯ */
+/* --- the pull request: its number and size in the header, a list when there are more --- */
+/* the iPhone's second line: the repo, then the PR link, then work in flight */
 .navitem {
   flex: none;
   display: flex;
@@ -1680,11 +1677,10 @@ html.desk .newsession :is(.nsmain, .nsdisc, .nswt):hover {
   padding-left: 0;
   padding-right: 0;
 }
-/* quoted material: its bar on the edge, its words 12px in, whoever said it */
 :is(.detail, .subagent-view) .live-head .ldot {
   margin-left: 0;
 }
-/* what the owner said: every bubble's words end 14px in */
+/* what the owner attached: padded as a bubble is */
 :is(.detail, .subagent-view) .imgmark {
   padding-left: 13px;
   padding-right: 13px;
@@ -2288,7 +2284,6 @@ html.desk .changerow:hover,
 .askbelow ~ .dockbtns .scrollbtn:not(.matchbtn) {
   display: none; /* it goes to the same place */
 }
-/* the numbers are what a key presses; a finger has the whole line */
 .live-wrap.waiting .live-state {
   color: var(--muted);
   font-weight: 400;

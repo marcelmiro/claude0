@@ -24,7 +24,7 @@ import {
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { leftFind } from "./find.js";
-import { isPromptTurn } from "./transcript.js";
+import { isIdlePing, isPromptTurn } from "./transcript.js";
 import { still } from "./pages.js";
 import { underBox } from "./reading-position.js";
 import { plural } from "./session-format.js";
@@ -42,7 +42,7 @@ import {
 import { overReload, shownBefore } from "./reload.js";
 import { fmtGap } from "/time-ago.js";
 import { workWords } from "/tool-label.js";
-import { fmtElapsed, isIdlePing, LiveHead, senderName, StepRows, Turn, useTick } from "./turn.js";
+import { fmtElapsed, LiveHead, senderName, StepRows, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
 /** @typedef {import("./exchanges.js").Exchange} Exchange */
@@ -82,7 +82,7 @@ function markPassage(root, hit) {
 /** @param {Markup} body @param {Hit} hit @param {string} kind */
 function withMatch(body, hit, kind) {
   if (!hit || "found" in hit) return body;
-  // Turn replaces the note's HTML when a table reflows. Re-run the marking ref with it.
+  // A table that reflows replaces the note's HTML. Re-run the marking ref with it.
   if (kind === "note") void bubbleWidth.value;
   return html`<div class=${`search-target ${kind}`} key=${hit.index} ref=${(/** @type {Element | null} */ el) => markPassage(el, hit)}>
     <div class="search-label">
@@ -99,7 +99,7 @@ function withMatch(body, hit, kind) {
 function Plain({ items, searchHit, stamp = false }) {
   return items.map(({ turn, i: index }) =>
     withMatch(
-      html`<${Turn} key=${index} turn=${turn} upCount=${0} canCode=${false} stamp=${stamp} />`,
+      html`<${Turn} key=${index} turn=${turn} i=${index} upCount=${0} canCode=${false} stamp=${stamp} />`,
       searchHit && searchHit.index === index && searchHit,
       turn.role === "user" ? "prompt" : "note",
     ),
@@ -123,7 +123,7 @@ function useOpen(/** @type {string} */ key, /** @type {Hit} */ reveal) {
   const found = !!reveal && "found" in reveal;
   if (found) byFind.add(key);
   else byFind.delete(key);
-  useLayoutEffect(() => set((was) => (found && was === false ? null : was)), [found]); // folded by hand before
+  useLayoutEffect(() => set((was) => (found && was === false ? null : was)), [found && reveal]); // folded by hand before
   const open = override ?? (!!reveal || openByKey.get(key) || false);
   return /** @type {const} */ ([open, (/** @type {boolean} */ v) => (openByKey.set(key, v), set(v))]);
 }
@@ -245,12 +245,8 @@ function stepLabel(st) {
 // fold's header: a long note is what needs its toggle in reach.
 /** @param {{ st: StepData, k: string, searchHit: Hit, running: boolean }} props */
 function Step({ st, k, searchHit, running }) {
-  const [override, set] = useState(/** @type {boolean | null} */ (null));
-  // Settled when the step first draws: a later step arriving never closes one under the reader,
-  // nor does the live row turning into its Worked row.
-  const [startOpen] = useState(() => openByKey.get(k) ?? false);
-  const open = override ?? (!!searchHit || startOpen);
-  openByKey.set(k, open);
+  const [open, set] = useOpen(k, searchHit);
+  if (searchHit && !("found" in searchHit) && !openByKey.has(k)) openByKey.set(k, true); // what a search opened stays so
   const calls = callsOnly(st.items);
   const noteHit = searchHit && searchHit.index === st.items[0]?.i && searchHit;
   const head = useRef(/** @type {HTMLDivElement | null} */ (null));
@@ -306,7 +302,7 @@ function Step({ st, k, searchHit, running }) {
       <div class="step-words">
         ${
           st.note && (open || running)
-            ? html`<div class="step-doc">${withMatch(html`<${Doc} onTap=${assistantTap} text=${st.note} width=${bubbleWidth.value} />`, noteHit, "note")}</div>`
+            ? html`<div class="step-doc">${withMatch(html`<${Doc} onTap=${assistantTap} text=${st.note} width=${bubbleWidth.value} said=${st.items[0]?.i} />`, noteHit, "note")}</div>`
             : html`<span class="step-note" ref=${note}>${label}</span>`
         }${did}
       </div>
@@ -331,7 +327,6 @@ function latestWork(items) {
 // nothing moves. The row says what Claude is running.
 /** @param {{ ex: Exchange, k: string, needsYou: boolean, width: number, searchHit: Hit, agent: boolean }} props */
 function LiveWork({ ex, k, needsYou, width, searchHit, agent }) {
-  const [opened, setOpen] = useOpen(k, searchHit);
   const t = agent ? null : transcript.value; // its pending call and last prompt are the session's
   const segs = ex.segs;
   const now0 = segs.at(-1);
@@ -362,6 +357,8 @@ function LiveWork({ ex, k, needsYou, width, searchHit, agent }) {
   );
   const last = steps.at(-1);
   const count = steps.length - (last?.note && !callsOnly(last.items).length ? 1 : 0); // the note shown under the row isn't a step yet
+  const under = count < steps.length && !!last?.items.some((it) => searchHit && it.i === searchHit.index); // the match is in that note
+  const [opened, setOpen] = useOpen(k, !under && searchHit);
   const open = opened && count > 0;
   let note = "";
   let since = 0; // the calls after it
@@ -391,7 +388,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit, agent }) {
       <//>
     </div>
     ${open && html`<div class="wfold-body"><${Steps} steps=${steps.slice(0, count)} k=${k} searchHit=${searchHit} live=${inCard} /></div>`}
-  </div>${note && !inCard && html`<${Doc} onTap=${assistantTap} text=${note} width=${width} />`}`;
+  </div>${note && !inCard && html`<${Doc} onTap=${assistantTap} text=${note} width=${width} said=${last?.items[0]?.i} />`}`;
 }
 
 // What woke a turn that isn't the exchange's first. A peer message's card and a failed task's
@@ -571,7 +568,7 @@ function Replies({ segs, k, width, hitIn, fold, older = false, note = null }) {
     () => (words ? { open: gist(words)?.open || words, close: "" } : older && newest ? briefOf(answer, newest) : null),
     [words, older, newest?.reply],
   );
-  const [open, setOpen] = useOpen(reportFold(k), folds && hitIn(note ? [note] : segs.flatMap((sg) => sg.body)));
+  const [open, setOpen] = useOpen(reportFold(k), folds && hitIn(segs.flatMap((sg) => sg.body)));
   const whole = useReadWhole(k, folds, at) && !note;
   const folded = !!brief && !open && !whole;
   const held = useRef(/** @type {{ edge: "start" | "end", top: number } | null} */ (null));
@@ -700,14 +697,12 @@ export function Thread({
         if (lastStamp !== undefined) prevAt = lastStamp;
         const pi = ex.prompt ? ex.prompt.i : -1;
         const promptHit = searchHit?.index === pi;
-        // While the copy is a tail slice, offer no rewind: the floor it would set is an
-        // absolute index, wrong the moment the full branch replaces the slice.
         const prompt =
           ex.prompt &&
           withMatch(
             brief && n === 0
               ? brief(ex.prompt.turn)
-              : html`<${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} said=${`p${pi}`} />`,
+              : html`<${Turn} turn=${ex.prompt.turn} i=${pi} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} />`,
             promptHit && searchHit,
             "prompt",
           );

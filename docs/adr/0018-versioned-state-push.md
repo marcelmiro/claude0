@@ -1,7 +1,7 @@
 # 18. The bridge pushes versioned state, not doorbells
 
 Date: 2026-08-19
-Status: accepted; amended 2026-10-03 (subscribe declares the held rev); amended 2026-12-07 (an append starts at the first changed turn, not only the last — a snapshot only when the held state is unknown); amended 2026-12-14 (a `?rev=` GET that opts in with `delta=1` answers with the same append when the bridge still remembers the held rev); amended 2026-12-29 (the client sends back hashes of what it holds, `marks`, so the bridge remembers no revs); amended 2027-01-01 (a rewind is a new rev)
+Status: accepted; amended 2026-10-03 (subscribe declares the held rev); amended 2026-12-07 (an append starts at the first changed turn, not only the last — a snapshot only when the held state is unknown); amended 2026-12-14 (a `?rev=` GET that opts in with `delta=1` answers with the same append when the bridge still remembers the held rev); amended 2026-12-29 (the client sends back hashes of what it holds, `marks`, so the bridge remembers no revs); amended 2026-12-30 (after the first list, a `sessions` event carries only the rows that changed); amended 2027-01-01 (a rewind is a new rev)
 
 How the stream, subscriptions, the transcript payload and session opening work is in
 [docs/sync.md](../sync.md).

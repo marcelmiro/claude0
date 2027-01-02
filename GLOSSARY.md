@@ -15,7 +15,7 @@ The inbox pane at the left of every tmux window — the desk surface. It also se
 _Avoid_: TUI (the retired full-screen app), panel
 
 **Portkey**:
-The phone web app (installed PWA) served by the bridge. Portkey is the client surface; the _bridge_ is the HTTP server process behind it — a change can touch one without the other.
+The web app for iPhone, iPad and Mac (installed PWA) served by the bridge. Portkey is the client surface; the _bridge_ is the HTTP server process behind it — a change can touch one without the other.
 _Avoid_: mobile app, web app, phone UI, bridge (when the client is meant)
 
 **Dev bridge**:

@@ -250,7 +250,7 @@ export function Detail() {
     setWinGrown((n) => n + 1);
   }
   // Growth rewrites scrollTop to keep the reader's place, which would stop a fling or cut short a
-  // prev-prompt smooth scroll.
+  // key's smooth scroll.
   const lastScrollAt = useRef(0);
   function showEarlier() {
     const quiet = Date.now() - lastScrollAt.current;
@@ -308,7 +308,7 @@ export function Detail() {
   // watcher's pushes don't arrive, only this poll moves the thread on.
   const sendsInFlight = pendingSends.value.length + pendingImageSends.value.length;
   const queuedCount = (t && t.queuedPending && t.queuedPending.length) || 0;
-  // A poll re-downloads the whole changed thread, so it runs only while pushes are quiet.
+  // It asks only for what the pushes carry, so it runs only while they are quiet.
   useEffect(() => {
     if (sendsInFlight === 0 && queuedCount === 0) return;
     const iv = setInterval(() => {
@@ -575,13 +575,13 @@ export function Detail() {
     if (filling && el.scrollTop < FILL_ABOVE) fill();
   });
 
-  // The thread also changes size without a Detail render: the changes card's fetch landing (its first
-  // element is a new child, so no observed box resizes), an image decoding, the dock growing.
+  // The thread also changes size without a Detail render: the skeleton coming after its 300ms (a new
+  // child, so no observed box resizes), a fold opening, an image decoding, the dock growing.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    // Only a height change re-pins: the working row's dots change its width several times a second,
-    // which would pull back a reader still inside the 80px follow slack.
+    // Only a height change re-pins: any other would pull back a reader still inside the 80px follow
+    // slack.
     let size = "";
     const pin = () => {
       const now = `${el.scrollHeight} ${el.clientHeight}`;
@@ -610,7 +610,7 @@ export function Detail() {
         el.scrollTop = el.scrollHeight;
         if (prev) prev.top = el.scrollTop; // the pin's own scroll isn't the reader moving
       } else if (prev?.card && !prev.moved && !prev.matched) {
-        // File and PR counts can arrive after a tall decision card was positioned.
+        // What is above a tall decision card can still grow after the card was positioned.
         el.scrollTop = topIn(el, prev.card) - topInset(el);
         prev.top = el.scrollTop;
       } else holdPlace(el);
@@ -671,7 +671,7 @@ export function Detail() {
   const repo =
     session &&
     html`<span class="navrepo">${session.repo === "~" ? "home" : session.repo}</span>${away && html`<span class="navaway">${awayState(session)}</span>`}`;
-  // It says nothing until a third is used; from 40% on, a long session is worth ending or compacting.
+  // It says nothing until 30% is used; from 40% on, a long session is worth ending or compacting.
   const context =
     percent != null &&
     percent >= CONTEXT_WARN &&

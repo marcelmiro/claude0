@@ -259,7 +259,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     steps.push(run("swap", "sudo", `creating ${ctx.swapGb}G swapfile`, commands));
   }
 
-  // Morning snooze wakes (`wakeAt`, inbox-model.ts) and shown times use the host's local time.
+  // Morning snooze wakes (`wakeAt`, shared/wake-abs.js) and shown times use the host's local time.
   if (!state.systemd || state.timezone === null) {
     steps.push(blocked("timezone", "sudo", "no timedatectl/systemd — skipping timezone"));
   } else if (state.timezone === ctx.tz) {
@@ -398,6 +398,7 @@ function guidedStops(state: SystemState, ctx: ProvisionContext): string[] {
   if (!state.tailscaleUp) {
     todos.push(
       "Tailscale join:     sudo tailscale up --ssh --hostname=<name> --authkey=<pre-tagged key>   (tag at JOIN time or key expiry stays on)",
+      "Portkey address:    claude0 setup --role host   (again, once Tailscale is joined: it then serves Portkey)",
     );
   }
   const lines: string[] = [];
@@ -407,7 +408,7 @@ function guidedStops(state: SystemState, ctx: ProvisionContext): string[] {
   }
   lines.push(
     "",
-    `Client pairing: open https://<this host's tailnet name>:${ctx.bridgePort}/ on the phone and add it to the home screen.`,
+    `Client pairing: open https://<this host's tailnet name>:${ctx.bridgePort}/ on your iPhone, iPad and Mac and add it as an app (README, Portkey).`,
     "Reboot once to prove unit autostart.",
   );
   return lines;

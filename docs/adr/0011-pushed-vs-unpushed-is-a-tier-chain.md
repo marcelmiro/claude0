@@ -1,7 +1,7 @@
 # 11. Pushed vs unpushed is a chain of ranges, not a second baseline
 
 Date: 2026-07-28
-Status: accepted
+Status: accepted; amended 2026-12-30 (the list header gives the branch's size once, not the sum of the groups, and no longer states the baseline, see ADR 2)
 
 How the chain is computed and served: [docs/changed-files.md](../changed-files.md).
 
