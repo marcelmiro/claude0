@@ -9,7 +9,7 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isRecord, str } from "../core/parse";
-import { DEVICES, evaluate, launchChrome, navigate, tap, waitForSelector } from "./phone-browser";
+import { click, DEVICES, evaluate, launchChrome, navigate, tap, waitForSelector } from "./phone-browser";
 import { until } from "./sandbox";
 import { whenGone } from "./when-gone";
 
@@ -131,6 +131,30 @@ test("an old saved app says it was updated, and one tap runs the newest version,
   }
 });
 
+test("an app left on screen says it was updated, saved on the device or not", async () => {
+  const host = await startHost();
+  try {
+    const saved = await installedPhone(host.url);
+    const page = await chrome.phone(DEVICES.mac);
+    // As a dev link or a browser tab: no worker keeps the app.
+    await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `Object.defineProperty(ServiceWorkerContainer.prototype, "register", { value: () => Promise.reject(new Error("none here")) })`,
+    });
+    await navigate(page, `${host.url}/`);
+    await waitForSelector(page, ROW);
+    await host.publish("second");
+    await Promise.all([saved.handsOver(), waitForSelector(page, BANNER, "Portkey updated")]);
+    await click(page, `${BANNER} button`);
+    await until(
+      "the page to run the new version",
+      async () => (await evaluate(page, "document.documentElement?.dataset.version")) === "second",
+    );
+    await until("the notice to go", async () => !(await evaluate(page, `!!document.querySelector("${BANNER}")`)));
+  } finally {
+    await host.stop();
+  }
+});
+
 test("with the host unreachable the app opens on its last list, and connects by itself once it is back", async () => {
   const host = await startHost();
   try {
@@ -155,8 +179,11 @@ test("a notification's thread is on the phone before it is opened, whether the a
     const away = ".fgroup:not(.needs):not(.runs) .frow";
     await p.sees(away);
     const [first, second] = String(await p.run(`[...document.querySelectorAll("${away}")].map((r) => r.dataset.id).join()`)).split(",");
+    // Held, or Chrome may collect a promise nothing else has: "Promise was collected".
     const saved = (id = "") =>
-      p.run(`caches.open("claude0-transcripts").then((c) => c.match("/saved-thread/${id}")).then((r) => !!r?.headers.get("x-preloaded"))`);
+      p.run(
+        `window.held = caches.open("claude0-transcripts").then((c) => c.match("/saved-thread/${id}")).then((r) => !!r?.headers.get("x-preloaded"))`,
+      );
     const opensOffline = async (id = "") => {
       await host.down();
       await p.sees(away);
@@ -173,10 +200,10 @@ test("a notification's thread is on the phone before it is opened, whether the a
     await opensOffline(first);
     // In memory: with nothing saved, it can only be the copy handed over.
     await p.gone(OFFLINE);
-    await p.run(`import("/data.js").then((d) => d.back())`);
+    await p.run(`window.held = import("/data.js").then((d) => d.back())`);
     await p.push(second!);
     await until("the second thread to be saved", () => saved(second));
-    await p.run(`caches.delete("claude0-transcripts")`);
+    await p.run(`window.held = caches.delete("claude0-transcripts")`);
     await opensOffline(second);
   } finally {
     await host.stop();

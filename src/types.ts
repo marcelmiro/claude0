@@ -1289,9 +1289,11 @@ export interface ClientErrorRequest {
   errors: ClientError[];
 }
 
-/** `trace`: whether the host's debug.log exists, so the phone sends its caught errors. */
 export interface StreamPing {
+  /** Whether the host's debug.log exists, so the phone sends its caught errors. */
   trace: boolean;
+  /** What the bridge serves now (`shellBuild`), so a page left open learns of an update. */
+  build: string;
 }
 
 /** An error one of portkey's own catches swallowed on purpose (docs/portkey.md § Caught errors). */

@@ -2625,7 +2625,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
     // A named event, not a `:` comment, which JS can't see: the client measures stream silence by
     // it and rebuilds a zombie socket that still claims OPEN. Every 15s, since iOS drops an idle
     // background socket after ~30s.
-    stream.pushRaw(`event: ping\ndata: ${JSON.stringify({ trace: debugEnabled() } satisfies StreamPing)}\n\n`);
+    stream.pushRaw(`event: ping\ndata: ${JSON.stringify({ trace: debugEnabled(), build: shellBuild() } satisfies StreamPing)}\n\n`);
     // The goodbye beacon is the normal teardown; this catches a missed one.
     for (const deviceId of stream.staleSubscriptions(60_000)) {
       stream.subscribe(deviceId, null);

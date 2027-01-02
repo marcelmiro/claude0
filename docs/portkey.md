@@ -887,8 +887,8 @@ Only the installed bridge's app has the caching worker (`initPush` registers it 
 as installed); a browser tab always loads live code. A dev link does too, however it is opened: a
 link tapped inside the home-screen app also reads as installed, so dev bridges serve `sw-dev.js` as `/sw.js`, which removes any worker and
 its cached builds. A `--live` one serves `sw.js` with no build id instead: it takes pushes and caches
-nothing. A stopped dev link therefore fails to load instead of showing an old copy as "offline". In the
-installed app:
+nothing. A stopped dev link therefore fails to load instead of showing an old copy as "offline". A tab or a dev link still says "Portkey updated", from
+the heartbeat alone. In the installed app:
 
 | Step                                                                                                                     | Where                                     |
 | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
@@ -897,7 +897,8 @@ installed app:
 | Install all-or-nothing into `claude0-shell-<build>`, then take over and prune other builds                               | `install`/`activate` (`sw.js`)            |
 | Every launch and shell file from that cache; the network only for a file it lacks                                        | `fetch` (`sw.js`)                         |
 | Every module asked for at an address of its build (`/app.js?b=<build>`), the modules' own imports through the import map | `stampPage` (`server.ts`)                 |
-| Page build vs worker build → "Portkey updated · tap to reload"                                                           | `watchShellUpdates` (`update.js`)         |
+| Page build vs worker build → "Portkey updated · tap to reload", on every return to the app                               | `watchShellUpdates` (`update.js`)         |
+| The same while it stays on screen: the 15s heartbeat names the build the bridge serves                                   | `noteServedBuild` (`update.js`)           |
 | The tap first installs the bridge's current build (≤5s), since edits can land after the banner appeared, then reloads    | `applyUpdate` (`update.js`)               |
 | A build that never mounts (broken JS) checks for a newer worker and reloads into it                                      | inline script after `#app` (`index.html`) |
 
