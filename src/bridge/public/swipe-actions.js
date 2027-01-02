@@ -271,13 +271,19 @@ export function SwipeActions({ s }) {
     opened?.close();
     openMenu(sessions.value.find((x) => x.id === s.id) ?? s, { page: "snooze" });
   };
+  // What would lose work is held in the menu, as everywhere.
+  const archive = () => {
+    if (archived || !losesWork(row.current)) return leave.current(archived);
+    opened?.close();
+    openMenu(row.current);
+  };
   const button = (/** @type {string} */ word, /** @type {string} */ icon, /** @type {() => void} */ onClick, last = false) =>
     html`<button class=${last ? "last" : ""} onClick=${onClick}><${Icon} name=${icon} size=${20} stroke=${1.8} /><span>${word}</span></button>`;
   return html`<div class="swipe-acts" ref=${ref}>${
     shown &&
     !off && [
       !archived && (parked ? button("Restore", "restore", () => leave.current(true)) : button("Snooze", "snooze", snooze)),
-      button(archived ? "Restore" : "Archive", archived ? "restore" : "archive", () => leave.current(archived), true),
+      button(archived ? "Restore" : "Archive", archived ? "restore" : "archive", archive, true),
     ]
   }</div>`;
 }

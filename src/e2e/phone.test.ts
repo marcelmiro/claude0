@@ -1134,9 +1134,11 @@ scenario("a swipe on the header snoozes; one on a session at work never archives
   await p.sees('[aria-label="Stop Claude"]');
   await p.swipe(".navbar", -300);
   await p.sees(".navbar .swipe-acts button", "Archive");
-  expect((await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n")).toContain(s.pane);
   await Bun.sleep(300);
-  await p.tap(".navbar .swipe-acts button", "Snooze");
+  await p.tap(".navbar .swipe-acts button", "Archive");
+  await p.sees(".pm-row", "Archive"); // the menu's, which has to be held
+  expect((await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n")).toContain(s.pane);
+  await p.tap(".pm-row", "Snooze");
   await p.hold(".pm-chip", "1h"); // Claude is at work
   await windowGone(s);
   await p.sees(`.fgroup.park [data-id="${s.id}"]`);
