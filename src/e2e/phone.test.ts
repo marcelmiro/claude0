@@ -1538,6 +1538,23 @@ scenario("Edit puts a message that didn't get through back in the box", async ()
   expect(await s.thread()).toEqual([]);
 });
 
+scenario("a message that didn't get through is never lost to Edit while a question covers the box", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.sees(BOX);
+  await p.signal(false);
+  await p.send(say("KEPT"));
+  await p.sees(".failed-send", "KEPT");
+  await s.message(COLOUR);
+  await p.signal(true);
+  await p.sees(".opt", "Green");
+  await p.tap(".unsent");
+  await p.sees(".pm-row", "Remove");
+  expect(await p.text(".pm-row")).not.toContain("Edit");
+  await p.tap(".pm-row", "Remove");
+  await p.gone(".failed-send");
+});
+
 scenario("a dev link keeps no worker and no cached build, even one an older branch left there", async () => {
   const cdp = await chrome.phone(DEVICES.iphone);
   await navigate(cdp, `${box.url}/manifest.json`); // same origin, before any page of the app runs

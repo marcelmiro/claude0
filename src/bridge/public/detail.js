@@ -784,6 +784,7 @@ export function Detail() {
           message=${m}
           retry=${retry}
           disabled=${blocked || readOnly || !session}
+          box=${!blocked && !readOnly}
           landed=${outgoing.arrived(m)}
         />`,
         )}`;

@@ -81,8 +81,8 @@ export function SendNotice() {
   />`;
 }
 
-/** @param {{ message: FailedMessage, retry: RetryRef, disabled: boolean, landed: boolean }} props */
-export function FailedSend({ message, retry, disabled, landed }) {
+/** @param {{ message: FailedMessage, retry: RetryRef, disabled: boolean, box: boolean, landed: boolean }} props `box`: there is a message box to edit it in */
+export function FailedSend({ message, retry, disabled, box, landed }) {
   const { text, items, reason, uncertain } = message;
   const missing = items.some((a) => !a.blob);
   /** @param {File | undefined} file @param {import("./failed-sends.js").Attachment} item */
@@ -121,7 +121,7 @@ export function FailedSend({ message, retry, disabled, landed }) {
             ? "If it did arrive, sending it again sends it twice."
             : "",
       can: [
-        ...(landed ? [{ id: "remove", key: "x", label: "Remove", run: () => forgetFailed(message) }] : []),
+        ...(landed || !box ? [{ id: "remove", key: "x", label: "Remove", run: () => forgetFailed(message) }] : []),
         ...(!landed && !missing && !blocked
           ? [
               {
@@ -132,7 +132,7 @@ export function FailedSend({ message, retry, disabled, landed }) {
               },
             ]
           : []),
-        { id: "edit", key: "e", label: "Edit", run: edit },
+        ...(box ? [{ id: "edit", key: "e", label: "Edit", run: edit }] : []),
       ],
     });
   };
