@@ -167,7 +167,7 @@ export function Pages({ pages: given, of = null }) {
 
   /** Only the page in use can be seen, touched or read out. */
   const settle = () => {
-    const els = pages.map((p) => at(p.key));
+    const els = now.current.map((p) => at(p.key)); // not `pages`: the finger's listeners keep the first render's
     els.forEach((el, i) => el?.classList.toggle("under", i < els.length - 1));
   };
   /** @param {HTMLElement} top @param {HTMLElement | undefined} under @param {number} from @param {number} to @param {() => void} done */

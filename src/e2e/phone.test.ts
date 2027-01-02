@@ -169,6 +169,27 @@ scenario("a finger to the left brings in the next session, and one to the right 
   await until("the list", async () => (await p.run(`!document.querySelector('.page[data-page^="session"]:not([inert])')`)) === true);
 });
 
+scenario("a reload with the files open, then a swipe back that stops short, leaves the thread on screen", async () => {
+  const s = await box.open();
+  await s.message(say("HERE"));
+  await s.says("assistant: HERE");
+  const p = await openOn(s);
+  await p.sees(REPLY, "HERE");
+  await p.tap('[aria-label="Session actions"]');
+  await p.tap(".pm-row", "Changed files");
+  await p.sees('.page[data-page="files"]:not([inert])');
+  await p.run("void setTimeout(() => location.reload(), 50)");
+  await until("the page to load again", async () => (await p.run("performance.getEntriesByType('navigation')[0].type")) === "reload");
+  await p.tap('.page[data-page="files"]:not([inert]) [aria-label="Back to session"]');
+  const thread = '.page[data-page^="session"]:not([inert])';
+  await p.sees(`${thread} .bubble`, "HERE");
+  await p.gone(".ghosts > *");
+  await p.swipe(`${thread} .scroll.thread`, 60);
+  await p.gone(".page.moving");
+  expect(await p.run(`getComputedStyle(document.querySelector('${thread}')).visibility`)).toBe("visible");
+  expect(await p.run(`getComputedStyle(document.querySelector('.page[data-page="home"]')).visibility`)).toBe("hidden");
+});
+
 scenario("Stop before an answer hands the message back to edit", async () => {
   const s = await box.open();
   const p = await openOn(s);
