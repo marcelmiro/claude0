@@ -17,11 +17,11 @@ import type { PrRead, SessionAsk, TranscriptRecord } from "../types";
 const askCache = new Map<string, { mtime: number; since: number | undefined; ask: SessionAsk | null }>();
 
 /** In the words a notification uses, so the two never disagree. */
-function askIn(rec: TranscriptRecord, answered: boolean): SessionAsk | null {
+function askIn(rec: TranscriptRecord, answered: Set<string>): SessionAsk | null {
   const content = rec.message?.content;
   if (!Array.isArray(content)) return null;
   for (const c of content) {
-    const open = c.type === "tool_use" && c.name === "AskUserQuestion" && !answered;
+    const open = c.type === "tool_use" && c.name === "AskUserQuestion" && !answered.has(c.id ?? "");
     const questions = open ? c.input?.questions : undefined;
     const q = Array.isArray(questions) && isRecord(questions[0]) ? str(questions[0].question) : undefined;
     if (q) return { kind: "ask", text: oneLine(q) };
@@ -41,11 +41,12 @@ export async function sessionAsk(id: string): Promise<SessionAsk | null> {
     const back = takenBack(id) && stillTakenBack(id, await liveProcessStartedAt(id)); // that reads every live Claude's file
     if (hit?.mtime === mtimeMs && hit.since === back?.since) return hit.ask;
     let ask: SessionAsk | null = null;
-    let answered = false; // a tool's result came after it: Claude waits for a question's before going on
+    const answered = new Set<string>();
     for (const line of linesNewestFirst(path)) {
-      answered ||= line.includes('"type":"tool_result"');
-      const rec = line.includes('"assistant"') || maybeInput(line) ? parseRecord(line) : null;
+      const rec = ['"assistant"', '"type":"tool_result"'].some((s) => line.includes(s)) || maybeInput(line) ? parseRecord(line) : null;
       if (!rec || rec.isSidechain) continue;
+      const content = rec.message?.content;
+      for (const c of Array.isArray(content) ? content : []) if (c.type === "tool_result" && c.tool_use_id) answered.add(c.tool_use_id);
       if (back && Date.parse(rec.timestamp ?? "") < back.since) break; // nothing since the rewind, which leaves the file as it was
       if (rec.type === "assistant" && isConversationalRecord(rec)) ask = askIn(rec, answered);
       const typed = humanInput(rec);
