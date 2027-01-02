@@ -1544,10 +1544,15 @@ scenario("a message that didn't get through is never lost to Edit while a questi
   await p.sees(BOX);
   await p.signal(false);
   await p.send(say("KEPT"));
-  await p.sees(".failed-send", "KEPT");
-  await s.message(COLOUR);
   await p.signal(true);
+  await p.sees(".unsent", "Not sent.");
+  await p.tap(".unsent");
+  await p.sees(".pm-row", "Edit");
+  await s.message(COLOUR); // under the open menu
   await p.sees(".opt", "Green");
+  await p.tap(".pm-row", "Edit");
+  await p.gone(".pm-row");
+  await p.sees(".failed-send", "KEPT");
   await p.tap(".unsent");
   await p.sees(".pm-row", "Remove");
   expect(await p.text(".pm-row")).not.toContain("Edit");

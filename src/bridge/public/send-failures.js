@@ -17,7 +17,7 @@ import { traceCatch } from "./trace.js";
 /**
  * @typedef {import("../../types").HistoryPayload} HistoryPayload
  * @typedef {import("./failed-sends.js").FailedSend} FailedMessage
- * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Send again
+ * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Send again; null while there is no message box
  */
 
 /** @param {string} sid */
@@ -81,8 +81,8 @@ export function SendNotice() {
   />`;
 }
 
-/** @param {{ message: FailedMessage, retry: RetryRef, disabled: boolean, box: boolean, landed: boolean }} props `box`: there is a message box to edit it in */
-export function FailedSend({ message, retry, disabled, box, landed }) {
+/** @param {{ message: FailedMessage, retry: RetryRef, disabled: boolean, landed: boolean }} props */
+export function FailedSend({ message, retry, disabled, landed }) {
   const { text, items, reason, uncertain } = message;
   const missing = items.some((a) => !a.blob);
   /** @param {File | undefined} file @param {import("./failed-sends.js").Attachment} item */
@@ -96,6 +96,7 @@ export function FailedSend({ message, retry, disabled, box, landed }) {
   }
   /** Back in the box, with its files, over whatever was typed since. */
   function edit() {
+    if (!retry.current) return; // a card took the box while the menu was open: the message stays where it is
     attachments.value = [...withUrls(items.flatMap((a) => (a.blob ? [{ ...a, blob: a.blob }] : []))), ...attachments.value];
     composerPrefill.value = { text, sessionId: message.sid, keepDraft: true };
     forgetFailed(message);
@@ -109,6 +110,7 @@ export function FailedSend({ message, retry, disabled, box, landed }) {
   const next = landed ? "Tap to remove it" : missing ? "Attach the file again to send it" : "Tap to try again";
   const ask = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
     if (e.target.closest("label")) return;
+    const box = !!retry.current;
     askAbout(e.currentTarget, {
       text,
       copyOnly: true,
