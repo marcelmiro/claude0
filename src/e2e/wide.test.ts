@@ -633,6 +633,7 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     await p.sees(".step");
     await p.run(`document.querySelector(".step:not(.open) .step-head")?.click()`);
     await p.sees(".step.open .tool", "echo 59");
+    await Bun.sleep(1100); // until then the opened step is held where it was
     await p.run(`document.querySelectorAll(".step.open .tool")[30].scrollIntoView({ block: "center" })`);
     await p.sees(".step-pin.on", "Sixty of them.");
     const bars = `(() => {
