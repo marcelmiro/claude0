@@ -711,13 +711,15 @@
 
       .chart { margin: 16px 0 24px; padding: 16px 12px 8px; background: var(--surface); border-radius: 12px; }
       .chart svg { display: block; overflow: visible; }
-      .chart text { font: 11px -apple-system, BlinkMacSystemFont, "Inter", sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
+      .chart text { font: 11px -apple-system, BlinkMacSystemFont, "Inter", sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums;
+        paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; } /* clear of the lines behind it */
+      .chart text.part { fill: var(--bg); font-weight: 600; stroke: none; }
       .chart text.tick { fill: var(--muted); }
       .chart .val { fill: var(--fg); font-weight: 600; }
       .chart .tap { display: none; }
       .chart g.b.on .tap { display: inline; }
       .chart svg:has(g.b.on) g.b:not(.on) :is(path, rect:not([fill="transparent"])) { opacity: 0.35; }
-      .chart svg:has(g.b.on) text.tick.x { display: none; }
+      .chart svg:has(g.b.on .tick.tap) text.tick.x { display: none; }
       .chart svg g.b.on text.tick.x { display: inline; fill: var(--fg); }
       .chart text.lab { fill: var(--muted); font-size: 12.5px; }
       .chart line.grid { stroke: var(--chart-grid); stroke-width: 1; }

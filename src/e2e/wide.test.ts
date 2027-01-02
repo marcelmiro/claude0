@@ -180,32 +180,32 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     expect((await s.thread()).slice(-2)).toEqual([`user: ${say("PONG")}`, "assistant: PONG"]);
   });
 
-  scenario("lines too close for their values show them in the legend, under the mouse or on a tap", async () => {
+  scenario("values with no room between the lines show in the legend, under the mouse or on a tap", async () => {
     const s = await box.open();
     const text =
-      "Paid passed organic.\n\n<!-- chart: line -->\n| Week | Organic | Paid |\n|---|---|---|\n| W1 | 120 | 80 |\n| W2 | 130 | 128 |\n| W3 | 150 | 200 |\n\nDone: close me";
+      "Paid passed the rest.\n\n<!-- chart: line -->\n| Week | Organic | Paid | Partner |\n|---|---|---|---|\n| W1 | 120 | 80 | 20 |\n| W2 | 130 | 128 | 126 |\n| W3 | 150 | 200 | 50 |\n\nDone: close me";
     await s.message(`Reply with exactly this text:\n${text}`);
     await s.says(`assistant: ${text}`);
     const p = await openOn(s);
-    const place = '.chart g.b[data-v="130|128"] rect';
+    const place = '.chart g.b[data-v="130|128|126"] rect';
     await p.sees(place);
     const reads = (values: string) =>
       p.is(
         `the legend to read "${values}"`,
         `[...document.querySelectorAll(".ch-legend b")].map((b) => b.textContent).join(" ") === ${JSON.stringify(values)}`,
       );
-    await reads(" ");
+    await reads("  ");
     if (mac) {
       await p.point(place);
-      await reads("130 128");
+      await reads("130 128 126");
       await p.point(BOX);
-      await reads(" ");
+      await reads("  ");
     }
     await p.tap(place); // a click keeps what the mouse showed
-    await reads("130 128");
+    await reads("130 128 126");
     if (mac) return;
     await p.tap(place);
-    await reads(" ");
+    await reads("  ");
   });
 
   scenario("Stop before an answer hands the message back to edit", async () => {

@@ -186,18 +186,22 @@ export function chartSpecs(token, hint) {
 /**
  * Null when the rows aren't spans: two number columns after the label, none ending before it starts.
  * @param {import("marked").Tokens.Table} token
- * @returns {{ spans: Span[], unit: string } | null}
+ * @returns {{ spans: Span[], unit: string, title: string } | null}
  */
-export function timelineSpec(token) {
+function timelineSpec(token) {
   const spans = token.rows.map((r) => {
     const [from, to] = [num(cellText(r[1])), num(cellText(r[2]))];
     return from && to && to.v >= from.v ? { name: cellText(r[0]), from: from.v, to: to.v } : null;
   });
   const drawn = spans.filter((s) => s !== null);
   if (drawn.length < 2 || drawn.length < spans.length || !drawn.some((s) => s.to > s.from)) return null;
-  // The unit alone: in "Start (min after 22:04)" a length is in min.
-  const unit = cellText(token.header[1]).match(/\((\S+)[^()]*\)\s*$/)?.[1] ?? "";
-  return { spans: drawn, unit };
+  // "Start (min after 22:04)": a length is in min, and the rest says when it started.
+  const title =
+    cellText(token.header[1])
+      .match(/\(([^()]+)\)\s*$/)?.[1]
+      ?.trim() ?? "";
+  const unit = title.split(/\s/)[0] ?? "";
+  return { spans: drawn, unit, title: title === unit ? "" : title };
 }
 
 /**
@@ -218,8 +222,15 @@ function tableChart(token, hint, W, inline, metrics) {
 
 /** @param {Spec} s @param {number} w */
 function chartHtml(s, w) {
+  // A unit every column repeats is said once.
+  const units = new Set(s.series.map((x) => x.name.match(/\(([^()]+)\)$/)?.[1]));
+  const shared = s.series.length > 1 && units.size === 1 ? ([...units][0] ?? "") : "";
   // chartSpecs caps a chart at the palette's four series.
-  const series = s.series.map((x, i) => ({ ...x, color: SERIES[i] ?? "currentColor" }));
+  const series = s.series.map((x, i) => ({
+    ...x,
+    name: shared ? x.name.replace(/\s*\([^()]+\)$/, "") : x.name,
+    color: SERIES[i] ?? "currentColor",
+  }));
   const only = series.length === 1 ? series[0] : undefined;
   const body = s.type === "hbar" ? hbar(s, series, w) : s.type === "line" ? line(s, series, w) : bar(s, series, w);
   // The legend doubles as the readout of hidden values (`showValues`), with room kept for them: one that wrapped as
@@ -228,7 +239,7 @@ function chartHtml(s, w) {
     body.includes("data-v") ? ` style="min-width:${Math.ceil(Math.max(...x.values.map((v) => textW(fmt(v, s.unit), 12, 600))))}px"` : "";
   const head = only
     ? `<div class="ch-title">${esc(only.name)}</div>`
-    : `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b${room(x)}></b></span>`).join("")}</div>`;
+    : `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b${room(x)}></b></span>`).join("")}${shared && `<span>in ${esc(shared)}</span>`}</div>`;
   return head + body;
 }
 
@@ -272,12 +283,12 @@ function bar(s, series, W) {
   const values = s.stacked ? totals : series.flatMap((x) => x.values);
   const fits = Math.max(...values.map((v) => textW(fmt(v, unit), 11, 600))) + 3 <= (side > 1 ? sw : slot);
   // Where a value or a label has no room, the peak and the latest keep theirs and the rest show when pointed at.
-  const hides = s.stacked || !fits || labelEvery > 1;
   const keep = new Set([totals.indexOf(Math.max(...totals)), n - 1]);
   s.x.forEach((lab, i) => {
     const x0 = left + i * slot + (slot - bw) / 2;
     const shown = fits || (side === 1 && keep.has(i)) ? "val" : "val tap";
     let marks = "";
+    let hides = !(fits || pctStack) || labelEvery > 1;
     if (s.stacked) {
       let acc = 0;
       const last = series.reduce((k, x, j) => ((x.values[i] || 0) > 0 ? j : k), -1);
@@ -290,6 +301,8 @@ function bar(s, series, W) {
             j === last
               ? `<path d="${topRounded(x0, y(acc + v), bw, h, 4)}" fill="${x.color}"/>`
               : `<rect x="${x0}" y="${y(acc + v) + 2}" width="${bw}" height="${h}" fill="${x.color}"/>`;
+        if (h >= 11 && textW(fmt(v, unit), 11, 600) + 4 <= bw) marks += T(x0 + bw / 2, y(acc + v / 2) + 4, fmt(v, unit), "middle", "part");
+        else hides ||= v > 0;
         acc += v;
       });
       if (!pctStack) marks += T(x0 + bw / 2, y(acc) - 5, fmt(acc, unit), "middle", shown);
@@ -389,33 +402,46 @@ function line(s, series, W) {
   const widest = (/** @type {string[]} */ texts, weight = 400) => Math.max(...texts.map((t) => textW(t, 11, weight)));
   const everyLabel = widest(s.x) + 12 <= slot;
   const labelled = new Set([0, Math.floor((n - 1) / 2), n - 1]);
-  // Above its point, a value needs room beside it, or a steep line crosses it, and 22px below the next series.
-  const fits =
-    widest(
-      series.flatMap((sr) => sr.values.map((v) => fmt(v, unit))),
-      600,
-    ) +
-      24 <=
-      slot &&
-    s.x.every((_, i) => {
-      const ys = series.map((sr) => y(sr.values[i] || 0)).sort((a, b) => a - b);
-      return ys.every((v, k) => k === 0 || v - (ys[k - 1] ?? 0) >= 22);
+  const value = (/** @type {Series} */ sr, /** @type {number} */ i) => sr.values[i] || 0;
+  const texts = series.flatMap((sr) => sr.values.map((v) => fmt(v, unit)));
+  // Less room beside it and a steep line would cross a value.
+  const roomy = widest(texts, 600) + 24 <= slot;
+  const only = series.length === 1 ? series[0] : undefined;
+  const peak = only ? only.values.indexOf(Math.max(...only.values)) : -1;
+  /**
+   * The baseline of each value at one place: the highest goes over its point, the lowest under its own, and one
+   * between them over its own where the next leaves it room. Null when one of them has none.
+   * @param {number} i
+   */
+  const baselines = (i) => {
+    const down = [...series].sort((a, b) => value(b, i) - value(a, i));
+    const at = down.map((sr, k) => {
+      const here = y(value(sr, i));
+      const under = k > 0 && k === down.length - 1 && here + 17 <= top + ph;
+      if (under) return here + 16;
+      const above = down[k - 1];
+      return !above || here - y(value(above, i)) >= 22 ? Math.max(11, here - 9) : null;
     });
-  const shown = fits && everyLabel;
+    return at.includes(null) ? null : new Map(down.map((sr, k) => [sr, at[k] ?? 0]));
+  };
   s.x.forEach((lab, i) => {
     // At an edge the text grows inward, so it stays on the figure.
     const inward = (/** @type {number} */ w) => (x(i) - w / 2 < 0 ? "start" : x(i) + w / 2 > W ? "end" : "middle");
-    let marks = shown ? "" : `<line x1="${x(i)}" x2="${x(i)}" y1="${top}" y2="${top + ph}" class="grid tap"/>`;
-    for (const sr of series)
-      marks += `<circle cx="${x(i)}" cy="${y(sr.values[i] || 0)}" r="${fits ? 3 : 4}" fill="${sr.color}" class="${fits ? "" : "tap"}"/>`;
-    // With several series and no room for values, the legend reads them out.
-    for (const sr of fits || series.length === 1 ? series : []) {
-      if (i === n - 1) break;
-      const text = fmt(sr.values[i] || 0, unit);
-      marks += T(x(i), Math.max(11, y(sr.values[i] || 0) - 9), text, inward(textW(text, 11, 600)), fits ? "val" : "val tap");
+    const last = i === n - 1; // its values stand at the end of the lines
+    const places = last ? null : baselines(i);
+    const shown = last || (!!places && (roomy || i === peak));
+    const hides = !shown || !(everyLabel || labelled.has(i));
+    let marks = hides ? `<line x1="${x(i)}" x2="${x(i)}" y1="${top}" y2="${top + ph}" class="grid tap"/>` : "";
+    for (const sr of series) {
+      const v = value(sr, i);
+      marks += `<circle cx="${x(i)}" cy="${y(v)}" r="${shown ? 3 : 4}" fill="${sr.color}" class="${shown ? "" : "tap"}"/>`;
+      // Where several have no room, the legend reads them out.
+      const base = places?.get(sr) ?? (only && Math.max(11, y(v) - 9));
+      if (!last && base && (shown || only))
+        marks += T(x(i), base, fmt(v, unit), inward(textW(fmt(v, unit), 11, 600)), shown ? "val" : "val tap");
     }
     marks += T(x(i), H - 6, lab, inward(textW(lab, 11)), everyLabel || labelled.has(i) ? "tick x" : "tick x tap");
-    g += shown ? `<g>${marks}</g>` : pointable(series, i, unit, x(i) - slot / 2, top, slot, ph, marks);
+    g += hides ? pointable(series, i, unit, x(i) - slot / 2, top, slot, ph, marks) : `<g>${marks}</g>`;
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
 }
@@ -427,7 +453,7 @@ function line(s, series, W) {
  */
 function timelineSvg(spec, W) {
   if (!spec) return null;
-  const { spans, unit } = spec;
+  const { spans, unit, title } = spec;
   const end = Math.max(...spans.map((s) => s.to)),
     start = Math.min(...spans.map((s) => s.from));
   const { ticks: steps } = scale(end - start, 4);
@@ -452,7 +478,8 @@ function timelineSvg(spec, W) {
     g += `<text x="${past ? W : x(s.from)}" y="${y0 + 12}" text-anchor="${past ? "end" : "start"}" class="lab">${esc(name)}<tspan class="val" dx="6">${esc(long)}</tspan></text>`;
     g += `<rect x="${x(s.from)}" y="${y0 + 17}" width="${Math.max(2, x(s.to) - x(s.from))}" height="10" fill="${SERIES[0]}" rx="4"/>`;
   });
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
+  const head = title ? `<div class="ch-title">${esc(title)}</div>` : "";
+  return `${head}<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
 }
 
 /** @param {EventTarget | null} at @returns {Element | null} */
@@ -483,10 +510,14 @@ export function chartHover(e) {
   hovered = place;
 }
 
-/** True when the tap was on a place with hidden values. @param {MouseEvent} e */
+/** True when the tap showed or hid values. @param {MouseEvent} e */
 export function chartTap(e) {
   const place = pointed(e.target);
-  if (!place) return false;
+  if (!place) {
+    const on = e.target instanceof Element ? e.target.closest(".chart svg")?.querySelector("g.b.on") : null;
+    if (on) showValues(on, false);
+    return !!on;
+  }
   if (place !== hovered) showValues(place, !place.classList.contains("on"));
   return true;
 }
