@@ -53,8 +53,9 @@ export function confirmSends() {
   const ask = async () => {
     if (asking || document.hidden) return;
     asking = true;
+    const asked = unsure();
     let again = false;
-    for (const m of unsure()) {
+    for (const m of asked) {
       try {
         again = (await confirmSend(m)) || again;
       } catch (err) {
@@ -64,7 +65,8 @@ export function confirmSends() {
     }
     asking = false;
     clearTimeout(timer);
-    if (again && unsure().length) timer = setTimeout(() => void ask(), AGAIN_MS);
+    const since = unsure().some((m) => !asked.includes(m)); // one lost while these were asked about
+    if ((again || since) && unsure().length) timer = setTimeout(() => void ask(), AGAIN_MS);
   };
   effect(() => {
     if (!unsure().length || !connected.value) return;
