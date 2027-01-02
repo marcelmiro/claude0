@@ -5,7 +5,7 @@
  */
 import { classifyTransition } from "./notifications";
 import { resolveTranscriptPath } from "./last-turn";
-import { type ScriptWaitEntry, liveScriptTasks } from "./script-wait";
+import type { liveScriptTasks, ScriptWaitEntry } from "./script-wait";
 import { hasParkedJob, liveProcessStartedAt } from "./session-state";
 import { hasOwnWait, holdsAlert, readTurnEnd } from "./turn-hold";
 import { loadViewing } from "./viewing";
@@ -24,15 +24,16 @@ export async function readTurn(sid: string) {
 export const holdsTurnEnd = async (sid: string, live: Live): Promise<boolean> =>
   (await ownWait(sid, live)) && !(await hasParkedJob(sid)) && holdsAlert(await readTurn(sid), true);
 
-/** When it came up (epoch ms), or null for none. `seen`: what the monitor last saved for the pane. */
+/** When it came up (epoch ms), or null for none. `seen`: what the monitor last saved for the pane. `scripts`: one probe for every session a caller asks about. */
 export async function attentionNow(
   seen: SessionNotificationState | undefined,
   now: { id: string; paneId: string; status: SessionStatus },
+  scripts: () => ReturnType<typeof liveScriptTasks>,
 ): Promise<number | null> {
   if (!seen || now.status === "running") return null; // running again: it was answered
   if (seen.needsAttention) return seen.lastTransition ?? 0;
   const change = classifyTransition(seen.status, now.status);
   if (change === "none" || loadViewing()?.pane === now.paneId) return null;
-  if (change === "turnComplete" && (await holdsTurnEnd(now.id, (await liveScriptTasks([now.id])).get(now.id)))) return null;
+  if (change === "turnComplete" && (await holdsTurnEnd(now.id, (await scripts()).get(now.id)))) return null;
   return Date.now();
 }

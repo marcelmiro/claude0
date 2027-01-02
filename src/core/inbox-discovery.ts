@@ -8,7 +8,7 @@ import { loadNameCache, getSessionName, nameOrder } from "./names";
 import { disambiguateByRepo, snippet } from "./session-label";
 import { branchPullRequest, repoSlug } from "./pull-request";
 import { scanEditDir, workPullRequest } from "./edit-dir";
-import { detectScriptWaits, type ScriptWait } from "./script-wait";
+import { detectScriptWaits, liveScriptTasks, type ScriptWait } from "./script-wait";
 import { readLastInputAt, readLastPromptAt, resolveTranscriptPath } from "./last-turn";
 import { sessionPendingToolCall, typedPromptAfter } from "./hook-events";
 import { attentionNow } from "./attention";
@@ -41,6 +41,8 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // turn whose last words say so (`handsBack`).
   const readyIds = sessions.filter((s) => s.tmuxPane && s.status === "ready").map((s) => s.id);
   const scriptWaits = readyIds.length ? await detectScriptWaits(readyIds) : new Map<string, ScriptWait>();
+  let probed: ReturnType<typeof liveScriptTasks> | undefined;
+  const scripts = () => (probed ??= liveScriptTasks(readyIds));
   const now = Date.now();
   // ⚡ is the monitor's own flag, so the sidebar, the window name and portkey clear together.
   const state = await loadState();
@@ -105,6 +107,8 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     // An open question outranks the coarse status, as in the bridge's pendingKind, so the two
     // inboxes agree on the row's reason.
     const pending = sessionPendingToolCall(s.id, parkedJobs);
+    const seen = state.sessions[s.tmuxPane.paneId];
+    const wants = (await attentionNow(seen, { id: s.id, paneId: s.tmuxPane.paneId, status: s.status }, scripts)) !== null;
     const row: LiveRow = {
       id: s.id,
       repo: s.repo,
@@ -120,9 +124,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       scriptSince: undefined, // set below while a wait is live
       runFrom: eff === "running" ? (p?.runFrom ?? since) : eff === "waiting" ? p?.runFrom : undefined,
       fromSnooze: p?.fromSnooze,
-      unread:
-        (await attentionNow(state.sessions[s.tmuxPane.paneId], { id: s.id, paneId: s.tmuxPane.paneId, status: s.status })) !== null ||
-        undefined,
+      unread: wants || undefined,
       real: {
         paneId: s.tmuxPane.paneId,
         target: `${s.tmuxPane.sessionName}:${s.tmuxPane.windowIndex}`,

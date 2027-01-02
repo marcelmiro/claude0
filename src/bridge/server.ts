@@ -114,6 +114,8 @@ import {
 } from "../core/names";
 import { buildSessionLabel, disambiguateByRepo, snippet } from "../core/session-label";
 import { attentionNow } from "../core/attention";
+import { classifyTransition } from "../core/notifications";
+import { liveScriptTasks } from "../core/script-wait";
 import { loadState, markRead, updateState } from "../core/state";
 import { InboxStore } from "../core/inbox-store";
 import { decideHandoff, pendingHandoff } from "../core/handoff";
@@ -772,6 +774,8 @@ function projectSession(
 /** Pane ids: those that want their owner, those whose turn-end alert the monitor holds, and since when. */
 async function attentionPanes(sessions: Session[]): Promise<{ unread: Set<string>; held: Set<string>; since: Map<string, number> }> {
   const state = await loadState();
+  let probed: ReturnType<typeof liveScriptTasks> | undefined;
+  const scripts = () => (probed ??= liveScriptTasks(sessions.filter((s) => s.status === "ready").map((s) => s.id)));
   const unread = new Set<string>();
   const held = new Set<string>();
   const since = new Map<string, number>();
@@ -780,7 +784,7 @@ async function attentionPanes(sessions: Session[]): Promise<{ unread: Set<string
       if (!tmuxPane) return;
       const { paneId } = tmuxPane;
       const st = state.sessions[paneId];
-      const wants = await attentionNow(st, { id, paneId, status });
+      const wants = await attentionNow(st, { id, paneId, status }, scripts);
       if (wants !== null) unread.add(paneId);
       if (st?.held) held.add(paneId);
       const at = st?.held?.since ?? wants ?? st?.lastTransition;
@@ -803,10 +807,9 @@ async function markSessionRead(sessionId: string): Promise<void> {
   for (const until = Date.now() + 5000; ; await Bun.sleep(200)) {
     const state = updateState(({ sessions }) => (cleared = markRead(sessions[paneId])));
     if (cleared) return kickSessionsPush(sessionId);
+    const seen = (state ?? (await loadState())).sessions[paneId];
     const status = lastDiscovered?.find((s) => s.id === sessionId)?.status;
-    const comes =
-      status && (await attentionNow((state ?? (await loadState())).sessions[paneId], { id: sessionId, paneId, status })) !== null;
-    if (!comes || Date.now() > until) return;
+    if (!seen || !status || classifyTransition(seen.status, status) === "none" || Date.now() > until) return;
   }
 }
 
