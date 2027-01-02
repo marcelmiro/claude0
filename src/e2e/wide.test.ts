@@ -1686,6 +1686,7 @@ describe("the keyboard, on a Mac", () => {
       const filler = Array.from({ length: 30 }, (_, i) => text("Line " + i)).map((b) => b.text).join("\\n\\n");
       const mine = { ...transcript.value, turns: [
         { role: "user", at, content: [text("no pelican here")] },
+        { role: "user", at, content: [text("[Request interrupted by user for tool use]")] },
         does(text("Looking at the birds.")), does(run("one", "true", "Count them")), does(run("two", "ls pelican; ls pelican", "List them")),
         does(text("Counted.\\n\\n" + filler)),
         { role: "user", at, queued: true, teammate: [{ id: "helper", summary: "", body: "All done.\\n\\nI saw a **peli**can." }] },
@@ -1703,7 +1704,10 @@ describe("the keyboard, on a Mac", () => {
         what,
         `${now}?.toString() === "pelican" && !!${now}.startContainer.parentElement.closest("${where}") && (() => { const r = ${now}.getBoundingClientRect(); return r.height > 0 && r.top > 60 && r.bottom < innerHeight - 80; })()`,
       );
-    await p.press("Meta+f", '"pelican');
+    await p.press("Meta+f", '"interrupted');
+    await p.sees(".find-at", "None"); // it reads "You stopped Claude here"
+    await p.run(`document.querySelector(".findcard input").select()`);
+    await p.press('"pelican');
     await p.sees(".find-at", "1 of 3"); // the message first, before what was run
     await litIn("the message", ".bubble.user");
     await p.press("Shift+Enter");

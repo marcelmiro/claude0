@@ -8,7 +8,7 @@ import { stripAttachmentPrefix } from "/message-text.js";
 import { md } from "./markup.js";
 import { FOLDS, underBox } from "./reading-position.js";
 import { anchorFold, diffView, filesView, foldAnchor, openSubagent, selectedId, showAgents, transcript } from "./state.js";
-import { callParts, isIdlePing, isPromptTurn } from "./transcript.js";
+import { callParts, isIdlePing, isPromptTurn, turnMarkerText } from "./transcript.js";
 
 /**
  * @typedef {import("./exchanges.js").Item} Item
@@ -38,7 +38,7 @@ function asShown(markdown) {
 }
 /** What `Turn` (turn.js) draws of one. @param {Item} it @returns {Said[]} */
 function turnSaid({ turn, i }) {
-  if (turn.compactSummary) return [];
+  if (turn.compactSummary || turnMarkerText(turn)) return [];
   const own =
     turn.command ?? turn.taskNotice ?? (turn.bash && [turn.bash.command, turn.bash.stdout, turn.bash.stderr].filter(Boolean).join("\n"));
   if (own) return [{ draws: i, mark: `t${i}`, raw: own }];
