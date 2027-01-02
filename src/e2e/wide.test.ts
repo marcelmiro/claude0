@@ -855,9 +855,14 @@ describe("the keyboard, on a Mac", () => {
     await p.sees(".toast", "You were typing");
     expect(await p.run(`!!document.querySelector(".btn-allow")`)).toBe(true);
     await Bun.sleep(900);
+    await p.press("Meta+Enter"); // it sends a message, and allows nothing
+    await Bun.sleep(300);
+    expect(box.files(box.paths.project)).not.toContain(file);
     await p.press("y");
     await p.sees(REPLY, "Done.");
     expect(box.files(box.paths.project)).toContain(file);
+    await p.press("Space", "Meta+Enter"); // the draft waited in the box
+    await p.sees(".bubble.user", "and then");
   });
 
   scenario("a destructive command takes a held y", async () => {

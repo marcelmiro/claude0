@@ -731,7 +731,7 @@ function commandKey(e) {
     case "c":
       return copyHighlighted();
     case "enter":
-      return pressCard(".btn-allow", e) || pressCard(".opt-submit:not(:disabled)", e);
+      return pressCard(".opt-submit:not(:disabled)", e); // Allow and Start are y's: here it may be a message going out
   }
   return false;
 }
@@ -782,7 +782,7 @@ function strayTyping(e) {
   }
   const typing = Date.now() - typedAt < TYPING_MS;
   const midway = typedIn?.sid === selectedId.value && !!typedIn.box.value.trim();
-  if ((typing || midway) && !e.metaKey && !e.ctrlKey && (e.key.length === 1 || e.key === "Enter")) {
+  if ((typing || midway) && (e.key === "Enter" || (e.key.length === 1 && !e.metaKey && !e.ctrlKey))) {
     if (!typing) notify("You were typing. Press it again to answer");
     typedAt = Date.now();
     typedIn = null;
