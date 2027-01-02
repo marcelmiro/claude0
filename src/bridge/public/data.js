@@ -1066,10 +1066,11 @@ async function prefetchTranscript(s) {
   }
 }
 
-const AHEAD_TURNS = 20; // what an open draws first (detail.js)
+/** How many turns an open draws before the rest. */
+export const THREAD_WINDOW_FIRST = 20;
 /** Its replies as HTML, which `md` keeps: with nothing rendered yet that is half of what an open takes. @param {TranscriptPayload} data */
 function renderAhead(data) {
-  for (const turn of data.turns.slice(-AHEAD_TURNS)) {
+  for (const turn of data.turns.slice(-THREAD_WINDOW_FIRST)) {
     const last = turn.role === "assistant" ? turn.content?.at(-1) : null;
     if (last?.type === "text") setTimeout(() => md(last.text, docWidth())); // each on its own, between two frames
   }
