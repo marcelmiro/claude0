@@ -155,7 +155,8 @@ export async function startSandbox() {
         const said = (Array.isArray(turns) ? turns.filter(isRecord) : []).findLast(
           (t) => t.role === "user" && JSON.stringify(t.content).includes(JSON.stringify(text)),
         );
-        return String(said?.at);
+        if (typeof said?.at !== "string") throw new Error(`no message says "${text}"; the thread:\n${(await session.thread()).join("\n")}`);
+        return said.at;
       },
       /** To before the newest message, which says `text`; `expected` is what the page thinks it says. */
       rewind: async (text: string, expected = text) =>
