@@ -8,6 +8,7 @@ import { refreshRepos } from "./repos.js";
 import { DEVICE_ID, foregroundAt, hiddenAt, linkAnswered, markWait, NO_RESPONSE, noteForeground, startWait, traceNet } from "./net.js";
 import { bridgeBody, bridgeJson, pageBuild } from "./bridge-json.js";
 import { setTracing, traceCatch } from "./trace.js";
+import { noteServedBuild } from "./update.js";
 import {
   applySessionsPush,
   applyTranscriptPush,
@@ -126,6 +127,9 @@ export function connectStream() {
       /** @type {StreamPing} */
       const ping = bridgeBody(e.data);
       setTracing(ping.trace === true);
+      noteServedBuild(ping.build).catch((err) => {
+        traceCatch(err);
+      });
     } catch (err) {
       traceCatch(err);
     }
