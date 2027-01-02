@@ -2,7 +2,15 @@ import { beforeEach, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EVENTS_DIR } from "./hook-events";
-import { commandConfirmation, contextWindow, isEffortArg, isModelArg, parseStatusline, readPaneStatusline } from "./model-effort";
+import {
+  commandConfirmation,
+  contextWindow,
+  isEffortArg,
+  isModelArg,
+  parseStatusline,
+  readPaneStatusline,
+  stepModelEffort,
+} from "./model-effort";
 import { RULE, box, screen } from "../../test/helpers/claude-screen";
 import { fixture } from "../../test/helpers/fixture";
 
@@ -37,9 +45,23 @@ test.each<[string, string, ReturnType<typeof parseStatusline>]>([
   ["Fable, no effort", "• b • Fable 5.2", { model: "fable" }],
   ["a branch ending in an effort's name", "12.3k/200k (6%) • feat/high • Haiku 4.5", { model: "haiku" }],
   ["a branch that is one", "0/1k (0%) • high • Opus 5.6 • max", { model: "opus[1m]", effort: "max" }],
+  ["cut off in the model", "180.1k/1000k (18%) • feat/portkey • Opus 5…", {}],
+  ["cut off in the effort", "12.3k/200k (6%) • main • Opus 5.6 • hi…", { model: "opus[1m]" }],
   ["another statusline", "some unrelated text with no bullets", {}],
 ])("parseStatusline: %s", (_, line, shown) => {
   expect(parseStatusline(line)).toStrictEqual(shown);
+});
+
+test.each<[string, string | undefined, string | undefined, ReturnType<typeof stepModelEffort>]>([
+  ["the current Opus", "claude-opus-5-6", "high", { model: "opus[1m]", effort: "high" }],
+  ["an older Opus", "claude-opus-5-5", "medium", { model: "claude-opus-5-5", effort: "medium" }],
+  ["an Opus with a date", "claude-opus-4-20250514", undefined, { model: "claude-opus-4" }],
+  ["Haiku, no effort", "claude-haiku-4-5-20251001", undefined, { model: "haiku" }],
+  ["neither", undefined, undefined, {}],
+])("stepModelEffort: %s", (_, model, level, shown) => {
+  const step = { session_id: "me", hook_event_name: "Stop", logged_at: 1, model, effort: level && { level } };
+  writeFileSync(join(EVENTS_DIR, "me.jsonl"), JSON.stringify(step) + "\n");
+  expect(stepModelEffort("me")).toStrictEqual(shown);
 });
 
 test("readPaneStatusline: anchors on a 1M-sized token fragment", async () => {
@@ -101,6 +123,6 @@ test.each<[string, Parameters<typeof commandConfirmation>, string | null]>([
 });
 
 test("only a listed model or effort is typed into a pane", () => {
-  expect(["opus[1m]", "default", "opus ", "gpt4", ""].filter(isModelArg)).toEqual(["opus[1m]", "default"]);
+  expect(["opus[1m]", "default", "opus ", "gpt4", ""].filter(isModelArg)).toEqual(["opus[1m]"]);
   expect(["max", "ultracode", "extreme", ""].filter(isEffortArg)).toEqual(["max", "ultracode"]);
 });

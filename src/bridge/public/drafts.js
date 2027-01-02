@@ -1,4 +1,4 @@
-/** What is left unsent in each session's composer, kept in localStorage: the text, and the Mac draft it copied. */
+/** What is left unsent in each session's composer: the text in localStorage, the files in a cache of their own. */
 import { traceCatch } from "./trace.js";
 
 // Drafts survive leaving the thread, a reload and iOS evicting the app. Saved from syncHasText, which
@@ -9,59 +9,18 @@ export function readDrafts() {
   /** @type {Record<string, { text: string, at: number }>} */
   const drafts = {};
   try {
-    for (const [sid, d] of storedEntries(DRAFTS_KEY))
+    /** @type {unknown} */
+    const stored = JSON.parse(localStorage.getItem(DRAFTS_KEY) || "null");
+    if (!stored || typeof stored !== "object") return drafts;
+    /** @type {[string, unknown][]} */
+    const entries = Object.entries(stored);
+    for (const [sid, d] of entries)
       if (d && typeof d === "object" && "text" in d && typeof d.text === "string" && "at" in d && typeof d.at === "number")
         drafts[sid] = { text: d.text, at: d.at };
   } catch (err) {
     traceCatch(err);
   }
   return drafts;
-}
-/**
- * Each value is unchecked.
- * @param {string} key
- * @returns {[string, unknown][]}
- */
-function storedEntries(key) {
-  const v = JSON.parse(localStorage.getItem(key) || "null");
-  return v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : [];
-}
-// Session id → the Mac draft text "use" copied into its composer. The Mac-draft row stays hidden for
-// that text until the user empties the composer or the Mac draft changes, and a send carries it as
-// `usedDraft` so the bridge cuts the Mac copy instead of stashing it.
-const MAC_USED_KEY = "claude0-mac-used";
-// Session id → a sent copy, which hides the row until the stream shows the Mac's box without it. Out
-// here so it survives a composer remount during the request.
-/** @type {Map<string | null, string>} */
-export const sentMacUsed = new Map();
-/** @returns {Record<string, string>} */
-export function readMacUsed() {
-  /** @type {Record<string, string>} */
-  const used = {};
-  try {
-    for (const [sid, text] of storedEntries(MAC_USED_KEY)) if (typeof text === "string") used[sid] = text;
-  } catch (err) {
-    traceCatch(err);
-  }
-  return used;
-}
-// Whitespace-free, because the bridge infers a draft's line breaks from the pane's width
-// (`draftText`): a resized pane re-reads the same draft differently.
-/** @param {string} a @param {string} b */
-export function sameDraftText(a, b) {
-  return a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
-}
-/** @param {string | null} sid @param {string} text */
-export function setMacUsed(sid, text) {
-  if (!sid) return;
-  try {
-    const used = readMacUsed();
-    if (text) used[sid] = text;
-    else delete used[sid];
-    localStorage.setItem(MAC_USED_KEY, JSON.stringify(used));
-  } catch (err) {
-    traceCatch(err);
-  }
 }
 /** @param {string | null} sid @param {string} text */
 export function saveDraft(sid, text) {
@@ -82,3 +41,54 @@ export function saveDraft(sid, text) {
 
 /** @param {string} text @param {string} [typed] */
 export const above = (text, typed = "") => (typed.trim() ? text + "\n\n" + typed : text);
+
+const FILES_CACHE = "claude0-draft-files"; // never "claude0-shell-*": sw.js prunes those on update
+const FILES_TTL_MS = 7 * 24 * 60 * 60_000;
+const filesOf = (/** @type {string} */ sid) => `/draft-files/${encodeURIComponent(sid)}/`;
+const filesStore = () => (typeof caches === "undefined" ? null : caches.open(FILES_CACHE));
+/** @param {string} sid @returns {Promise<import("./failed-sends.js").HeldAttachment[]>} */
+export async function readDraftFiles(sid) {
+  try {
+    const store = await filesStore();
+    const mine = (await store?.keys())?.filter((r) => new URL(r.url).pathname.startsWith(filesOf(sid))) ?? [];
+    mine.sort((a, b) => a.url.localeCompare(b.url));
+    const found = await Promise.all(
+      mine.map(async (r) => {
+        const kept = await store?.match(r);
+        const name = decodeURIComponent(kept?.headers.get("x-name") ?? "");
+        const kind = kept?.headers.get("x-kind") === "file" ? /** @type {const} */ ("file") : /** @type {const} */ ("image");
+        return kept ? [{ kind, name, blob: await kept.blob() }] : [];
+      }),
+    );
+    return found.flat();
+  } catch (err) {
+    traceCatch(err);
+    return [];
+  }
+}
+/** One write at a time: two at once would leave a mix. */
+let writing = Promise.resolve();
+/** @param {string} sid @param {import("./failed-sends.js").HeldAttachment[]} items */
+export function saveDraftFiles(sid, items) {
+  writing = writing.then(async () => {
+    try {
+      const store = await filesStore();
+      if (!store) return;
+      for (const r of await store.keys()) {
+        const old = Date.now() - Number((await store.match(r))?.headers.get("x-saved-at")) > FILES_TTL_MS;
+        if (old || new URL(r.url).pathname.startsWith(filesOf(sid))) await store.delete(r);
+      }
+      for (const [i, { kind, name, blob }] of items.entries()) {
+        const headers = {
+          "content-type": blob.type || "application/octet-stream",
+          "x-kind": kind,
+          "x-name": encodeURIComponent(name),
+          "x-saved-at": String(Date.now()),
+        };
+        await store.put(filesOf(sid) + String(i).padStart(3, "0"), new Response(blob, { headers }));
+      }
+    } catch (err) {
+      traceCatch(err); // storage is full or refused: they stay for as long as the page does
+    }
+  });
+}

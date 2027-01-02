@@ -21,8 +21,12 @@ const el = (fake: object) => fake as unknown as HTMLElement;
 const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };
 
 test("a report is the exchange's newest reply and opens at its start", () => {
-  const older = node({ ...box(-900), offsetHeight: 400, closest: () => null });
   const ex = (report: string) => node({ dataset: { report } });
+  const older = node({
+    ...box(-900),
+    closest: (s: string): object | null => (s === ".ex" ? ex("reply") : null),
+    offsetHeight: 400,
+  });
   const doc = node({
     ...box(125),
     closest: (selector: string): object | null => (selector === ".ex" ? ex("reply") : null),
@@ -30,12 +34,16 @@ test("a report is the exchange's newest reply and opens at its start", () => {
   });
   const thread = { ...viewport, querySelectorAll: () => [older, doc] };
   expect(reportBounds(el(thread))).toEqual({ report: "reply", start: 1017 });
-  // An open step's note in the Worked row below is a document too, never the report.
-  const stepNote = node({ ...box(1500), offsetHeight: 900, closest: (s: string) => (s === ".wfold-body" ? {} : null) });
+  // An open step's note in the Worked row is a document too, never the report.
+  const stepNote = node({ ...box(1500), offsetHeight: 900, closest: (s: string) => (s.includes(".wfold-body") ? {} : null) });
   expect(reportBounds(el({ ...thread, querySelectorAll: () => [older, doc, stepNote] }))).toEqual(reportBounds(el(thread)));
   expect(reportBounds(el({ ...viewport, querySelectorAll: () => [] }))).toBeNull();
   // An illustrated reply's last prose block sits under its figures: the whole reply is measured.
-  const illustrated = node({ ...box(125), offsetHeight: 1300 });
+  const illustrated = node({
+    ...box(125),
+    offsetHeight: 1300,
+    closest: (s: string): object | null => (s === ".ex" ? ex("reply") : null),
+  });
   doc.closest = (selector) => (selector === ".illustrated" ? illustrated : selector === ".ex" ? ex("reply") : null);
   expect(reportBounds(el(thread))).toEqual({ report: "reply", start: 1017 });
   // A reply of figures alone has no .doc: the illustrated block itself is the newest reply.

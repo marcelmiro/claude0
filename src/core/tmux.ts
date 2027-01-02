@@ -95,21 +95,46 @@ export function parseWindowLine(line: string): Pick<PaneInfo, "sessionName" | "w
   return { sessionName: session[0], windowIndex: parseInt(index[0], 10), windowName: session[1] };
 }
 
+type Capture = { paneId: string; escapes: boolean; done: (text: Promise<string>) => void };
+let captures: Capture[] = [];
+const captureArgs = ({ paneId, escapes }: Capture) => ["capture-pane", "-t", paneId, "-p", "-J", "-S", "-50", ...(escapes ? ["-e"] : [])];
+const captureOne = (c: Capture) =>
+  retryOnDeadline(() => Bun.$`tmux ${captureArgs(c)}`.quiet().text(), 5000, "tmux capture-pane").catch((err: unknown) => {
+    traceCatch(err);
+    return "";
+  });
+
+/** tmux drops the rest of a command line at the first command that fails, as one for a pane that has closed does. */
+async function captureTogether(batch: Capture[]): Promise<void> {
+  const cut = `claude0-${crypto.randomUUID()}`;
+  const args = batch.flatMap((c) => [...captureArgs(c), ";", "display-message", "-p", cut, ";"]).slice(0, -1);
+  let texts: string[] = [];
+  try {
+    const output = await retryOnDeadline(() => Bun.$`tmux ${args}`.quiet().nothrow().text(), 5000, "tmux capture-pane");
+    texts = output.split(`${cut}\n`).slice(0, -1);
+  } catch (err) {
+    traceCatch(err);
+  }
+  batch.forEach((c, i) => c.done(texts[i] === undefined ? captureOne(c) : Promise.resolve(texts[i])));
+}
+
 /**
  * The pane's visible text plus up to 50 lines of scrollback; "" when tmux fails.
  * `detectStatus` patterns need a pane wide enough that the spinner and prompt lines don't wrap.
  * Don't reflow a pane to get that: only sessions without a native or hook-log status depend on it.
+ * Captures asked for at once share one tmux process: discovery wants every session's pane.
  */
-export async function capturePane(paneId: string, options?: { escapes?: boolean }): Promise<string> {
-  try {
-    const args = ["-t", paneId, "-p", "-J", "-S", "-50"];
-    if (options?.escapes) args.push("-e");
-    const output = await retryOnDeadline(() => Bun.$`tmux capture-pane ${args}`.quiet().text(), 5000, "tmux capture-pane");
-    return output;
-  } catch (err) {
-    traceCatch(err);
-    return "";
-  }
+export function capturePane(paneId: string, { escapes = false }: { escapes?: boolean } = {}): Promise<string> {
+  return new Promise((done) => {
+    captures.push({ paneId, escapes, done });
+    if (captures.length > 1) return;
+    setImmediate(() => {
+      const batch = captures;
+      captures = [];
+      if (batch.length === 1) batch[0]!.done(captureOne(batch[0]!));
+      else void captureTogether(batch);
+    });
+  });
 }
 
 export async function renameWindow(sessionName: string, windowIndex: number, name: string): Promise<void> {

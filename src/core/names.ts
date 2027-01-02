@@ -221,7 +221,7 @@ export function salvageName(text: string): string {
 /** The title form, stored in the cache and shown as is on the phone and the sidebar. At most 30 characters. */
 export function normalizeName(input: string): string {
   const cleaned = input
-    // `/⚡🔄+` would corrupt window names, and `·` separates the name in phone and push labels. The
+    // `/⚡🔄+` would corrupt window names, and `·` parts the repo from the name in a macOS banner. The
     // rest become spaces so `slugify` splits there instead of gluing words. A hyphen is kept on purpose.
     .replace(/[\x00-\x1f·⚡🔄+/\\:_—–]/gu, " ")
     .replace(/\s+/g, " ")

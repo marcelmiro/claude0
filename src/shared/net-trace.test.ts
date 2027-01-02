@@ -26,7 +26,7 @@ test("a failed request records what failed, for how long and in what state the a
   const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
   const ended = (name: string) => ({ reason: { name } });
   const cases: [name: string, how: Partial<Parameters<typeof fetchFailure>[0]>, want: object | null][] = [
-    ["no connection", { error: new TypeError("Load failed") }, { error: "TypeError" }],
+    ["no connection", { error: new TypeError("Load failed") }, { error: "TypeError", message: "Load failed" }],
     // From the bridge or Tailscale's proxy.
     ["an error status", { status: 502 }, { status: 502 }],
     ["a cancel", { error: abort }, null],

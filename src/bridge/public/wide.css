@@ -1,0 +1,2394 @@
+/* The list and the conversation on every device, side by side where there is room (html.wide). See wide.js. */
+html.wide {
+  --head: 50px;
+  --lift: 0px;
+  --col: 760px;
+}
+/* iPadOS keeps 32px of its own above an installed app, so the header needs no air of its own there
+   and its words stand near the top of it (docs/portkey.md § iOS status bar). */
+@media (display-mode: standalone) {
+  html.wide:not(.desk) {
+    --head: 42px;
+    --lift: 4px;
+  }
+}
+html.wide.desk {
+  --head: 46px;
+}
+html.desk {
+  --menu-row: 32px;
+  --menu-type: 14px;
+  --menu-icon: 17px;
+  --menu-gap: 10px;
+  --menu-pad: 10px;
+  --menu-inset: 5px;
+  --menu-edge: 12px;
+  --menu-round: 8px;
+}
+/* Safari keeps a 32px title bar of its own above an installed app and nothing can be drawn in it, so the
+   header needs no air above its words. */
+@media (display-mode: standalone) {
+  html.wide.desk {
+    --head: 42px;
+    --lift: 6px;
+  }
+}
+.wide-root {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  position: relative;
+}
+.rail {
+  flex: none;
+  width: 304px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+}
+.rail,
+html.noselect body,
+html.noselect body :not(input, textarea) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+.rail input,
+html.noselect :is(input, textarea) {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: clip;
+}
+
+/* --- pages over pages (pages.js) --- */
+.pages {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: clip;
+  isolation: isolate; /* its pages are ordered among themselves */
+}
+.page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  touch-action: pan-y; /* sideways is ours */
+}
+.page.under {
+  visibility: hidden;
+}
+.page.moving {
+  box-shadow: -1px 0 0 var(--border);
+}
+.shade {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: #000;
+  pointer-events: none;
+}
+.ghosts {
+  display: contents;
+}
+/* a page still waiting says so only once it has kept you waiting */
+.page .waits {
+  animation: waits 0.2s 0.4s both;
+}
+@keyframes waits {
+  from {
+    opacity: 0;
+  }
+}
+
+/* the thread: one readable column, centred in its pane */
+html.wide .main {
+  --gut: max(24px, calc((100% - var(--col)) / 2));
+}
+html.wide .detail > .scroll.thread,
+html.wide .detail > .dock {
+  padding-left: var(--gut);
+  padding-right: var(--gut);
+}
+html.wide .detail > .scroll.thread {
+  --thread-top: 20px;
+  padding-top: var(--thread-top);
+}
+html:not(.wide) :is(.detail > .dock, .detail .decision, .detail .handoff) {
+  padding-inline: 12px; /* the conversation's own */
+}
+html.wide .detail .dock-inner {
+  max-width: none;
+}
+html.wide .detail > .dock > .dockbtns {
+  right: max(14px, calc(var(--gut) - 52px));
+}
+html.wide .detail > .navbar > .backbtn {
+  display: none;
+}
+/* The header's edges are the conversation's, and everything in it stands on one baseline. */
+html.wide .detail > .navbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  box-sizing: border-box;
+  height: var(--head);
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 0 var(--gut) var(--lift);
+}
+.navtitle {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 0;
+}
+.navline {
+  display: contents;
+}
+.navline {
+  flex: 0 0 100%;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+html.wide .navname {
+  font-size: 15px;
+  line-height: 19px;
+}
+.navctx {
+  flex: none;
+  margin: 0;
+  color: var(--peach);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.navctx.critical {
+  color: var(--red);
+}
+.navrepo {
+  color: var(--muted);
+}
+html.wide .detail > .navbar > .morebtn {
+  margin: 0 -14px 0 auto; /* the dots, not the button round them, end on the edge, whatever has loaded before them */
+}
+html.desk .detail > .navbar > .morebtn {
+  margin-right: -10px;
+}
+html.wide .bubble.user {
+  max-width: 80%;
+}
+html.wide .detail :is(.decision, .handoff) {
+  margin: 16px 0 0;
+  border: 1px solid var(--doc-rule);
+  border-top: 1px solid var(--peach);
+  border-radius: 12px;
+}
+html.wide .detail .scroll.thread:has(> .decision) {
+  padding-bottom: 12px;
+}
+.wempty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 15px;
+}
+.wempty button {
+  min-height: 44px;
+  padding: 0 16px;
+  background: none;
+  border: 0;
+  color: var(--fg);
+  font: inherit;
+}
+.wempty .bykey,
+html.keys .wempty .bytouch {
+  display: none;
+}
+html.keys .wempty .bykey {
+  display: inline;
+}
+html.desk .wide-root button:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+html.wide .composer textarea {
+  max-height: min(150px, 20dvh); /* seven lines */
+}
+html.desk .composer textarea {
+  max-height: min(200px, 25dvh);
+}
+html.desk .decision .opt:focus-visible,
+html.desk .decision .opt:focus {
+  outline: 2px solid var(--peach);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+html.desk .approve-btns button:focus {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+/* headers: one line across the screen */
+.fbar,
+html.wide .subagent-head {
+  flex: none;
+  box-sizing: border-box;
+  height: var(--head);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+:is(.fbar, .nask, .detail > .navbar) .iconbtn {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 17px;
+}
+html.desk :is(.fbar, .detail > .navbar) .iconbtn {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 8px;
+}
+html.desk :is(.fbar, .detail > .navbar) .iconbtn:hover {
+  background: var(--surface);
+  color: var(--fg);
+}
+
+/* What a tap shows. iOS paints a grey box over the whole tap area, which is larger than what is seen, and the
+   pressed ground of a button fills it too. What has no box of its own dims instead. */
+:root {
+  -webkit-tap-highlight-color: transparent;
+}
+html:not(.desk) button:is(.iconbtn, .navitem, .navwork, .onward, .takex, .fbelow):active,
+html:not(.desk) .nask > button:active {
+  background-color: transparent;
+}
+html:not(.desk) button:is(.iconbtn, .navitem, .navwork, .onward, .takex, .fbelow):active,
+html:not(.desk) :is(.nask > button, .live-tap, .wfold, .prrow):active {
+  opacity: 0.5;
+}
+
+/* An open toggle turns white and keeps its size, so its words stay under the finger; what is inside it steps back. */
+:is(.wfold-wrap.open > .wfold, .earlier.open > .earlier-row, .live-wrap.open > .live-tap .live-meta) {
+  color: var(--fg);
+}
+:is(.wfold-wrap.open > .wfold, .earlier.open > .earlier-row, .live-wrap.open > .live-tap, .step.open > :is(.step-pin, .step-head)) > .chev,
+.live-wrap.open > .live-tap .chev {
+  color: var(--fg);
+}
+.composerwrap .thumbs {
+  padding: 6px 6px 8px;
+}
+/* A triple click takes its paragraph's line break too, and Safari paints that over whatever follows: the message box. */
+:is(.dock, .pages > .shade) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.dock textarea {
+  scrollbar-width: none; /* macOS draws one beside the words, in the middle of the box */
+}
+/* The words fade out at an edge they go on past instead. Only while there is room to scroll: Chrome keeps the last
+   fade when the words get short again. */
+.dock textarea:not(.fits) {
+  scroll-padding-block: 20px; /* the cursor's line stays clear of it */
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--more-above), #000 calc(100% - var(--more-below)), transparent);
+  mask-image: linear-gradient(transparent, #000 var(--more-above), #000 calc(100% - var(--more-below)), transparent);
+  animation:
+    more-above linear both,
+    more-below linear both;
+  animation-timeline: scroll(self), scroll(self);
+  animation-range:
+    0 24px,
+    calc(100% - 24px) 100%;
+}
+@property --more-above {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --more-below {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes more-above {
+  to {
+    --more-above: 24px;
+  }
+}
+@keyframes more-below {
+  from {
+    --more-below: 24px;
+  }
+}
+.dock textarea::-webkit-scrollbar {
+  display: none;
+}
+.dock :is(textarea, input) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* The conversation runs on under the box and fades out there. By a fixed height, so the box still takes
+   its own room and everything that scrolls to the end goes by what can be read. Not under a note above
+   the box, nor a card: those need the ground plain. */
+.dock:has(> .dock-inner > .composerwrap:first-child):not(:has(.paused)) {
+  background: linear-gradient(transparent, var(--bg) var(--lap));
+}
+:root {
+  --lap: 30px;
+}
+html.wide {
+  --dock-gap: max(16px, var(--safe-bottom));
+}
+.detail:has(> .dock > .dock-inner > .composerwrap:first-child):not(:has(> .dock .paused)) > .scroll.thread {
+  isolation: isolate; /* its pinned rows would stand over the box */
+  margin-bottom: calc(-1 * var(--lap));
+  padding-bottom: calc(var(--lap) + 8px);
+  scroll-padding-bottom: var(--lap); /* `underBox` reads it */
+}
+
+/* --- the inbox: the tmux sidebar's colours. Peach is "you", mint is "Claude is working", red is
+   ignored for days, purple is merged. Everything else stays white, muted or dim. --- */
+.focus,
+.fwrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+/* One grid for every list (inbox, search, new session), on every device. Words start at --x and end
+   --end from the edge, whatever the row is; the dot stands in the margin and a family's colour on
+   the very edge, so neither moves a word. */
+:root {
+  --x: 20px;
+  --end: 16px;
+  --inset: 0px; /* round a row's fill */
+  --foot: max(12px, calc(var(--safe-bottom) - 6px)); /* under the list: clear of the iPhone's home bar */
+  --row-y: 9px;
+  --name: 15px;
+  --meta-size: 13px;
+}
+html.wide {
+  --x: 24px;
+  --foot: 12px; /* the home bar is at the middle of the screen, not under the list */
+  --inset: 6px;
+  --row-y: 8px;
+  --name: 14px;
+  --meta-size: 12px;
+}
+html.wide.desk {
+  --row-y: 6px;
+}
+.fbar {
+  padding: 0 calc(var(--end) - 16px) var(--lift, 0px) var(--x); /* the button's cross ends on the rows' edge */
+}
+html.desk .fbar {
+  padding-right: calc(var(--end) - 12px);
+}
+.fsearch {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  color: var(--muted);
+}
+.fsearch svg {
+  flex: none;
+  margin-left: -2px; /* the glass, not the empty edge round it, starts where the words do */
+}
+.fsearch input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  color: var(--fg);
+  font-size: var(--name);
+  line-height: 20px;
+}
+.fsearch input::placeholder {
+  color: var(--muted);
+}
+.repofilter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  min-height: 0;
+  margin: 0 2px 0 8px;
+  padding: 1px 10px 0; /* smaller than the field's words, on their baseline */
+  box-sizing: border-box;
+  position: relative;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.repofilter.on {
+  color: var(--fg);
+}
+.repofilter span {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.repofilter .chevron {
+  margin: 0;
+}
+.repofilter::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0; /* a finger's height */
+}
+.repofilter[aria-expanded="true"] {
+  background: var(--surface);
+  color: var(--fg);
+}
+html.desk .repofilter:hover {
+  background: var(--surface);
+}
+html .wide-root .repofilter:focus-visible {
+  outline: 1.5px solid #fff;
+  outline-offset: -1.5px;
+}
+.flist {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 0 48px;
+}
+:is(.listpage, .home) {
+  padding: 0;
+  max-width: none;
+}
+.listpage > .scroll {
+  padding: 12px 0 calc(24px + var(--safe-bottom));
+}
+.fgroup + .fgroup {
+  margin-top: 18px;
+}
+.fhead {
+  padding: 0 var(--end) 4px var(--x);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.fhead::first-letter {
+  text-transform: uppercase;
+}
+.fhead span {
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.fgroup.needs > .fhead:not(.none) {
+  color: var(--peach);
+}
+.fgroup.runs > .fhead:not(.none) {
+  color: var(--mint);
+}
+.fnote {
+  padding: 6px var(--end) 6px var(--x);
+  color: var(--muted);
+  font-size: 13px;
+}
+.frow {
+  position: relative;
+  display: block;
+  width: calc(100% - 2 * var(--inset));
+  margin: 0 var(--inset);
+  padding: var(--row-y) calc(var(--end) - var(--inset)) var(--row-y) calc(var(--x) - var(--inset));
+  background: none;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  -webkit-user-select: none;
+  user-select: none;
+}
+html.wide .frow {
+  border-radius: 8px;
+}
+.fr-top,
+.fr-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.fr-top {
+  line-height: 20px;
+}
+.fr-sub {
+  color: var(--dim-text);
+  font-size: var(--meta-size);
+  line-height: 17px;
+}
+.fr-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--doc-fg);
+  font-size: var(--name);
+}
+/* the repo and the state: two lines at most, so no row is taller than three */
+.fr-text {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.fr-text:has(.gist) {
+  -webkit-line-clamp: 1;
+}
+.fr-age {
+  flex: none;
+  line-height: 1; /* never taller than the name, so a row without one is no shorter */
+  color: var(--dim-text);
+  font-size: var(--meta-size);
+  font-variant-numeric: tabular-nums;
+}
+.fr-age.hot {
+  color: color-mix(in srgb, var(--red) 76%, var(--bg)); /* full red is kept for what failed */
+}
+.fr-state {
+  color: var(--muted);
+}
+.fr-state:is(.approve, .answer, .you) {
+  color: var(--peach);
+}
+.frow.new .fr-state.asks {
+  color: #fff;
+}
+.frow:is(.parked, .done, .fin) .fr-title {
+  color: var(--muted);
+}
+.frow.fin .fr-state {
+  color: inherit;
+}
+.frow:is(.new, .stop) .fr-title {
+  font-weight: 600;
+  color: #fff;
+}
+/* the margin: peach stops Claude, white unread. Red is for what failed */
+.frow:is(.new, .stop)::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--x) - var(--inset) - 13px);
+  top: calc(var(--row-y) + 7px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dot, #fff);
+}
+.frow.stop {
+  --dot: var(--peach);
+}
+/* sessions started from one another share a colour on the edge; the one they started from wears it */
+.frow.fam::after {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--inset));
+  top: var(--row-y);
+  bottom: var(--row-y);
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--fam);
+}
+.frow.origin .fr-title {
+  color: var(--fam);
+}
+html.desk .frow:not(.sel):hover,
+.frow.menu:not(.sel),
+html:not(.desk) .frow:active {
+  background: #1a1a1a;
+}
+.frow.sel {
+  background: #292929;
+}
+.frow.sel:not(.origin) .fr-title {
+  color: #fff;
+}
+.frow.sel :is(.fr-sub, .fr-age:not(.hot)) {
+  color: var(--muted);
+}
+html.desk .rail :is(.frow, .nsmain, .nswt, .nsdisc):focus-visible {
+  outline: 1px solid var(--dim-text);
+  outline-offset: -1px;
+}
+.fbelow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 24px var(--end) var(--foot) var(--x);
+  background: linear-gradient(transparent, var(--bg) 24px);
+  border: 0;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+}
+.fbelow b {
+  font-weight: 600;
+}
+.fbelow b {
+  color: var(--peach);
+}
+.fbelow .run {
+  color: var(--mint);
+}
+/* the one thing Portkey itself asks for */
+.nask {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 calc(var(--end) - 16px) calc(var(--foot) - 12px) var(--x);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+}
+.nask button {
+  background: none;
+  border: 0;
+  color: inherit;
+}
+.nask button:first-child {
+  flex: 1;
+  min-height: 44px;
+  padding: 1px 0 0;
+  font-size: 13px;
+  text-align: left;
+}
+.nask b {
+  margin-left: 4px;
+  color: var(--fg);
+  font-weight: 500;
+}
+.fwrap:has(+ .nask) .fbelow {
+  --foot: 12px;
+}
+.fnotice {
+  width: calc(100% - 2 * var(--end));
+  margin: 0 var(--end) 16px;
+  background: var(--surface);
+  border: 0;
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 14px;
+  text-align: left;
+}
+
+/* --- the pull request: its number and size in the header, a list when there are more --- */
+/* the iPhone's second line: the repo, then the PR link, then work in flight */
+.navitem {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--mint);
+  text-decoration: none;
+}
+.morebtn,
+.repofilter,
+.navitem.pr {
+  touch-action: none; /* the finger on it goes on into its menu */
+}
+.navitem.pr {
+  color: var(--muted);
+}
+.pr-size {
+  flex: none;
+}
+/* the mark's colour is the pull request's state */
+.pr-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+  vertical-align: -2px; /* in the line, so the number keeps the words' baseline */
+}
+.prn {
+  --pr: var(--muted);
+  flex: none;
+  color: var(--pr);
+  font-variant-numeric: tabular-nums;
+}
+:is(.prn, .prrow, .pm-row).draft {
+  --pr: var(--dim-text);
+}
+:is(.prn, .prrow, .pm-row).merged {
+  --pr: var(--tm-purple);
+}
+.pr-more {
+  color: var(--dim-text);
+  font-variant-numeric: tabular-nums;
+}
+.fr-pr {
+  flex: none;
+}
+.fr-pr .pr-icon {
+  width: 11px;
+  height: 11px;
+  vertical-align: -1px;
+}
+.fr-pr .pr-more {
+  margin-left: 5px;
+}
+.chevron {
+  width: 8px;
+  height: 8px;
+  margin-left: -3px;
+}
+/* a list of them, over the changed files or in the menu: two lines for an open one, one for what landed, since a long session has twenty */
+.pr-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.pr-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pr-meta {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.prrow {
+  --pr: var(--muted);
+  box-sizing: border-box;
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 16px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--fg);
+  font: 14px/20px var(--sans);
+  text-align: left;
+  text-decoration: none;
+}
+.prrow > .pr-icon {
+  width: 16px;
+  height: 15px;
+  margin: 3px 0 0;
+  color: var(--pr);
+}
+.prrow > .pr-ref {
+  color: var(--muted);
+  font-size: 13px;
+}
+.cadd {
+  color: var(--mint);
+}
+.cdel {
+  color: var(--red);
+}
+
+/* --- the header's second line, and its pull request --- */
+html.wide .navsub {
+  align-items: center;
+  gap: 0;
+  color: var(--muted);
+}
+html.wide :is(.navsub, .navrepo, .navwork, .prb-sub) {
+  font-size: 12px;
+  line-height: 16px;
+}
+:is(html.wide .navsub, .prb-sub) > :is(span, button) + :is(span, button)::before {
+  content: "·";
+  margin: 0 7px;
+  color: var(--dim-text);
+}
+:is(.prb, .prrow) .chevron {
+  margin-left: 3px;
+}
+.navwork {
+  position: relative;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--mint);
+  white-space: nowrap;
+}
+/* a thumb gets more than the words */
+.navwork::after {
+  content: "";
+  position: absolute;
+  inset: -24px 0 -10px;
+}
+html.wide .detail > .navbar > .navtitle {
+  flex: 0 0 calc(50% - 24px);
+  min-width: 0;
+}
+/* always from the middle of the page, so it is in one place whatever the session */
+.prb {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 8px;
+  margin: 0 -8px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+}
+html.wide .detail > .navbar > .prb + .morebtn {
+  margin-left: -16px;
+}
+/* no pull request: the size alone, beside the dots */
+.prb.alone {
+  flex: none;
+  margin-left: auto;
+}
+html.desk :is(.prb, .navwork):hover {
+  background: var(--surface);
+}
+.prb-top {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.prb-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--doc-fg);
+}
+.prb-sub {
+  display: flex;
+  align-items: center;
+  min-height: 16px; /* its size comes after its title, which would move up for it */
+}
+
+/* --- slid to the left, off its buttons (swipe-actions.js, which places and sizes them) --- */
+.swipe {
+  position: relative;
+  overflow: clip;
+  touch-action: pan-y;
+}
+html:not(.wide) .detail > .navbar {
+  position: relative;
+  overflow-x: clip;
+  touch-action: pan-y;
+}
+.swipe-acts {
+  position: absolute;
+  inset: 0;
+  contain: strict; /* a button that stretches lays out nothing else */
+  pointer-events: none;
+}
+.swipe-acts:empty {
+  visibility: hidden;
+}
+.navbar > .swipe-acts {
+  top: auto;
+  height: var(--head);
+}
+.swipe-acts button {
+  position: absolute;
+  top: calc(50% - var(--round) / 2);
+  height: var(--round);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  overflow: hidden;
+  background: #2e2e2e;
+  border: 0;
+  border-radius: calc(var(--round) / 2);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  transform-origin: right center;
+  pointer-events: auto;
+}
+.swipe-acts svg {
+  flex: none;
+}
+.swipe-acts span {
+  max-width: calc(var(--words, 0) * 60px);
+  margin-left: calc(var(--words, 0) * 6px);
+  opacity: var(--words, 0);
+}
+.swipe-acts .last {
+  background: #4a4a4a;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+/* letting go now does it */
+.far > .swipe-acts .last {
+  background: #fff;
+  color: #000;
+}
+/* let go: it says so and fades, instead of crossing a dark screen in white */
+.leaving > .swipe-acts .last {
+  background: #2e2e2e;
+  color: var(--muted);
+}
+html.wide:not(.norail) .toast {
+  left: calc(50% + 152px); /* the middle of the page beside the list */
+}
+/* --- the "/" menu: a mouse reads a command and what it does in one line --- */
+html.desk .slash-item {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--menu-gap);
+}
+html.desk .slash-name {
+  flex: none;
+}
+
+/* --- the menus (press-menu.js) --- */
+.pm-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 61;
+  overflow: hidden;
+  pointer-events: none;
+  touch-action: none;
+  color: var(--fg);
+  font: var(--menu-type)/20px var(--sans);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.pm-shade {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+.pm-on {
+  pointer-events: auto;
+}
+.pm-on .pm-shade {
+  opacity: 1;
+}
+.pm-shade svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pm-plug {
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+.pm-tint {
+  fill: #fff;
+  fill-opacity: 0.065;
+  transition: opacity 150ms ease-out;
+}
+.pm-plugged .pm-plug {
+  opacity: 1;
+}
+.pm-plugged .pm-tint {
+  opacity: 0;
+}
+
+.pm-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 310px;
+  max-width: calc(100% - 16px);
+  padding: var(--menu-inset);
+  background: var(--sheet-bg);
+  border: 1px solid var(--sheet-line);
+  border-radius: var(--menu-edge);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  will-change: transform;
+  transition: opacity 120ms ease-out;
+}
+.pm-wide {
+  width: min(100% - 16px, 424px);
+}
+html.desk .pm-card {
+  min-width: 280px;
+}
+.pm-models {
+  min-width: 312px;
+}
+.pm-away {
+  opacity: 0.45;
+}
+.pm-scrolls {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.pm-list {
+  display: flex;
+  flex-direction: column;
+}
+/* the page before, on its way out of the same box */
+.pm-gone {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  padding: inherit;
+}
+/* over a dimmed page its shadow would only darken the row that is lit */
+.pm-shade ~ .pm-card {
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+}
+.pm-glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: var(--menu-round);
+  background: var(--menu-lit);
+  opacity: 0;
+  transition:
+    transform 95ms ease-out,
+    width 95ms ease-out,
+    height 95ms ease-out,
+    opacity 130ms ease-out;
+}
+.pm-glow.pm-shown {
+  opacity: 1;
+  transition:
+    transform 95ms ease-out,
+    width 95ms ease-out,
+    height 95ms ease-out,
+    opacity 0s;
+}
+
+.pm-row,
+.pm-chip,
+.pm-effort {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  margin: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--menu-round);
+  outline: none;
+  color: inherit;
+  font: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.pm-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--menu-gap);
+  min-height: var(--menu-row);
+  padding: 0 var(--menu-pad);
+  overflow: hidden;
+  text-align: left;
+}
+.pm-row > .pm-icon {
+  transition: opacity 120ms ease-out;
+}
+.pm-icon {
+  position: relative;
+  flex: none;
+  width: var(--menu-icon);
+  height: var(--menu-icon);
+  color: var(--muted);
+}
+.pm-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pm-down .pm-icon {
+  color: var(--fg);
+}
+.pm-label {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.pm-list i {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 400;
+}
+.pm-value {
+  position: relative;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pm-running {
+  color: var(--mint);
+}
+.pm-hold {
+  position: relative;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pm-holding > .pm-hold {
+  color: var(--peach);
+}
+.pm-warned > .pm-hold {
+  color: var(--peach);
+}
+.pm-named > .pm-why {
+  right: 52px;
+}
+/* the letters, in a column at the right */
+.pm-list kbd {
+  position: relative;
+  flex: none;
+  transition: opacity 120ms ease-out;
+}
+html.keys.wide .pm-named > .pm-why {
+  right: 76px;
+}
+.pm-open > kbd {
+  opacity: 0;
+}
+.pm-row .pm-more {
+  width: 14px;
+  height: 14px;
+  margin: 0 -2px 0 -6px;
+  color: var(--dim-text);
+}
+.pm-label,
+.pm-value,
+.pm-more,
+.pm-hold,
+.pm-why {
+  transition:
+    opacity 120ms ease-out,
+    transform 150ms ease-out;
+}
+.pm-rule {
+  flex: none;
+  height: 1px;
+  margin: 4px 12px;
+  border: 0;
+  background: var(--sheet-line);
+}
+.pm-name {
+  margin: 0;
+  padding: 8px 12px 6px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+.pm-note {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 6px 12px 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: pre-line;
+  transition: color 130ms ease-out;
+}
+.pm-lit {
+  color: var(--fg);
+}
+
+.pm-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--peach);
+  opacity: 0.26;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 130ms ease-out;
+}
+.pm-holding > .pm-fill {
+  transform: scaleX(1);
+  transition: transform var(--hold) linear;
+}
+.pm-why {
+  position: absolute;
+  inset: 0 10px 0 calc(var(--menu-pad) + var(--menu-icon) + var(--menu-gap));
+  display: flex;
+  align-items: center;
+  opacity: 0;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+.pm-chips {
+  position: absolute;
+  inset: 0 4px 0 calc(var(--menu-pad) + 58px); /* past "Snooze", which moves to the row's edge */
+  display: flex;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(12px);
+  transition:
+    opacity 130ms ease-out,
+    transform 170ms ease-out,
+    visibility 0s 130ms;
+}
+.pm-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-align: center;
+  white-space: nowrap;
+}
+.pm-open > .pm-icon {
+  opacity: 0;
+}
+.pm-open > .pm-label {
+  transform: translateX(calc(0px - var(--menu-icon) - var(--menu-gap)));
+}
+.pm-open > .pm-chips {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
+}
+.pm-told > .pm-label,
+.pm-told > .pm-value,
+.pm-told > .pm-more,
+.pm-told > .pm-chips {
+  opacity: 0;
+}
+.pm-told > .pm-why {
+  opacity: 1;
+}
+
+.pm-pr {
+  align-items: flex-start;
+  padding: 11px var(--menu-pad);
+}
+/* its number, or the room of one */
+.pm-landed > kbd {
+  min-width: 1ch;
+}
+.pm-name.pm-merged {
+  padding-left: var(--menu-pad);
+  color: var(--muted);
+}
+.pm-row:is(.draft, .merged) > .pm-icon {
+  color: var(--pr);
+}
+
+.pm-head {
+  min-height: 40px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pm-row .pm-check {
+  color: var(--peach);
+  opacity: 0;
+}
+.pm-current .pm-check {
+  opacity: 1;
+}
+.pm-current .pm-label {
+  color: var(--peach);
+}
+.pm-scale {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--menu-gap);
+  position: relative;
+  z-index: 1;
+  padding: 5px;
+}
+html.keys.wide .pm-scale {
+  padding-right: var(--menu-pad);
+}
+.pm-efforts {
+  position: relative;
+  flex: 1;
+  display: flex;
+  height: 40px;
+  padding: 2px;
+  border-radius: 12px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.3);
+}
+html.desk .pm-efforts {
+  height: 32px;
+}
+.pm-thumb {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  transition: transform 170ms cubic-bezier(0.3, 1.25, 0.5, 1);
+}
+.pm-effort {
+  flex: 1 1 0;
+  min-width: 44px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.pm-effort.pm-on {
+  color: var(--fg);
+}
+.pm-effort.pm-current {
+  color: var(--peach);
+}
+
+.pm-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: var(--menu-row);
+  padding-right: 10px;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* under the icons it came from */
+.pm-row.pm-back {
+  justify-content: center;
+  width: calc(var(--menu-icon) + 2 * var(--menu-pad));
+  margin-right: -7px;
+  padding: 0;
+}
+.pm-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  color: var(--peach);
+  caret-color: var(--peach);
+  font: inherit;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.pm-input::placeholder {
+  color: var(--dim-text);
+  font-weight: 400;
+}
+.pm-go {
+  min-height: 40px;
+  margin-top: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  font-weight: 600;
+  text-align: center;
+}
+html.desk .pm-go {
+  min-height: 32px;
+}
+.pm-go.pm-ready {
+  background: #fff;
+  color: #101010;
+}
+.pm-go > .pm-why {
+  inset: 0 10px;
+  justify-content: center;
+  color: inherit;
+  font-weight: 400;
+}
+.pm-go .pm-fill {
+  opacity: 0.5;
+}
+.pm-go.pm-down .pm-label {
+  opacity: 0.7;
+}
+.pm-go.pm-told .pm-label {
+  opacity: 0;
+}
+
+.pm-still .pm-glow,
+.pm-still .pm-chips,
+.pm-still .pm-label,
+.pm-still .pm-more,
+.pm-still .pm-thumb {
+  transition-duration: 0s;
+}
+
+/* --- the keyboard --- */
+/* the letter that presses a button, wherever there is a keyboard to press it with */
+kbd {
+  display: none;
+}
+html.keys.wide kbd {
+  display: inline-block;
+  min-width: 14px;
+  color: var(--dim-text);
+  font: 12px/16px var(--sans);
+  text-align: right;
+}
+html.keys.wide .approve-btns kbd {
+  margin-left: 8px;
+  color: inherit;
+  opacity: 0.55;
+}
+html.keys.wide .answer-swipe {
+  align-items: baseline;
+}
+/* the one place the keys act on: a row in the list, a block in the messages, or the message box */
+html.wide .scroll.thread:focus,
+html.wide .scroll.thread :focus:not(button, a, input) {
+  outline: none;
+}
+.rail .frow[data-cur],
+.rail :is(.nsmain, .nswt)[data-cur] {
+  outline: 1.5px solid #fff !important;
+  outline-offset: -1.5px !important;
+}
+.rail :is(.frow, .nsmain, .nswt) {
+  scroll-margin: 36px 0 64px;
+}
+.scroll.thread [data-cur] {
+  position: relative;
+}
+.scroll.thread [data-cur]::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: #fff;
+}
+:is(.detail, .subagent-view) .report-figures {
+  margin-inline: 0; /* on the text's own edge */
+}
+.scroll.thread .himg[data-cur] {
+  overflow: visible;
+}
+.scroll.thread .himg[data-cur] img {
+  border-radius: 10px;
+}
+/* a code block has a border, which turns white. !important: it has the focus too, whose rule above takes outlines away */
+.scroll.thread pre[data-cur] {
+  outline: 1.5px solid #fff !important;
+  outline-offset: -1px;
+}
+.scroll.thread pre[data-cur]::before {
+  content: none;
+}
+/* a wide table pans in itself, so its line is a shadow, which it can't cut off */
+.scroll.thread table:not(.sized)[data-cur] {
+  box-shadow:
+    -12px 0 0 var(--bg),
+    -14px 0 0 #fff;
+}
+/* the code, link or image picked inside it (h and l) */
+.scroll.thread [data-aim] {
+  outline: 1.5px solid #fff;
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+/* inside an opened Working or Worked it stands on the card's edge, whatever the row */
+.scroll.thread .wfold-body [data-cur]::before {
+  left: -16px;
+}
+.scroll.thread .step-calls [data-cur]::before {
+  left: -28px;
+}
+.scroll.thread .step-calls .tool[data-cur] {
+  overflow: visible; /* it cut the line off; the words inside shorten themselves */
+}
+/* held until it fills */
+[data-hold],
+[data-holding] {
+  position: relative;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-holding] {
+  background-image: linear-gradient(var(--fill, rgba(255, 199, 153, 0.5)), var(--fill, rgba(255, 199, 153, 0.5))) !important;
+  background-repeat: no-repeat !important;
+  animation: hold-fill var(--hold) linear both !important;
+}
+@keyframes hold-fill {
+  0%,
+  16% {
+    background-size: 0% 100%;
+  }
+  100% {
+    background-size: 100% 100%;
+  }
+}
+/* the list, put away (⇧⌘B), and over the messages while the keyboard is in it (⌘B) */
+html.wide.norail .rail {
+  display: none;
+}
+html.wide.norail.railpeek .rail {
+  display: flex;
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  background: var(--bg);
+  box-shadow: 16px 0 48px rgba(0, 0, 0, 0.6);
+}
+html.wide .detail > .navbar > .railbtn {
+  display: inline-flex;
+  align-self: flex-start;
+  margin: 0 2px 0 -10px;
+}
+/* new session: one row per repo, the last used first */
+.newsession .nsrow {
+  display: flex;
+  align-items: stretch;
+  margin: 0 var(--inset);
+}
+html.wide .newsession :is(.nsmain, .nsdisc, .nswt) {
+  border-radius: 8px;
+}
+.newsession .nsmain {
+  align-items: baseline;
+  gap: 10px;
+  padding: calc(var(--row-y) + 2px) 8px calc(var(--row-y) + 2px) calc(var(--x) - var(--inset));
+}
+.newsession .nsname {
+  color: var(--doc-fg);
+  font-size: var(--name);
+  font-weight: 400;
+  line-height: 20px;
+}
+.newsession .nssub:not(.nserr) {
+  color: var(--dim-text);
+}
+.newsession .nssub {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--meta-size);
+  line-height: 20px;
+}
+.newsession .nsdisc {
+  gap: 7px;
+  padding: 0 calc(var(--end) - var(--inset)) 0 10px;
+  color: var(--dim-text);
+  font-size: var(--meta-size);
+}
+.newsession .nsdisc svg {
+  width: 5px;
+  height: 9px;
+}
+.newsession .nswts {
+  margin: 0 var(--inset) 6px;
+}
+.newsession .nswt {
+  align-items: baseline;
+  padding: var(--row-y) calc(var(--end) - var(--inset)) var(--row-y) calc(var(--x) - var(--inset) + 16px);
+}
+.newsession .nswt .nsname {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.newsession .nsage {
+  color: var(--dim-text);
+  font-size: var(--meta-size);
+  line-height: 18px;
+}
+html.desk .newsession :is(.nsmain, .nsdisc, .nswt):hover {
+  background: #1a1a1a;
+}
+
+/* --- the conversation ---
+   One left edge for prose, folds, cards and the message box. */
+:is(.detail, .subagent-view) .bubble.md.doc {
+  padding-left: 0;
+  padding-right: 0;
+}
+:is(.detail, .subagent-view) .live-head .ldot {
+  margin-left: 0;
+}
+/* what the owner attached: padded as a bubble is */
+:is(.detail, .subagent-view) .imgmark {
+  padding-left: 13px;
+  padding-right: 13px;
+}
+/* the question the last reply ends on: what the owner answers, so it can't read like one more paragraph */
+:is(.detail, .subagent-view) .bubble.md.doc p.needs {
+  margin-top: 20px; /* answered or not: its words don't move as the answer goes */
+  font-weight: 550;
+}
+.reports .ex:last-child .bubble.md.doc p.needs {
+  color: #fff;
+}
+.reports .ex:last-child .bubble.md.doc p.needs span {
+  color: var(--peach);
+  font-weight: 650;
+}
+/* --- an older report (report.js, `Report`) ---
+   Its first paragraph as it was, and its closing line in the quiet type of what is over: peach is for the question
+   that is still open. */
+.report {
+  position: relative;
+  min-width: 0;
+}
+.report.folded {
+  margin-bottom: 32px;
+  cursor: pointer;
+}
+html:not(.desk) .report.folded:active {
+  opacity: 0.5;
+}
+:is(.detail, .subagent-view) .report.folded .bubble.md.doc {
+  margin: 4px 0 0;
+  cursor: inherit;
+}
+.report.folded .opens p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+/* what Claude had last said as it was interrupted: on the way to an answer, not one */
+:is(.detail, .subagent-view) .report.folded.note .bubble.md.doc {
+  color: var(--muted);
+}
+:is(.detail, .subagent-view) .report.folded .closes .bubble.md.doc {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+:is(.detail, .subagent-view) .report.folded .closes .bubble.md.doc :is(p, p.needs) {
+  margin: 0;
+  color: inherit;
+  font-weight: 400;
+}
+:is(.detail, .subagent-view) .report.folded .closes .bubble.md.doc strong {
+  color: var(--doc-fg);
+  font-weight: 550;
+}
+:is(.detail, .subagent-view) .report.folded .closes .bubble.md.doc code {
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+}
+/* One on the first line, and on the last once it is open: where its reader is when done. */
+.foldbtn {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 44px;
+  height: 44px;
+  padding: 0 1px 0 0;
+  background: none;
+  border: 0;
+  color: var(--muted);
+}
+.foldbtn .chev {
+  margin: 0;
+}
+.foldbtn.start {
+  top: -6px;
+}
+.foldbtn.end {
+  bottom: 21px;
+}
+.foldbtn.end .chev.open {
+  margin-bottom: 0;
+  transform: rotate(-135deg);
+}
+.report:has(> .doc > :only-child) > .foldbtn.end {
+  display: none; /* one paragraph: its first line is enough */
+}
+.report.open > .foldbtn {
+  color: var(--fg);
+}
+.foldbtn:active {
+  background: none;
+  opacity: 0.5;
+}
+/* its room, kept in the newest report too: a newer one arriving gives it the arrows, and must not break its lines anew */
+.reports :is(.ex > .doc, .report .doc) > :is(p, h1, h2, h3, h4, ul, ol):is(:first-child, :last-child) {
+  padding-right: 28px;
+}
+html.desk :is(.report.folded:hover > .foldbtn, .foldbtn:hover) {
+  color: var(--fg);
+}
+
+/* --- Find (find.js) ---
+   The message box, for as long as it is open: same place, same shape. What was being written waits behind it. */
+.findcard {
+  position: absolute;
+  z-index: 21;
+  left: var(--gut, 12px);
+  right: var(--gut, 12px);
+  bottom: var(--dock-gap);
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 4px 0 16px;
+  background: var(--surface);
+  border: 1px solid var(--dim-text);
+  border-radius: 21px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+  color: var(--fg);
+  font: 16px/24px var(--sans);
+  -webkit-tap-highlight-color: transparent;
+}
+html.kbfit .findcard {
+  bottom: 8px;
+}
+.dock:has(> .findcard) :is(.askbelow, .composerwrap) {
+  visibility: hidden;
+}
+.dock:has(> .findcard) .composerwrap {
+  box-sizing: border-box;
+  height: 52px; /* a long draft gives its room back */
+  overflow: hidden;
+}
+/* no message box under it: it stands over the conversation's end */
+.detail > .dock.bare > .findcard {
+  bottom: max(16px, var(--safe-bottom));
+}
+.findcard .pm-input {
+  margin-left: 10px;
+  color: var(--fg);
+  font-weight: 400;
+}
+.find-at {
+  flex: none;
+  padding: 0 4px 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.findcard button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 16px;
+  color: var(--muted);
+}
+html.desk .findcard {
+  font-size: 15px;
+}
+html.desk .findcard button {
+  width: 30px;
+  height: 32px;
+}
+html.desk .findcard button:not(:disabled):hover {
+  background: var(--menu-lit);
+  color: var(--fg);
+}
+.findcard button:disabled {
+  color: var(--dim);
+}
+.findcard button svg {
+  width: 18px;
+  height: 18px;
+}
+::highlight(found) {
+  background-color: rgba(255, 167, 100, 0.3);
+}
+::highlight(found-now) {
+  background-color: #ffc799;
+  color: #101010;
+}
+/* --- type ---
+   One size for what is read (messages, replies, questions and answers): 15 on every device. Around
+   it 14, 13 and 12; headings stand apart. The code font is for code only. */
+:root {
+  --read: 15px;
+  --read-line: 23px;
+  --read-code: 13px;
+  --sans: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+}
+:is(.detail, .subagent-view) :is(.bubble.md.doc, .bubble.user, .qa-q, .qa-a) {
+  font-size: var(--read);
+  line-height: var(--read-line);
+}
+:is(.detail, .subagent-view) .bubble.md.doc code {
+  font-size: var(--read-code);
+}
+:is(.detail, .subagent-view) .bubble.md.doc h1 {
+  font-size: 21px;
+}
+:is(.detail, .subagent-view) .bubble.md.doc h2 {
+  font-size: 18px;
+}
+:is(.detail, .subagent-view) .bubble.md.doc h3 {
+  font-size: 16px;
+}
+.connpill {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font: 500 12px/16px var(--sans);
+}
+.connpill.down {
+  color: var(--red);
+}
+:is(.detail, .subagent-view) :is(.tm-body, .ch-table summary) {
+  font-size: 13px;
+}
+:is(.detail, .subagent-view) .tdetail {
+  font-size: 12px;
+}
+
+/* --- iPhone: the inbox and the conversation are pages of their own --- */
+html:not(.wide) #app > .pages > .page > .screen {
+  position: relative;
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+}
+html:not(.wide) :is(.fbar, .detail > .navbar, .subagent-head) {
+  --head: 52px;
+  flex: none;
+  box-sizing: content-box;
+  height: var(--head);
+  border-bottom: 1px solid var(--border);
+}
+.iphone-pwa #app > .pages > .page > .screen > :is(.fbar, .navbar):first-child {
+  padding-top: var(--app-top-clearance);
+}
+/* the conversation's bar is a row of the list: the name, then everything else */
+html:not(.wide) .detail > .navbar {
+  gap: 4px;
+  margin: 0;
+  padding: 0 4px;
+}
+/* on to the next session: how many have something new, in the colour of what waits on the owner */
+.onward {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  margin: 0;
+  padding: 0 10px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.onward.new {
+  color: var(--peach);
+}
+html:not(.wide) .detail > .navbar .morebtn {
+  margin-left: -4px;
+}
+html:not(.wide) .navtitle {
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+html:not(.wide) .navname {
+  max-width: 100%;
+  font-size: 15px;
+  line-height: 20px;
+}
+.navsub {
+  flex: 0 0 100%;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+.navsub > * {
+  flex: none;
+  margin: 0;
+  font-size: inherit;
+}
+/* a thumb gets the bar's full height, over the name too */
+.navsub .navitem {
+  min-height: 0;
+  margin: -26px -4px -12px;
+  padding: 26px 4px 12px;
+  gap: 6px;
+  line-height: inherit;
+  border-radius: 0;
+}
+.navsub .navaway {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+html:not(.wide) .navaway {
+  margin-left: -5px; /* with the dot, spaced as in the list's rows */
+}
+html:not(.wide) .navaway::before {
+  content: "· ";
+}
+.navsub .navitem.pr {
+  line-height: inherit;
+}
+.navsub .navitem.work {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- the Mac app without Chrome's empty title bar: our own top row stands in it, clear of the window's
+   buttons (left) and Chrome's (right), and moves the window --- */
+@media (display-mode: window-controls-overlay) {
+  :root {
+    --bar-left: calc(env(titlebar-area-x, 0px) + 8px);
+    --bar-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
+  }
+  html.wide .rail .fbar {
+    padding-left: max(var(--x), var(--bar-left));
+  }
+  html.wide .detail > .navbar {
+    padding-right: max(var(--gut), var(--bar-right));
+  }
+  html.wide.norail .detail > .navbar {
+    padding-left: max(var(--gut), calc(var(--bar-left) + 10px));
+  }
+  html.wide :is(.fbar, .navbar, .subagent-head) {
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  html.wide :is(.fbar, .navbar, .subagent-head) :is(label, button, a) {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  /* a window too narrow for the list starts below it */
+  html:not(.wide) #app {
+    padding-top: env(titlebar-area-height, 0px);
+  }
+  html:not(.wide) body::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    height: env(titlebar-area-height, 0px);
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+}
+
+/* --- typing on the on-screen keyboard: the app is what is left above it (keyboard.js).
+   iOS would keep it full height and push its top, header and list, off the screen --- */
+@property --visible {
+  syntax: "*";
+  inherits: false; /* keyboard.js gives it to what uses it: inherited, each change restyled the whole page */
+}
+html.kbfit,
+html.kbfit :is(body, #app) {
+  height: var(--visible);
+}
+/* A drag on what doesn't scroll would have iOS pan the whole page under the keyboard, frame by frame
+   against the script that puts it back (index.html): the message box shook until the fling ended. What
+   scrolls starts afresh (WebKit's computeEffectiveTouchActions), so it still does. */
+html.kb :is(body, .page, .rail, .screen, .dock, .fbar, .navbar, .subagent-head, textarea.fits) {
+  touch-action: none;
+}
+html.kbfit .toast {
+  bottom: calc(70px + 100dvh - var(--visible));
+}
+.detail > .navbar {
+  position: relative;
+  z-index: 2; /* the thread passes under it as it rides the keyboard */
+  background: var(--bg);
+}
+
+/* --- the pages over a session: its changed files, one of them, an agent. The same bar, edges and type
+   as the conversation they came from --- */
+.subagent-head {
+  gap: 4px;
+  margin: 0;
+  padding: 0 16px 0 4px;
+}
+.subagent-head > .iconbtn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+.subagent-head .grow {
+  min-width: 0;
+}
+.subagent-head .name {
+  display: flex;
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.subagent-head .sub {
+  display: block;
+  font-size: 13px;
+  line-height: 17px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.files-view .fl-dir {
+  color: var(--dim-text);
+}
+.files-view :is(.changerow, .guard) {
+  padding-inline: 16px;
+}
+html.wide .files-view:not(.diff-view) > .scroll {
+  padding-left: calc(var(--gut) - 16px);
+  padding-right: calc(var(--gut) - 16px);
+}
+.subagent-view > .scroll {
+  --thread-top: 16px;
+  padding: var(--thread-top) 16px 24px;
+}
+html.wide .subagent-view > .scroll {
+  --thread-top: 20px;
+  padding: var(--thread-top) var(--gut) 24px;
+}
+.brief {
+  margin-bottom: 12px;
+}
+.sub-none {
+  color: var(--muted);
+}
+.subagent-head .sub.run {
+  color: var(--mint);
+}
+/* the agents before and after it, on the words' edges */
+.subagent-foot {
+  gap: 24px;
+  padding: 0 16px var(--safe-bottom);
+}
+html.wide .subagent-foot {
+  padding: 0 var(--gut);
+}
+.subagent-foot .sibnav {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.sibnav span:not(.chev) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sibnav.next {
+  flex-direction: row-reverse;
+  margin-left: auto;
+}
+.sibnav.prev .chev {
+  transform: rotate(135deg);
+}
+html.wide .subagent-head {
+  padding: 0 var(--gut) var(--lift) calc(var(--gut) - 48px); /* the words on the conversation's edge, the arrow outside it */
+}
+html.wide .subagent-head .name {
+  line-height: 19px;
+}
+html.wide .subagent-head .sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+html.wide .diff-view .dl {
+  font-size: 12.5px;
+}
+html.wide .diff-view .dl .g {
+  width: calc(var(--gut) - 4px);
+  padding-right: 8px;
+  text-align: right;
+}
+html.wide .diff-view :is(.dl.hunk, .diffbody.plain .dl) {
+  padding-left: calc(var(--gut) - 4px);
+}
+html.desk .changerow:hover,
+.main .changerow[data-cur],
+.main .prrow[data-cur] {
+  background: var(--surface);
+  outline: none;
+  border-radius: 8px;
+}
+@media (display-mode: window-controls-overlay) {
+  html.wide .subagent-head {
+    padding-right: max(var(--gut), var(--bar-right));
+  }
+  html.wide.norail .subagent-head {
+    padding-left: max(calc(var(--gut) - 44px), var(--bar-left));
+  }
+}
+
+/* --- one thing said once --- */
+.detail > .dock.bare {
+  padding-top: 0;
+}
+/* no message box: the conversation goes to the screen's edge */
+.detail > .dock.bare:has(> .dock-inner:empty) {
+  padding-bottom: 0;
+}
+.detail:has(> .dock.bare > .dock-inner:empty) > .scroll.thread {
+  padding-bottom: max(16px, var(--safe-bottom));
+}
+/* what Claude stopped to ask, while its card is off the screen: where the message box was */
+.askbelow {
+  position: absolute;
+  z-index: 3;
+  left: var(--gut, 12px);
+  right: var(--gut, 12px);
+  bottom: 100%;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px 0 18px;
+  border: 1px solid var(--dim);
+  border-radius: 22px;
+  background: var(--sheet-bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+.dock.bare > .askbelow {
+  margin-bottom: max(16px, var(--safe-bottom));
+}
+.askbelow b {
+  flex: none;
+  color: var(--peach);
+  font-weight: 600;
+}
+.askbelow span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.askbelow svg {
+  flex: none;
+  color: var(--muted);
+}
+.askbelow:active {
+  background: var(--hover);
+}
+.askbelow ~ .dockbtns {
+  margin-bottom: calc(64px + max(16px, var(--safe-bottom)));
+}
+.matchbtn {
+  color: var(--peach);
+}
+.askbelow ~ .dockbtns .scrollbtn:not(.matchbtn) {
+  display: none; /* it goes to the same place */
+}
+.live-wrap.waiting .live-state {
+  color: var(--muted);
+  font-weight: 400;
+}
+.live-wrap.waiting.open .live-state {
+  color: var(--fg);
+  font-weight: inherit;
+}
+.live-wrap.waiting .ldot {
+  display: none;
+}
+
+/* read as one phrase with what follows it, as a finished one does */
+.live-wrap.waiting .live-head {
+  gap: 4px;
+}
+
+/* --- background work: a list like the others --- */
+.work-view h3 {
+  margin: 0;
+  padding: 16px 16px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 650;
+}
+.work-running h3 {
+  color: var(--mint);
+}
+.workrow {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 16px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--doc-fg);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 20px;
+  text-align: left;
+}
+button.workrow:active {
+  background: var(--hover);
+}
+.work-finished .workrow {
+  color: var(--muted);
+}
+.workrow .grow {
+  overflow-wrap: anywhere;
+}
+.workrow .note {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 17px;
+}
+.workrow .bad {
+  color: var(--red);
+}
+.workrow .when {
+  flex: none;
+  color: var(--dim-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.workrow .nochev {
+  flex: none;
+  width: 12px; /* a chevron's room, so the times line up */
+}
+.workrow.older {
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+}
+.work-view > .scroll {
+  padding-inline: 0;
+}
+html.wide .work-view > .scroll {
+  padding-inline: calc(var(--gut) - 16px);
+}
+html.desk button.workrow:hover,
+.main .workrow[data-cur] {
+  background: var(--surface);
+  border-radius: 8px;
+  outline: none;
+}
+.frow {
+  scroll-margin: 30px 0 48px; /* clear of the section's name and the counts at the foot */
+}
+
+/* nothing under the card: its own ground goes to the screen's edge */
+html:not(.wide) .detail:has(> .dock.bare > .dock-inner:empty) > .scroll.thread:has(> .decision) {
+  padding-bottom: 0;
+}
+html:not(.wide) .detail:has(> .dock.bare > .dock-inner:empty) .decision {
+  padding-bottom: calc(16px + var(--safe-bottom));
+}

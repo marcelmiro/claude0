@@ -13,7 +13,7 @@ import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
 import { lastDevice, phoneElsewhere } from "../core/last-device";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
 import { buildSearch } from "../core/search-rank";
-import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
+import { startBridge, applyTail, tailAsked, compressJson, historyPayload, isAllowedHost } from "./server";
 import { lastPageOpens } from "../core/page-builds";
 import { isRecord, parseJson } from "../core/parse";
 import type { CaughtError, ClientError, TranscriptPayload } from "../types";
@@ -82,7 +82,7 @@ test("the guard refuses a foreign Host and cross-origin browser requests; the sh
   expect(await status("/sessions", { "x-forwarded-host": "127.0.0.1:8473" })).toBe(403);
   expect(await status("/sessions", { "sec-fetch-site": "cross-site" })).toBe(403);
   expect(await status("/sessions", { "sec-fetch-site": "same-site" })).toBe(403);
-  expect(await status("/shell", { origin: "http://127.0.0.1:8921" }, "POST")).toBe(403);
+  expect(await status("/push/subscribe", { origin: "http://127.0.0.1:8921" }, "POST")).toBe(403);
   // Not `/sessions`: that runs real session discovery (tmux, process scans), which can outlast the
   // test timeout.
   expect(await status("/push/vapid-key", { "sec-fetch-site": "same-origin" })).toBe(200);
@@ -111,10 +111,22 @@ test("private report images survive source removal, never expose paths and expir
     expect(await (await get(path)).json()).toEqual({ images, origin: base });
     const res = await get(path + "/2");
     expect(res.headers.get("content-type")).toBe("image/png");
-    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.headers.get("cache-control")).toBe("private, max-age=7776000, immutable");
+    expect((await get(path)).headers.get("cache-control")).toContain("no-store"); // the reply in it can change
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await res.bytes()).toEqual(original);
     expect((await get(path + "/3")).status).toBe(404);
+
+    // As the thread draws it: no wider than it asks for, and never larger than the original.
+    const wide = `${PATHS.dir}/${sid}-wide.png`;
+    await Bun.write(wide, await new Bun.Image(original).resize(2800, 1400).png().bytes());
+    const drawn = "/reports/" + (await saveReport(sid, base, [wide])).id + "/1";
+    const small = await get(drawn + "?small");
+    expect(small.headers.get("content-type")).toBe("image/webp");
+    const bytes = await small.bytes();
+    expect(await new Bun.Image(bytes).metadata()).toMatchObject({ width: 1400, height: 700 });
+    expect(bytes.length).toBeLessThan((await (await get(drawn)).bytes()).length);
+    rmSync(wide);
     expect((await get(path + "/report.json")).status).toBe(404);
     for (const bad of ["/reports/..%2F..%2Fconfig.json", path.slice(0, -1), path + "x/1"]) {
       expect((await get(bad)).status).toBe(404);
@@ -362,33 +374,21 @@ const tailPayload = (count: number): TranscriptPayload => ({
   usage: { tokens: 1 },
   approval: null,
   dialog: null,
-  macDraft: null,
 });
 
 test("applyTail keeps the last n turns, marked partial and without a rev; a short thread or a bad n passes whole", () => {
-  const out = applyTail(tailPayload(100), "40");
+  const out = applyTail(tailPayload(100), 40);
   expect(out.turns.map((t) => t.at)).toEqual(Array.from({ length: 40 }, (_, i) => String(60 + i)));
   expect(out.partial).toBe(true);
   expect("rev" in out).toBe(false);
   expect(out.usage).toEqual({ tokens: 1 });
   const short = tailPayload(40);
-  expect(applyTail(short, "40")).toBe(short);
+  expect(applyTail(short, 40)).toBe(short);
   const long = tailPayload(600);
-  for (const bad of [null, "0", "-5", "501", "abc", "4.5", ""]) expect(applyTail(long, bad)).toBe(long);
-});
-
-test("/shell runs one command at a time on the host and keeps it in the scrollback", async () => {
-  expect((await post("/shell", { command: "" })).status).toBe(400);
-  const [started, go] = [`${PATHS.dir}/shell-started`, `${PATHS.dir}/shell-go`];
-  const command = `printf hello; printf oops >&2; : > ${started}; until [ -e ${go} ]; do sleep 0.01; done; exit 2`;
-  const first = post("/shell", { command });
-  while (!existsSync(started)) await Bun.sleep(5);
-  expect((await post("/shell", { command: "true" })).status).toBe(409);
-  writeFileSync(go, "");
-  const run = { command, exit: 2, stdout: "hello", stderr: "oops" };
-  expect(await (await first).json()).toMatchObject({ run });
-  expect(await (await get("/shell")).json()).toMatchObject({ runs: [run] });
-  expect((await post("/shell", { command: "true" })).status).toBe(200);
+  expect(applyTail(long, null)).toBe(long);
+  const asked = (query: string) => tailAsked(new URL(`http://h/transcript${query}`));
+  expect(asked("?tail=40")).toBe(40);
+  for (const bad of ["", "?tail=0", "?tail=-5", "?tail=501", "?tail=abc", "?tail=4.5", "?tail="]) expect(asked(bad)).toBeNull();
 });
 
 test("a handoff decision is pinned to the offered session and cannot be replayed", async () => {

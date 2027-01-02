@@ -48,6 +48,21 @@ describe("completeLines", () => {
   });
 });
 
+test("completeLines empties an image's bytes and nothing else, however many a line holds, unless asked for them", async () => {
+  const data = "iVBOR".repeat(1000);
+  const line = (bytes: string) =>
+    JSON.stringify({
+      note: `"data":"${"x".repeat(2000)}"`, // quoted text, not a key
+      content: [{ source: { media_type: "image/png", data: bytes } }, { text: "é" }, { source: { data: bytes } }],
+      toolUseResult: { file: { base64: bytes, type: "image/png" } },
+      input: { data: `${"y".repeat(2000)} "quoted" text` },
+    });
+  const path = await temp(`${line(data)}\n{"b":1}\n`);
+  const read = async (images: boolean) => (await Array.fromAsync(completeLines(path, { images }))).map((l) => l.line);
+  expect(await read(false)).toEqual([line(""), '{"b":1}']);
+  expect(await read(true)).toEqual([line(data), '{"b":1}']);
+});
+
 describe("linesNewestFirst", () => {
   test("yields the file's lines in reverse, whatever they straddle", async () => {
     // Lines from empty to several windows long, of multi-byte characters.

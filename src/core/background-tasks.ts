@@ -27,9 +27,18 @@
  */
 
 import { resolveVerdicts, runnersAlive, type RunnerProbe } from "./runner-verdicts";
-import { jsonlLines } from "./jsonl-reader";
-import type { BackgroundLead, BackgroundTask, BackgroundTaskKind, RecordContent, WorkflowProgress, Written } from "../types";
-import { subagentStatus } from "./agent-status";
+import { statSync } from "node:fs";
+import { type Mark, completeLines, markAt, onlyGrew } from "./jsonl-reader";
+import type {
+  BackgroundLead,
+  BackgroundTask,
+  BackgroundTaskKind,
+  RecordContent,
+  WorkflowProgress,
+  Written,
+  TranscriptRecord,
+} from "../types";
+import { subagentState } from "./agent-status";
 import { toolUseResultObject } from "./transcript";
 import { parseRecord, parseSubagentMeta } from "./claude-formats";
 import { has, hasOneOf, isRecord, num, str } from "./parse";
@@ -79,11 +88,16 @@ export function parseBackgroundTasks(jsonl: string | string[]): BackgroundTask[]
  */
 export async function parseBackgroundTasksFile(path: string): Promise<BackgroundTask[]> {
   const parser = taskLineParser();
-  for await (const line of jsonlLines(path)) parser.feed(line);
+  for await (const { line } of completeLines(path)) parser.feed(line);
   return parser.tasks();
 }
 
-function taskLineParser(retained = false): { feed: (line: string) => void; tasks: () => BackgroundTask[] } {
+/** `retained` for one fed as its file grows: it lets go of each foreground command once it returns. */
+export function taskLineParser(retained = false): {
+  /** `record`: the line parsed, by a caller that has done so. */
+  feed: (line: string, record?: TranscriptRecord | null) => void;
+  tasks: () => BackgroundTask[];
+} {
   const byToolUse = new Map<string, BackgroundTask>();
   const byTaskId = new Map<string, BackgroundTask>();
   // Background tool_uses awaiting their tool_result. Also drives the line prefilter: a result line
@@ -119,7 +133,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
     return task;
   };
 
-  const feed = (line: string): void => {
+  const feed = (line: string, record?: TranscriptRecord | null): void => {
     // Cheap prefilter. A launch's tool_result may hold no fixed marker text, so lines carrying a known
     // candidate's id also pass. A retained parser also needs ordinary results, to release completed
     // foreground commands.
@@ -145,7 +159,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
       }
       if (!carries) return;
     }
-    const rec = parseRecord(line);
+    const rec = record === undefined ? parseRecord(line) : record;
     if (!rec) return; // torn/partial line
     // Claude Code's copy of an API request: it replays already-logged messages, untimestamped.
     if (rec.type === "api-request-blob") return;
@@ -366,8 +380,8 @@ export function parseAgentScript(v: unknown): AgentScript | null {
     lastEvent: str(v.lastEvent),
     runDir: str(v.runDir),
     progress:
-      isRecord(progress) && has(progress, "done", "number") && has(progress, "lastAt", "number")
-        ? { phase: str(progress.phase), done: progress.done, lastAt: progress.lastAt, total: num(progress.total) }
+      isRecord(progress) && has(progress, "done", "number")
+        ? { phase: str(progress.phase), done: progress.done, total: num(progress.total) }
         : undefined,
     endedAt: str(v.endedAt),
     outcome:
@@ -397,24 +411,23 @@ export interface AgentScripts {
  * `taskLive` settles it.
  *
  * Only files modified after `prev.newest` are re-parsed. Returns `prev` itself when nothing changed, and
- * undefined when the session has no agent transcripts.
+ * undefined when the session has no agent transcripts. `read` is one file's tasks: a long-lived caller
+ * passes one that remembers where it stopped.
  */
-export async function scanAgentScripts(transcriptPath: string, prev?: AgentScripts): Promise<AgentScripts | undefined> {
+export async function scanAgentScripts(
+  transcriptPath: string,
+  prev?: AgentScripts,
+  read: (path: string) => Promise<BackgroundTask[]> = parseBackgroundTasksFile,
+): Promise<AgentScripts | undefined> {
   const [, dir, sessionId] = transcriptPath.match(/^(.*)\/[^/]+\/([A-Za-z0-9-]+)\.jsonl$/) ?? [];
   if (!dir || !sessionId) return prev;
   const files: { name: string; mtimeMs: number }[] = [];
   try {
     const names = await Array.fromAsync(new Bun.Glob(`*/${sessionId}/subagents/agent-*.jsonl`).scan({ cwd: dir }));
-    await Promise.all(
-      names.map(async (name) => {
-        try {
-          files.push({ name, mtimeMs: (await Bun.file(`${dir}/${name}`).stat()).mtimeMs });
-        } catch (err) {
-          traceCatch(err);
-          // vanished between the scan and the stat
-        }
-      }),
-    );
+    for (const name of names) {
+      const stat = statSync(`${dir}/${name}`, { throwIfNoEntry: false }); // synchronous for the reason `subagentState` is
+      if (stat) files.push({ name, mtimeMs: stat.mtimeMs }); // else it vanished since the scan
+    }
   } catch (err) {
     traceCatch(err);
   }
@@ -427,7 +440,7 @@ export async function scanAgentScripts(transcriptPath: string, prev?: AgentScrip
     try {
       // Scripts only: a workflow has no runner probe, so one whose notice went to the parent would
       // never resolve.
-      for (const t of pendingScripts(await parseBackgroundTasksFile(`${dir}/${name}`))) {
+      for (const t of pendingScripts(await read(`${dir}/${name}`))) {
         if (t.kind === "script") pending.push({ ...t, src: name });
       }
     } catch (err) {
@@ -441,16 +454,15 @@ export async function scanAgentScripts(transcriptPath: string, prev?: AgentScrip
 const agentCache = new Map<string, AgentScripts>();
 
 export async function agentScriptsAt(transcriptPath: string): Promise<AgentScript[]> {
-  const scan = await scanAgentScripts(transcriptPath, agentCache.get(transcriptPath));
+  const scan = await scanAgentScripts(transcriptPath, agentCache.get(transcriptPath), cachedTasks);
   if (scan) agentCache.set(transcriptPath, scan);
   return scan?.pending ?? [];
 }
 
 interface TaskScan {
-  ino: number;
   size: number;
   mtimeMs: number;
-  tail: Uint8Array;
+  mark: Mark;
   parser: ReturnType<typeof taskLineParser>;
   tasks: BackgroundTask[];
 }
@@ -485,30 +497,28 @@ async function cachedTasks(path: string): Promise<BackgroundTask[]> {
   }
 }
 
-/** Resumes only at a complete record in the same file; after a trailing fragment the next change replays from scratch. */
 async function scanTasks(path: string, previous?: Promise<TaskScan>): Promise<TaskScan> {
   const prev = await previous;
   const file = Bun.file(path);
   const { ino, size, mtimeMs } = await file.stat();
-  if (prev && prev.ino === ino && prev.size === size && prev.mtimeMs === mtimeMs) return prev;
+  if (prev && prev.mark.ino === ino && prev.size === size && prev.mtimeMs === mtimeMs) return prev;
 
-  // Claude appends even for rewinds. The tail check catches a truncate and regrow between polls,
-  // unless it preserves the old final 256 bytes.
-  const tail = (end: number) => file.slice(Math.max(0, end - 256), end).bytes();
-  const append =
-    prev && prev.ino === ino && size > prev.size && prev.tail.at(-1) === 10 && Bun.deepEquals(prev.tail, await tail(prev.size));
-  const parser = append ? prev.parser : taskLineParser(true);
-  for await (const line of jsonlLines(path, append ? prev.size : 0, size)) parser.feed(line);
+  const from = prev && (await onlyGrew(path, prev.mark, { ino, size })) ? prev : undefined;
+  const parser = from?.parser ?? taskLineParser(true);
+  let end = from?.mark.end ?? 0;
+  for await (const next of completeLines(path, { from: end, to: size })) {
+    parser.feed(next.line);
+    end = next.end;
+  }
   // Notifications mutate tasks in place. Earlier payloads must keep their snapshot.
   const tasks = parser.tasks().map((task) => ({ ...task }));
-  return { ino, size, mtimeMs, tail: await tail(size), parser, tasks };
+  return { size, mtimeMs, mark: await markAt(path, ino, end), parser, tasks };
 }
 
 /**
- * Every agent in the run dir gets an `agent-<id>.meta.json` and a transcript; a done agent's transcript
- * mtime is when it finished. The harness's `journal.jsonl` is not used: on a real run it stopped 20
- * minutes before the run did. `lastAt` is 0 until an agent finishes. Null when the dir or its newest
- * agent's meta is unreadable.
+ * Every agent in the run dir gets an `agent-<id>.meta.json` and a transcript. The harness's
+ * `journal.jsonl` is not used: on a real run it stopped 20 minutes before the run did. Null when the dir
+ * or its newest agent's meta is unreadable.
  */
 async function workflowProgress(runDir: string): Promise<WorkflowProgress | null> {
   try {
@@ -516,26 +526,19 @@ async function workflowProgress(runDir: string): Promise<WorkflowProgress | null
       n.slice(0, -".meta.json".length),
     );
     let done = 0;
-    let lastAt = 0;
     let newest = { at: -1, id: "" };
-    await Promise.all(
-      ids.map(async (id) => {
-        const transcript = `${runDir}/${id}.jsonl`;
-        if ((await subagentStatus(transcript)) === "done") {
-          done++;
-          lastAt = Math.max(lastAt, Bun.file(transcript).lastModified);
-        }
-        const startedAt = Bun.file(`${runDir}/${id}.meta.json`).lastModified;
-        if (startedAt > newest.at) newest = { at: startedAt, id };
-      }),
-    );
+    for (const id of ids) {
+      if (subagentState(`${runDir}/${id}.jsonl`).status === "done") done++;
+      const startedAt = Bun.file(`${runDir}/${id}.meta.json`).lastModified;
+      if (startedAt > newest.at) newest = { at: startedAt, id };
+    }
     let phase: string | undefined;
     if (newest.id) {
       const meta = parseSubagentMeta(await Bun.file(`${runDir}/${newest.id}.meta.json`).text());
       if (!meta) return null;
       phase = meta.workflowPhase;
     }
-    return { phase: typeof phase === "string" ? phase : undefined, done, lastAt };
+    return { phase: typeof phase === "string" ? phase : undefined, done };
   } catch (err) {
     traceCatch(err);
     return null;
@@ -548,10 +551,7 @@ export async function withWorkflowProgress(tasks: BackgroundTask[]): Promise<Bac
     tasks.map(async (t) => {
       if (t.kind !== "workflow" || !t.runDir) return t;
       const progress = await workflowProgress(t.runDir);
-      if (!progress) return t;
-      // Quiet is measured from the launch until the first agent finishes.
-      if (!progress.lastAt && t.launchedAt) progress.lastAt = Date.parse(t.launchedAt);
-      return { ...t, progress };
+      return progress ? { ...t, progress } : t;
     }),
   );
 }
@@ -586,18 +586,14 @@ export function withScreenTotals(tasks: BackgroundTask[], capture: string): Back
   });
 }
 
-/** No agent finishing for this long reads as stalled. The phone's `WORKFLOW_QUIET_MS` (`bridge/public/agents.js`) mirrors it. */
-const WORKFLOW_STALL_MS = 15 * 60_000;
-
 /**
- * A workflow leads (a stalled one first), then a wait, then the running agents, labelled by the newest,
+ * A workflow leads, then a wait, then the running agents, labelled by the newest,
  * then a service. A service is its own kind because it hands the turn back: the row must not read as
  * waiting.
  */
 export async function backgroundLead(tasks: BackgroundTask[]): Promise<BackgroundLead | undefined> {
-  const workflows = await withWorkflowProgress(tasks.filter((t) => t.kind === "workflow"));
-  const now = Date.now();
-  const workflow = workflows.find((w) => w.progress && now - w.progress.lastAt > WORKFLOW_STALL_MS) ?? workflows.at(-1);
+  const newest = tasks.findLast((t) => t.kind === "workflow");
+  const [workflow] = await withWorkflowProgress(newest ? [newest] : []);
   if (workflow) {
     return {
       kind: "workflow",

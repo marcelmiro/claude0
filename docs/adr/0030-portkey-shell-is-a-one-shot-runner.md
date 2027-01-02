@@ -1,7 +1,7 @@
 # 30. Portkey's shell is a one-shot command runner, not a terminal
 
 Date: 2026-09-23
-Status: accepted; amended by ADR 33 (no bridge token — "tailnet plus token" is now the tailnet owner's identity)
+Status: retired 2026-12-26 — the Shell page and its route are gone; a terminal in each session is planned in its place (ideas.txt); amended by ADR 33 (no bridge token — "tailnet plus token" is now the tailnet owner's identity)
 
 ## Context
 

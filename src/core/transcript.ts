@@ -9,6 +9,7 @@ import { unwrapPastedContent } from "./pasted-content";
 import { parseRecord } from "./claude-formats";
 import { isRecord } from "./parse";
 import { traceCatch } from "./debug";
+import { isInterruptText } from "../shared/message-text.js";
 
 /**
  * The tags Claude Code wraps a slash command's records in. The record naming the command becomes a
@@ -50,14 +51,18 @@ const TEAMMATE_MESSAGE = new RegExp(`<(${DELIVERY_TAG})\\b([^>]*)>([\\s\\S]*?)</
 const BARE_DELIVERY = new RegExp(`^\\s*<(${DELIVERY_TAG})\\b[^>]*>[\\s\\S]*</\\1>\\s*$`);
 const DELIVERY_OPENING = new RegExp(`^\\s*<(${DELIVERY_TAG})\\b`);
 
+/**
+ * Claude Code's own note about another session: one it was asked to watch is idle, or a message to one was held.
+ * Only for the input queue and hook text: it lands as an `isMeta` record, and a landed prompt that opens like this is
+ * one a person pasted.
+ */
+export function isPeerNotice(text: string): boolean {
+  return /^\s*\[Cross-session [a-z]+ notice\]/.test(text);
+}
+
 /** True for one cut short of its closing tag too. */
 export function opensDelivery(text: string): boolean {
   return TEAMMATE_PREFIX.test(text) || DELIVERY_OPENING.test(text);
-}
-
-/** The line Claude Code writes as a `user` record when you stop a turn. */
-export function isInterruptText(text: string): boolean {
-  return text.startsWith("[Request interrupted by user");
 }
 
 export function isTeammateDelivery(text: string): boolean {
@@ -108,9 +113,12 @@ function parseTeammateDelivery(text: string): TranscriptTurn["teammate"] | null 
 }
 
 /** `bashOutput` marks an output record for `foldBashTurns` to merge. */
-interface FoldableTurn extends TranscriptTurn {
+export interface FoldableTurn extends TranscriptTurn {
   bashOutput?: { stdout: string; stderr: string };
 }
+
+/** What the folds read of a turn: everything but its blocks, so a reader can keep those cut down. */
+type Folding = Omit<FoldableTurn, "content">;
 
 export function toolUseResultObject(record: TranscriptRecord): Exclude<ToolUseResult, string | unknown[]> | undefined {
   const result = record.toolUseResult;
@@ -121,8 +129,8 @@ export function toolUseResultObject(record: TranscriptRecord): Exclude<ToolUseRe
  * A message sent mid-turn waits in Claude Code's input queue. Consumed inside a tool loop, it never
  * becomes a `user` record: it lands on the active branch as a `queued_command` attachment, which
  * the next assistant record parents onto.
- * `commandMode` "prompt" is the human-typed kind. Don't test `origin.kind`: some of those records
- * have no `origin`.
+ * `commandMode` "prompt" is what a person typed or another session sent. Don't test `origin.kind`:
+ * some of those records have no `origin`.
  */
 export function isQueuedPromptAttachment(record: TranscriptRecord): boolean {
   return record.type === "attachment" && record.attachment?.type === "queued_command" && record.attachment.commandMode === "prompt";
@@ -145,18 +153,19 @@ function recordToTurn(record: TranscriptRecord): FoldableTurn | null {
  * date that turn from the notice.
  */
 const BATCH_MS = 2000;
-function labelBatches<T extends TranscriptTurn>(turns: T[]): T[] {
+function labelBatches<T extends Folding>(turns: T[]): T[] {
+  const out = [...turns]; // a turn is never written on: the next walk reads it again (`branchReader`)
   for (let i = turns.length - 1; i > 0; i--) {
-    const label = turns[i]!.turnIndex;
+    const label = out[i]!.turnIndex;
     if (label === undefined) continue;
     for (let j = i - 1; j >= 0; j--) {
-      const t = turns[j]!;
+      const t = out[j]!;
       if (t.role !== "user" || t.turnIndex !== undefined || !(t.taskNotice || t.teammate)) break;
-      if (Date.parse(turns[j + 1]!.at ?? "") - Date.parse(t.at ?? "") > BATCH_MS) break;
-      t.turnIndex = label;
+      if (Date.parse(out[j + 1]!.at ?? "") - Date.parse(t.at ?? "") > BATCH_MS) break;
+      out[j] = { ...t, turnIndex: label };
     }
   }
-  return turns;
+  return out;
 }
 
 /** Claude writes the prompt as content blocks when the message carries images; those are skipped here. */
@@ -174,7 +183,7 @@ export function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null 
   if (isQueuedPromptAttachment(record)) {
     const prompt = record.attachment?.prompt;
     const text = queuedPromptText(prompt);
-    if (!text || LOCAL_COMMAND_META.test(text) || TASK_NOTIFICATION.test(text)) return null;
+    if (!text || LOCAL_COMMAND_META.test(text) || TASK_NOTIFICATION.test(text) || isPeerNotice(text)) return null;
     // A delivery taken from the input queue mid-turn. `queued` stays set: like any attachment, it
     // is absent from Claude's /rewind picker.
     const attachedTeammate = parseTeammateDelivery(text);
@@ -281,7 +290,8 @@ export function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null 
 
   if (record.isCompactSummary) return { role, content: visible, compactSummary: true };
 
-  return { role, content: visible };
+  const closing = record.message?.stop_reason === "end_turn" && visible.some((b) => b.type === "text");
+  return { role, content: visible, ...(closing && { closing }) };
 }
 
 /**
@@ -303,15 +313,14 @@ export function recordProse(record: TranscriptRecord | null): string {
  * An output with no command before it (a branch walk can cut the command off) is dropped. A command
  * killed before its output keeps empty strings.
  */
-function foldBashTurns(turns: FoldableTurn[]): TranscriptTurn[] {
-  const out: TranscriptTurn[] = [];
+function foldBashTurns<T extends Folding>(turns: T[]): T[] {
+  const out: T[] = [];
   for (const turn of turns) {
     if (turn.bashOutput) {
       const prev = out[out.length - 1];
       // Only into an empty one, so a stray second output record can't overwrite the first.
       if (prev?.bash && !prev.bash.stdout && !prev.bash.stderr) {
-        prev.bash.stdout = turn.bashOutput.stdout;
-        prev.bash.stderr = turn.bashOutput.stderr;
+        out[out.length - 1] = { ...prev, bash: { ...prev.bash, ...turn.bashOutput } };
       }
       continue;
     }
@@ -333,107 +342,148 @@ export function parseTranscript(raw: string | string[]): TranscriptTurn[] {
   return labelBatches(foldBashTurns(turns));
 }
 
+/** `branchReader` over a whole log. */
+export function parseActiveBranch(raw: string | string[], liveSince: number | null = null): TranscriptTurn[] {
+  const reader = branchReader<TranscriptTurn>((turn) => turn);
+  for (const line of typeof raw === "string" ? raw.split("\n") : raw) {
+    const record = line.trim() ? parseRecord(line) : null;
+    if (record) reader.feed(record);
+  }
+  return reader.turns(liveSince);
+}
+
+/** What the walk needs of a record, so the record itself can go. */
+interface BranchNode<T> {
+  uuid: string;
+  /** Its place in the file. */
+  idx: number;
+  parentUuid: string | null;
+  logicalParentUuid: string | null;
+  promptId: string | undefined;
+  sidechain: boolean;
+  /** Set on a compact_boundary. */
+  boundary?: CompactInfo;
+  attachment: boolean;
+  toolResult: boolean;
+  interrupt: boolean;
+  /** A prompt logged as a plain string, the shape an interrupt submits (`withInterruptSubmissions`). */
+  prompt: boolean;
+  at: number;
+  turn: T | null;
+}
+
 /**
- * The turns of the active conversation branch only.
+ * The turns of the active conversation branch only, from a log fed one record at a time.
  * Claude Code's JSONL is a tree: a rewind or an edit-and-resend appends a new branch, whose first
  * record's `parentUuid` points back at an earlier message, and the abandoned records stay in the
  * file. The terminal shows only the path from the newest leaf, written last, back to the root.
  * A parent that isn't in the file ends the walk, keeping the turns after it. With `liveSince` (the
  * live process's start, epoch ms), prompts an interrupt submitted off-branch are put back
  * (`withInterruptSubmissions`).
+ *
+ * `keep` cuts each turn down as it is read. The whole tree stays, so the caller can feed what the
+ * file has grown by and walk again, however the branch moved. A turn that is as it was comes back as
+ * the same object.
  */
-export function parseActiveBranch(raw: string | string[], liveSince: number | null = null): TranscriptTurn[] {
-  const byId = new Map<string, TranscriptRecord>();
-  // Each uuid's place in the file, and the uuids that can be a leaf in file order: how a
-  // compact_boundary with a missing logical parent finds its way back.
-  const scanIndex = new Map<string, number>();
-  const mainline: { uuid: string; idx: number }[] = [];
-  const children = new Map<string, TranscriptRecord[]>(); // parentUuid → child records, file order
-  const summaryByTip = new Map<string, TranscriptRecord>(); // pre-compaction tip uuid → the summary written over it
-  let sawConversational = false;
+export function branchReader<T extends Folding>(
+  keep: (turn: FoldableTurn) => T,
+): { feed(record: TranscriptRecord): void; turns(liveSince: number | null): T[] } {
+  type Node = BranchNode<T>;
+  const byId = new Map<string, Node>();
+  // Those that can be a leaf, in file order: also how a compact_boundary with a missing logical
+  // parent finds its way back.
+  const mainline: Node[] = [];
+  const children = new Map<string, Node[]>(); // parentUuid → child records, file order
+  const summaryByTip = new Map<string, Node>(); // pre-compaction tip uuid → the summary written over it
+  // Every turn in file order, for a log whose records have no `uuid` and so no tree to walk. Null
+  // once a leaf shows there is one.
+  let flat: T[] | null = [];
   let idx = 0;
-  for (const line of typeof raw === "string" ? raw.split("\n") : raw) {
-    if (!line.trim()) continue;
-    const record = parseRecord(line);
-    if (!record) continue;
+
+  const feed = (record: TranscriptRecord): void => {
     idx++;
-    if (typeof record.uuid === "string") {
-      byId.set(record.uuid, record);
-      scanIndex.set(record.uuid, idx);
-      if (typeof record.parentUuid === "string" && !record.isSidechain) {
-        const siblings = children.get(record.parentUuid);
-        if (siblings) siblings.push(record);
-        else children.set(record.parentUuid, [record]);
-        const tip = record.isCompactSummary && byId.get(record.parentUuid)?.logicalParentUuid;
-        if (tip) summaryByTip.set(tip, record);
-      }
+    const whole = recordToTurn(record);
+    const turn = whole && keep(whole);
+    if (flat && turn) flat.push(turn);
+    if (typeof record.uuid !== "string") return;
+    const node: Node = {
+      uuid: record.uuid,
+      idx,
+      parentUuid: typeof record.parentUuid === "string" ? record.parentUuid : null,
+      logicalParentUuid: typeof record.logicalParentUuid === "string" ? record.logicalParentUuid : null,
+      promptId: record.promptId,
+      sidechain: !!record.isSidechain,
+      attachment: record.type === "attachment",
+      toolResult: isToolResult(record),
+      interrupt: isInterruptMarker(record),
+      prompt: record.type === "user" && !record.isMeta && typeof record.message?.content === "string",
+      at: Date.parse(record.timestamp ?? ""),
+      turn,
+    };
+    if (record.subtype === "compact_boundary") node.boundary = compactInfo(record.compactMetadata);
+    byId.set(record.uuid, node);
+    if (node.parentUuid !== null && !node.sidechain) {
+      const siblings = children.get(node.parentUuid);
+      if (siblings) siblings.push(node);
+      else children.set(node.parentUuid, [node]);
+      const tip = record.isCompactSummary && byId.get(node.parentUuid)?.logicalParentUuid;
+      if (tip) summaryByTip.set(tip, node);
     }
-    const conversational = record.type === "user" || record.type === "assistant";
-    if (conversational) sawConversational = true;
     // A queued prompt can be the leaf too: until the next assistant record it is the newest one on
     // the branch, and without it the message would vanish from the transcript for one poll.
-    if ((conversational || isQueuedPromptAttachment(record)) && !record.isSidechain && typeof record.uuid === "string") {
-      mainline.push({ uuid: record.uuid, idx });
+    if ((record.type === "user" || record.type === "assistant" || isQueuedPromptAttachment(record)) && !node.sidechain) {
+      mainline.push(node);
+      flat = null;
     }
-  }
-  const leaf = mainline[mainline.length - 1]?.uuid ?? null;
+  };
 
-  // Logs whose records have no `uuid` have no tree to walk.
-  if (!leaf && sawConversational) return parseTranscript(raw);
-
-  const chain: TranscriptRecord[] = [];
-  const seen = new Set<string>();
-  for (let id: string | null = leaf; id && !seen.has(id);) {
-    const record = byId.get(id);
-    if (!record) break;
-    seen.add(id);
-    if (!record.isSidechain) chain.push(record);
-    // A compact_boundary has a null `parentUuid`; the conversation before it hangs off
-    // `logicalParentUuid`.
-    id =
-      typeof record.parentUuid === "string"
-        ? record.parentUuid
-        : typeof record.logicalParentUuid === "string"
-          ? record.logicalParentUuid
-          : null;
-    // Claude Code can link a `/compact` to the pre-compaction tip instead of its summary (seen on a
-    // freshly forked session). The two share a promptId; a prompt typed after rewinding to that tip
-    // has its own, and stays off the compaction.
-    const summary = id === null ? undefined : summaryByTip.get(id);
-    if (summary?.uuid && summary.promptId && summary.promptId === record.promptId && !seen.has(summary.uuid)) id = summary.uuid;
-    // A compact_boundary's `logicalParentUuid` can name a uuid that is nowhere on disk (seen on a
-    // manual /compact). Go on from the newest mainline record written before the boundary, or every
-    // earlier turn is lost. Only a boundary gets this: any other missing parent ends the walk.
-    if (record.subtype === "compact_boundary" && (id === null || !byId.has(id))) {
-      const boundaryIdx = scanIndex.get(record.uuid ?? "") ?? Infinity;
-      id = null;
-      for (let i = mainline.length - 1; i >= 0; i--) {
-        const m = mainline[i]!;
-        if (m.idx < boundaryIdx && !seen.has(m.uuid)) {
-          id = m.uuid;
-          break;
-        }
+  const activeChain = (): Node[] => {
+    const chain: Node[] = [];
+    const seen = new Set<string>();
+    // By uuid: a joined file can hold a record twice, and the later copy counts.
+    for (let node = byId.get(mainline.at(-1)?.uuid ?? ""); node && !seen.has(node.uuid);) {
+      seen.add(node.uuid);
+      if (!node.sidechain) chain.push(node);
+      // A compact_boundary has a null `parentUuid`; the conversation before it hangs off
+      // `logicalParentUuid`.
+      const id: string | null = node.parentUuid ?? node.logicalParentUuid;
+      let next = id === null ? undefined : byId.get(id);
+      // Claude Code can link a `/compact` to the pre-compaction tip instead of its summary (seen on a
+      // freshly forked session). The two share a promptId; a prompt typed after rewinding to that tip
+      // has its own, and stays off the compaction.
+      const summary = id === null ? undefined : summaryByTip.get(id);
+      if (summary?.promptId && summary.promptId === node.promptId && !seen.has(summary.uuid)) next = summary;
+      // A compact_boundary's `logicalParentUuid` can name a uuid that is nowhere on disk (seen on a
+      // manual /compact). Go on from the newest mainline record written before the boundary, or every
+      // earlier turn is lost. Only a boundary gets this: any other missing parent ends the walk.
+      if (node.boundary && !next) {
+        const { idx: at } = node;
+        next = byId.get(mainline.findLast((m) => m.idx < at && !seen.has(m.uuid))?.uuid ?? "");
       }
+      node = next;
     }
-  }
-  chain.reverse();
+    return chain.reverse();
+  };
 
-  const turns: FoldableTurn[] = [];
-  let boundary: CompactInfo | null = null; // the compact_boundary awaiting its summary turn
-  for (const record of withInterruptSubmissions(chain, children, liveSince)) {
-    if (record.subtype === "compact_boundary") {
-      boundary = compactInfo(record.compactMetadata);
-      continue;
+  const turns = (liveSince: number | null): T[] => {
+    if (flat) return labelBatches(foldBashTurns(flat));
+    const out: T[] = [];
+    let boundary: CompactInfo | null = null; // the compact_boundary awaiting its summary turn
+    for (const node of withInterruptSubmissions(activeChain(), children, liveSince)) {
+      if (node.boundary) {
+        boundary = node.boundary;
+        continue;
+      }
+      if (!node.turn) continue;
+      if (node.turn.compactSummary && boundary) {
+        out.push({ ...node.turn, compact: boundary });
+        boundary = null;
+      } else out.push(node.turn);
     }
-    const turn = recordToTurn(record);
-    if (!turn) continue;
-    if (turn.compactSummary && boundary) {
-      turn.compact = boundary;
-      boundary = null;
-    }
-    turns.push(turn);
-  }
-  return labelBatches(foldCompactCommands(foldBashTurns(turns)));
+    return labelBatches(foldCompactCommands(foldBashTurns(out)));
+  };
+
+  return { feed, turns };
 }
 
 function compactInfo(meta: TranscriptRecord["compactMetadata"]): CompactInfo {
@@ -453,11 +503,10 @@ const COMPACT_COMMAND = /^\/compact(\s|$)/;
  * it caused, or twice. Replies the compaction kept sit between the summary and the command, stamped
  * before the summary.
  */
-function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
-  const isCompact = (t: TranscriptTurn | undefined): t is TranscriptTurn & { command: string } =>
-    !!t?.command && COMPACT_COMMAND.test(t.command);
-  const out: TranscriptTurn[] = [];
-  const folded = new Set<TranscriptTurn>();
+function foldCompactCommands<T extends Folding>(turns: T[]): T[] {
+  const isCompact = (t: T | undefined): t is T & { command: string } => !!t?.command && COMPACT_COMMAND.test(t.command);
+  const out: T[] = [];
+  const folded = new Set<T>();
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i]!;
     if (!turn.compactSummary) {
@@ -470,7 +519,7 @@ function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
       out.pop();
       command = before.command;
     }
-    const kept = (t: TranscriptTurn | undefined) => !!t?.at && !!turn.at && !t.compactSummary && Date.parse(t.at) < Date.parse(turn.at);
+    const kept = (t: T | undefined) => !!t?.at && !!turn.at && !t.compactSummary && Date.parse(t.at) < Date.parse(turn.at);
     let next = i + 1;
     while (kept(turns[next]) && !isCompact(turns[next])) next++;
     const after = turns[next];
@@ -492,27 +541,24 @@ function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
  * Only while the process that wrote them still runs (`liveSince`): a resume rebuilds from the
  * parent chain and drops them from Claude's own conversation.
  */
-function withInterruptSubmissions(
-  chain: TranscriptRecord[],
-  children: Map<string, TranscriptRecord[]>,
+function withInterruptSubmissions<T>(
+  chain: BranchNode<T>[],
+  children: Map<string, BranchNode<T>[]>,
   liveSince: number | null,
-): TranscriptRecord[] {
-  const onChain = new Set(chain.map((r) => r.uuid));
-  const out: TranscriptRecord[] = [];
+): BranchNode<T>[] {
+  const onChain = new Set(chain.map((n) => n.uuid));
+  const out: BranchNode<T>[] = [];
   for (let i = 0; i < chain.length; i++) {
     const marker = chain[i]!;
     out.push(marker);
     const toolResult = chain[i - 1];
-    if (!isInterruptMarker(marker) || !toolResult || !isToolResult(toolResult)) continue;
-    if (typeof toolResult.parentUuid !== "string") continue;
-    const markerAt = Date.parse(marker.timestamp ?? "");
-    if (liveSince === null || !(markerAt >= liveSince)) continue;
+    if (!marker.interrupt || !toolResult?.toolResult || toolResult.parentUuid === null) continue;
+    if (liveSince === null || !(marker.at >= liveSince)) continue;
     for (const root of children.get(toolResult.parentUuid) ?? []) {
-      for (let r: TranscriptRecord | undefined = root; r && !onChain.has(r.uuid); r = children.get(r.uuid ?? "")?.[0]) {
-        if (r.type === "attachment") continue;
-        const prompt = r.type === "user" && !r.isMeta && typeof r.message?.content === "string";
-        if (!prompt || !(Math.abs(markerAt - Date.parse(r.timestamp ?? "")) < 2000)) break;
-        out.push(r);
+      for (let n: BranchNode<T> | undefined = root; n && !onChain.has(n.uuid); n = children.get(n.uuid)?.[0]) {
+        if (n.attachment) continue;
+        if (!n.prompt || !(Math.abs(marker.at - n.at) < 2000)) break;
+        out.push(n);
       }
     }
   }

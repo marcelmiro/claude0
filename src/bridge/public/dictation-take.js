@@ -33,8 +33,8 @@ export function useDictation(box) {
   // "recording" → "busy".
   const [dictFace, setDictFace] = useState("idle");
   const [cleaning, setCleaning] = useState(0); // cleanups in flight
-  /** @type {{ phase: string, sid: string | null, recorder: ReturnType<typeof startRecorder> | null, liveAt: number, timer: number | undefined, stopMeter: ReturnType<typeof startMeter> | null, releaseWake?: () => void }} */
-  const dictStart = { phase: "idle", sid: null, recorder: null, liveAt: 0, timer: undefined, stopMeter: null };
+  /** @type {{ phase: string, sid: string | null, recorder: ReturnType<typeof startRecorder> | null, liveAt: number, spokeMs: number, timer: number | undefined, stopMeter: ReturnType<typeof startMeter> | null, releaseWake?: () => void }} */
+  const dictStart = { phase: "idle", sid: null, recorder: null, liveAt: 0, spokeMs: 0, timer: undefined, stopMeter: null };
   const dict = useRef(dictStart);
   const dictations = useRef(/** @type {Dictated[]} */ ([])); // { raw, final } inserted into this draft; logged on send
   async function micTap() {
@@ -59,8 +59,8 @@ export function useDictation(box) {
       setDictFace("idle");
       void micState().then((state) => dtrace("mic-error", { name, error: String(message), ...state }));
       // A refusal can last until the app is relaunched.
-      if (name === "NotAllowedError") return flashError("✗ iOS refused the mic — if it keeps happening, close Portkey and reopen it");
-      return flashError(`✗ mic unavailable: ${message || err}`);
+      if (name === "NotAllowedError") return flashError("iOS refused the mic — if it keeps happening, close Portkey and reopen it");
+      return flashError(`mic unavailable: ${message || err}`);
     } finally {
       clearTimeout(warm);
     }
@@ -91,6 +91,17 @@ export function useDictation(box) {
     d.stopMeter = null;
     d.releaseWake?.();
   }
+  /** Throws the take away, unheard. */
+  function drop() {
+    const d = dict.current;
+    if (d.phase !== "recording") return;
+    stopDictationTimer();
+    void d.recorder?.stop();
+    d.recorder = null;
+    d.phase = "idle";
+    setDictFace("idle");
+    flashNotice("Dictation thrown away");
+  }
   async function finishDictation() {
     const d = dict.current;
     const recorder = d.recorder;
@@ -100,6 +111,7 @@ export function useDictation(box) {
     stopDictationTimer();
     setDictFace("busy");
     const spokeMs = d.liveAt ? performance.now() - d.liveAt : 0;
+    d.spokeMs = spokeMs;
     const { blob, why, chunks, state } = await recorder.stop();
     d.recorder = null;
     const done = () => {
@@ -118,7 +130,7 @@ export function useDictation(box) {
       mic.stream = null;
       done();
       dtrace("empty-recording", { bytes: blob.size, type: blob.type, why, chunks, state, spokeMs: Math.round(spokeMs), ...was });
-      return flashError("✗ the recording came out empty — tap the mic again");
+      return flashError("the recording came out empty — tap the mic again");
     }
     const fd = new FormData();
     fd.append("audio", blob, "dictation");
@@ -137,7 +149,7 @@ export function useDictation(box) {
       await new Promise((r) => setTimeout(r, Math.min(attempt * 1500, 15_000)));
     }
     done();
-    if (!res.ok) return flashError(`✗ ${res.timedOut ? reasonText({ reason: "transcribe-failed" }, 0) : res.reason}`);
+    if (!res.ok) return flashError(`${res.timedOut ? reasonText({ reason: "transcribe-failed" }, 0) : res.reason}`);
     if (!res.text) return flashNotice("Heard nothing — check the mic and try again");
     if (selectedId.value === forSid && liveComposer.land && liveComposer.land(forSid, res)) return;
     const prev = (readDrafts()[forSid] || {}).text || "";
@@ -153,7 +165,7 @@ export function useDictation(box) {
   function landDictation(forSid, res) {
     if (!box.el()) return false;
     // "!" was typed mid-take: prose in a bash command would run as one.
-    if (box.bash()) return (flashError("✗ dictation not inserted: the composer is in bash mode"), true);
+    if (box.bash()) return (flashError("dictation not inserted: the composer is in bash mode"), true);
     const entry = { id: res.id, raw: res.text, final: res.text };
     insertDictation(res.text);
     dictations.current.push(entry);
@@ -182,7 +194,7 @@ export function useDictation(box) {
     if (!dictations.current.includes(entry) || selectedId.value !== forSid || !el) return;
     if (!res.ok || !res.text) return flashNotice("Cleanup failed — kept as dictated");
     if (res.guarded) return flashNotice("Cleanup dropped words — kept as dictated");
-    if (res.text === entry.raw) return flashNotice("✓ Cleanup: nothing to fix");
+    if (res.text === entry.raw) return flashNotice("Cleanup: nothing to fix");
     const at = el.value.indexOf(entry.raw);
     if (at < 0 || el.value.indexOf(entry.raw, at + 1) >= 0) return flashNotice("Cleanup not applied — the text was edited");
     const rawEnd = at + entry.raw.length;
@@ -199,6 +211,26 @@ export function useDictation(box) {
         : "✓ Cleanup: punctuation and layout",
     );
   }
+  // Return finishes the take rather than sending what is in the box without it. On the window, ahead of
+  // the message box's own Return and of keys.js. While it is written out, another Return would send the
+  // message short of it.
+  useEffect(() => {
+    let finished = false; // by Return
+    const onKey = (/** @type {KeyboardEvent} */ e) => {
+      const { phase } = dict.current;
+      if (phase === "recording") finished = false;
+      if (e.key !== "Enter" || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (e.target instanceof Element && e.target.closest(".rail, .pm-stage")) return; // it picks a row there
+      if (phase !== "recording" && !(finished && (e.repeat || phase === "busy"))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (phase !== "recording") return;
+      finished = true;
+      void finishDictation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
   const landRef = useRef(landDictation);
   landRef.current = landDictation;
   useEffect(() => {
@@ -223,9 +255,11 @@ export function useDictation(box) {
   return {
     face: dictFace,
     cleaning: cleaning > 0,
-    seconds: dictFace === "rec" ? Math.floor((performance.now() - dict.current.liveAt) / 1000) : null,
+    seconds: Math.floor((dictFace === "rec" ? performance.now() - dict.current.liveAt : dict.current.spokeMs) / 1000),
     idle: () => dict.current.phase === "idle",
     tap: () => void micTap(),
+    recording: () => dict.current.phase === "recording",
+    drop,
     /** What was dictated into the draft as it stands. */
     takes: dictations,
   };

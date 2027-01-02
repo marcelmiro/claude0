@@ -2,16 +2,19 @@
 // the goodbye on hide, and the age clock.
 import { burstAction } from "/reconnect.js";
 import { streamGap } from "/net-trace.js";
+import { withRows } from "/sync.js";
 import { authed, connected, dictationAvailable, error, loadingAuth, openSubagent, selectedId, skillPins, tick } from "./state.js";
 import { refreshRepos } from "./repos.js";
-import { DEVICE_ID, foregroundAt, hiddenAt, linkDeadSince, markWait, NO_RESPONSE, noteForeground, startWait, traceNet } from "./net.js";
+import { DEVICE_ID, foregroundAt, hiddenAt, linkAnswered, markWait, NO_RESPONSE, noteForeground, startWait, traceNet } from "./net.js";
 import { bridgeBody, bridgeJson, pageBuild } from "./bridge-json.js";
 import { setTracing, traceCatch } from "./trace.js";
+import { noteServedBuild } from "./update.js";
 import {
   applySessionsPush,
   applyTranscriptPush,
   cancelReadTimers,
   markUnconfirmed,
+  openThread,
   refreshSessions,
   refreshSubagent,
   refreshTranscript,
@@ -29,6 +32,10 @@ import { followNotificationTap, initPush, IS_STANDALONE } from "./push.js";
 
 /** @type {EventSource | null} */
 let es = null;
+// A return asks for the open thread at once, beside the new stream.
+let threadAsked = false;
+/** The list as this connection last sent it, which its next frame builds on. @type {import("../../types").SessionsPayload | null} */
+let pushedList = null;
 
 // Last open, frame or rebuild attempt: stamping attempts spaces the watchdog's retries.
 let lastStreamActivity = Date.now();
@@ -43,7 +50,7 @@ let streamDownAt = 0;
 export let streamLostAt = 0;
 
 // Open, and heard from within about one 15s ping. While it is, its pushes carry every transcript
-// change, so a fallback GET around a send would only re-download the thread.
+// change, so a fallback GET around a send would only bring the same again.
 export const streamLive = () => !!es && es.readyState === 1 && Date.now() - lastStreamActivity < 20_000;
 export let lastTranscriptPushAt = 0;
 
@@ -75,24 +82,39 @@ function deviceName() {
   return `${kind} ${IS_STANDALONE ? "app" : "tab"}`;
 }
 
+const REOPEN_MS = 500;
+const REOPEN_MAX_MS = 4000;
+let reopenIn = REOPEN_MS;
+/** @type {number | undefined} */
+let reopenTimer;
+
 export function connectStream() {
   if (es) {
     es.close();
     streamDownAt ||= Date.now();
   }
-  const who = new URLSearchParams({ device: DEVICE_ID, build: pageBuild(), name: deviceName() });
+  const who = new URLSearchParams({
+    device: DEVICE_ID,
+    build: pageBuild(),
+    name: deviceName(),
+    push: "Notification" in window ? Notification.permission : "none",
+    rows: "1",
+  });
   es = new EventSource(`/stream?${who}`);
   // On every (re)connect the server pushes the sessions list by itself, but no transcript, and a
   // goodbye or prune may have dropped the open thread's subscription while the socket was down.
   es.onopen = () => {
     stampStream();
     lastOpenAt = Date.now();
+    linkAnswered();
     markWait("resume", "stream"); // splits a resume into reconnect vs. the fetch behind it
     if (streamDownAt) traceNet(streamGap({ downAt: streamDownAt, now: lastOpenAt, foregroundAt }));
     streamDownAt = 0;
     streamLostAt = 0;
+    reopenIn = REOPEN_MS;
     connected.value = true;
-    if (selectedId.value) subscribeFresh(selectedId.value);
+    if (selectedId.value) subscribeFresh(selectedId.value, { asked: threadAsked });
+    threadAsked = false;
     if (openSubagent.value) void refreshSubagent();
     refreshComposerConfig();
     tellUse();
@@ -100,26 +122,34 @@ export function connectStream() {
   // The server's 15s heartbeat. Named events bypass onmessage.
   es.addEventListener("ping", (/** @type {MessageEvent<string>} */ e) => {
     stampStream();
-    linkDeadSince.value = 0;
+    linkAnswered();
     try {
       /** @type {StreamPing} */
       const ping = bridgeBody(e.data);
       setTracing(ping.trace === true);
+      noteServedBuild(ping.build).catch((err) => {
+        traceCatch(err);
+      });
     } catch (err) {
       traceCatch(err);
     }
   });
-  // EventSource reconnects by itself; this only records the gap.
+  // EventSource reconnects by itself while nobody answers. One that got an answer it can't use gives up
+  // for good: Tailscale's 502 while the bridge restarts.
   es.onerror = () => {
     if (!es || es.readyState !== 1) {
       streamLostAt ||= Date.now();
       connected.value = false;
       streamDownAt ||= Date.now();
     }
+    if (es?.readyState !== 2) return;
+    clearTimeout(reopenTimer);
+    reopenTimer = setTimeout(() => es?.readyState === 2 && !document.hidden && connectStream(), reopenIn);
+    reopenIn = Math.min(reopenIn * 2, REOPEN_MAX_MS);
   };
   es.onmessage = (/** @type {MessageEvent<string>} */ ev) => {
     stampStream();
-    linkDeadSince.value = 0;
+    linkAnswered();
     /** @type {StreamFrame} */
     let msg;
     try {
@@ -129,7 +159,9 @@ export function connectStream() {
       return;
     }
     if (msg.type === "sessions") {
-      if (applySessionsPush(msg) && pendingTapCheck) {
+      pushedList = "payload" in msg ? msg.payload : withRows(pushedList, msg);
+      if (!pushedList) return void refreshSessions();
+      if (applySessionsPush(pushedList, msg.computedAt) && pendingTapCheck) {
         pendingTapCheck = false;
         void followNotificationTap();
       }
@@ -160,7 +192,7 @@ export async function connect() {
   error.value = "";
   loadingAuth.value = true;
   try {
-    void refreshRepos(); // History chips rank by Recent before the picker is ever opened
+    void refreshRepos(); // search ranks its repos by Recent before the picker is ever opened
     await refreshSessions();
     if (authed.value) {
       connectStream();
@@ -205,19 +237,18 @@ function startBurst() {
 function resync() {
   if (!authed.value) return;
   // `away`: ms the app was backgrounded, null when the page never saw it hide.
-  startWait("resume", { away: hiddenAt ? Date.now() - hiddenAt : null, screen: selectedId.value ? "session" : "home" });
+  startWait("resume", { away: hiddenAt ? Date.now() - hiddenAt : null, screen: selectedId.value ? "session" : "home", ...openThread() });
   tick.value = Date.now();
   markUnconfirmed();
   // Offline evidence from before or during the hide is stale. foregroundAt too: a page-cache
   // restore may bring pageshow without a visibilitychange.
   noteForeground();
-  linkDeadSince.value = 0;
   streamLostAt = 0;
   stampStream();
   startBurst();
   // Always rebuild, with no readyState check: iOS can resume the page with the socket long dead
-  // and the EventSource still claiming OPEN. The list and the open thread come back through the
-  // new stream's open, not through refetches racing it from here.
+  // and the EventSource still claiming OPEN. The list comes back through the new stream. The thread is
+  // asked for beside it: waiting for the stream to open first cost a round trip more.
   // The tap check waits for the stream's sessions push; without one in 2.5s, a GET stands in so
   // a tap is never dropped.
   pendingTapCheck = true;
@@ -227,6 +258,8 @@ function resync() {
     void refreshSessions().then(followNotificationTap);
   }, 2500);
   connectStream();
+  threadAsked = !!selectedId.value;
+  if (threadAsked) void refreshTranscript();
   if (openSubagent.value) void refreshSubagent();
 }
 // Once a minute: the labels' finest unit.

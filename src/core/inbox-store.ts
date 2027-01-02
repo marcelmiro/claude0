@@ -40,7 +40,7 @@ export interface DispositionFields {
   createdAt: number;
   /** The wake already reopened its pane: never spawn twice. */
   autoResumed: boolean;
-  /** The portkey device that set the snooze, where its wake push goes; null = set on the Mac. */
+  /** The portkey device that set the snooze: a Mac host then also pushes its wake (`wakePass`). Null = set at the terminal. */
   deviceId: string | null;
 }
 
@@ -211,8 +211,9 @@ export class InboxStore {
     }
     this.db = new Database(path, { create: true });
     // WAL: readers alongside one writer. busy_timeout waits out an overlapping write instead of
-    // throwing SQLITE_BUSY.
-    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000; PRAGMA synchronous = NORMAL;");
+    // throwing SQLITE_BUSY, and comes first: turning WAL on takes the lock too, and the bridge and the
+    // daemon can both be creating the file.
+    this.db.exec("PRAGMA busy_timeout = 2000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
     this.db.exec(SCHEMA);
   }
 

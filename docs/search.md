@@ -1,7 +1,7 @@
 # Search
 
 How search finds a session from what you remember of it. One engine, two callers: the sidebar's
-`/` mode (through `claude0 search-worker`, [inbox](inbox.md)) and portkey's History
+`/` mode (through `claude0 search-worker`, [inbox](inbox.md)) and portkey's search
 (`/history` on the bridge). Decision: [ADR 36](adr/0036-search-matches-prose-through-an-fts5-index.md).
 Code: `core/search.ts` (the sessions), `core/search-words.ts` (matching), `core/search-rank.ts`
 (ranking), `core/search-index.ts` (the index).
@@ -69,7 +69,8 @@ conversations, so they are not in the repo: build them again rather than tune by
 
 Opening a result logs one `search-open:` line with the query, the result's rank and how many matched:
 the phone's in the bridge's journal (through the [network trace](portkey.md#network-trace)), the
-sidebar's in the daemon's. It is the only record of real relevance:
+sidebar's in the daemon's. It is the only record of real relevance. The sessions Portkey lists by name
+above the results, before those are in, log none: the index didn't rank them.
 
 ```sh
 journalctl --user -u claude0-bridge -u claude0-daemon -o cat | grep search-open:
@@ -84,7 +85,7 @@ too. The branch replaces the passage when a query word is nowhere else on the ro
 
 ## Opening a result
 
-History keeps the results, query, repo filter and both scroll positions while the thread is open.
+History keeps the results, query, repo filter and scroll position while the thread is open.
 `searchJump` carries the row's passage until Back or a session switch. Viewing a failed send in
 another session keeps the result for the return trip. Back returns to the results even for a live or
 newly restored session.
@@ -99,7 +100,8 @@ can mark the reply but has no inline word.
 
 For distant hits, `Detail` renders two windows, one at the match and one at the live end.
 They meet as the reader approaches the gap from either side. Window edges fall on exchange
-boundaries. Latest and Match jump between them without rendering the intervening turns.
+boundaries. The round buttons at the thread's lower right jump between them without rendering the intervening
+turns: down to the end as in any thread, and a magnifier back to the match, there while it is off screen.
 
 The sidebar's preview seeds its find with each result's lit words, not the query: a typo isn't in the
 conversation to be found.

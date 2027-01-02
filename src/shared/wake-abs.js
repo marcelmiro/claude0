@@ -36,3 +36,27 @@ export function formatWakeAbs(until, now) {
   const mm = String(dt.getMonth() + 1).padStart(2, "0");
   return `${dd}/${mm} ${time}`;
 }
+
+/**
+ * `h` and `d` are exact offsets (1d = 24h from now); `t` is 8AM local, n calendar days on, so a
+ * snooze for days ends in the morning. By calendar day, never 24h multiples: a clock-change day is
+ * 23 or 25 hours long. Local, not UTC: a one-day `t` snooze pressed at 00:30 CEST (still yesterday
+ * in UTC) would otherwise wake the same morning.
+ * @param {number} now
+ * @param {number} n
+ * @param {"h" | "d" | "t"} unit
+ * @returns {number}
+ */
+export function wakeAt(now, n, unit) {
+  if (unit === "h") return now + n * 3_600_000;
+  if (unit === "d") return now + n * DAY;
+  const from = new Date(now);
+  return new Date(from.getFullYear(), from.getMonth(), from.getDate() + n, 8).getTime();
+}
+
+/** Portkey files a snooze under this until the host, whose clock decides, has answered. @param {number} now @param {import("../types").WakePreset} preset */
+export function presetWakeAt(now, preset) {
+  if (preset === "1h") return wakeAt(now, 1, "h");
+  if (preset === "4h") return wakeAt(now, 4, "h");
+  return wakeAt(now, preset === "tomorrow" ? 1 : preset === "3d" ? 3 : 7, "t");
+}

@@ -2,9 +2,10 @@
  * Claude Code keeps an image base64-inlined in its transcript record. The phone gets only a `ref`
  * to it, "<record uuid>/<block index>" (`toBlock` in core/transcript.ts).
  */
-import { jsonlLines } from "./jsonl-reader";
+import { completeLines } from "./jsonl-reader";
 import { isValidSessionId, resolveTranscriptPaths } from "./last-turn";
 import { parseRecord } from "./claude-formats";
+import { type RecordPlace, imageRecordPlace } from "./session-transcript";
 import { traceCatch } from "./debug";
 
 const MEDIA_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -21,8 +22,12 @@ export async function readTranscriptImage(sessionId: string, ref: string, projec
   const index = Number(m[2]);
   try {
     // Newest file first: an image is most often in the live file.
-    for (const path of [...(await resolveTranscriptPaths(sessionId, projectsDir))].reverse()) {
-      for await (const line of jsonlLines(path)) {
+    const files = (await resolveTranscriptPaths(sessionId, projectsDir)).toReversed().map((path) => ({ path, from: 0 }));
+    // The phone got the ref from a read that noted the record's place: no need to walk the file for it.
+    const place = await imageRecordPlace(sessionId, uuid);
+    const places: (Omit<RecordPlace, "to"> & { to?: number })[] = place ? [place, ...files] : files;
+    for (const { path, from, to } of places) {
+      for await (const { line } of completeLines(path, { from, to, images: true })) {
         if (!line.includes(uuid)) continue;
         const record = parseRecord(line);
         if (!record) continue;

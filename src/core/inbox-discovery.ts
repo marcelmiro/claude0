@@ -8,9 +8,10 @@ import { loadNameCache, getSessionName, nameOrder } from "./names";
 import { disambiguateByRepo, snippet } from "./session-label";
 import { branchPullRequest, repoSlug } from "./pull-request";
 import { scanEditDir, workPullRequest } from "./edit-dir";
-import { detectScriptWaits, type ScriptWait } from "./script-wait";
+import { detectScriptWaits, liveScriptTasks, type ScriptWait } from "./script-wait";
 import { readLastInputAt, readLastPromptAt, resolveTranscriptPath } from "./last-turn";
 import { sessionPendingToolCall, typedPromptAfter } from "./hook-events";
+import { attentionNow } from "./attention";
 import { loadState } from "./state";
 import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore, LatestEvent } from "./inbox-store";
@@ -40,6 +41,8 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // turn whose last words say so (`handsBack`).
   const readyIds = sessions.filter((s) => s.tmuxPane && s.status === "ready").map((s) => s.id);
   const scriptWaits = readyIds.length ? await detectScriptWaits(readyIds) : new Map<string, ScriptWait>();
+  let probed: ReturnType<typeof liveScriptTasks> | undefined;
+  const scripts = () => (probed ??= liveScriptTasks(readyIds));
   const now = Date.now();
   // ⚡ is the monitor's own flag, so the sidebar, the window name and portkey clear together.
   const state = await loadState();
@@ -70,8 +73,8 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       arch.delete(s.id);
     }
     // The wait's start is carried past the cap too, so a released row can't re-hold on the next
-    // tick. An unread ⚡ files it under Needs You regardless: the monitor holds a waiting turn's ⚡
-    // unless that turn asked you something or its hold ran out (core/turn-hold.ts).
+    // tick. An unread ⚡ files it under Needs You regardless: it got past the monitor's turn-end
+    // hold (core/turn-hold.ts), so you are meant to see it.
     const scriptWait = s.status === "ready" ? scriptWaits.get(s.id) : undefined;
     const waitSince = scriptWait === "wait" ? (p?.scriptSince ?? (p ? now : s.lastTurnAt ? +s.lastTurnAt : now)) : undefined;
     const unread = state.sessions[s.tmuxPane.paneId]?.needsAttention === true;
@@ -83,8 +86,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     let since = !p ? (s.lastTurnAt ? +s.lastTurnAt : now) : statusChanged ? now : p.since;
     // Released by the cap or by what the turn said: the turn ended when the wait began.
     if (statusChanged && waitSince !== undefined && eff === "ready") since = waitSince;
-    if (eff === "running" && statusChanged && p?.real?.status === "waiting" && p.runFrom !== undefined) {
-      since = p.runFrom; // an approval or an answer resumes the run it paused
+    const resumed = eff === "running" && p?.real?.status === "waiting" && p.runFrom !== undefined;
+    if (resumed) {
+      since = p.runFrom ?? since; // an approval or an answer resumes the run it paused
     } else if (eff === "running" && (!p || (statusChanged && p.real?.status !== "running"))) {
       try {
         const path = await resolveTranscriptPath(s.id);
@@ -96,13 +100,15 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     }
     // A prompt typed within what reads as one running stretch restarts its age: the status
     // sources can miss the idle stretch before it, which once aged a fresh run from 3.7 days back.
-    if (p && eff === "running" && !statusChanged) {
+    if (p && eff === "running" && (!statusChanged || resumed)) {
       const typed = typedPromptAfter(s.id, since);
       if (typed !== null && typed > since) since = typed;
     }
     // An open question outranks the coarse status, as in the bridge's pendingKind, so the two
     // inboxes agree on the row's reason.
     const pending = sessionPendingToolCall(s.id, parkedJobs);
+    const seen = state.sessions[s.tmuxPane.paneId];
+    const wants = (await attentionNow(seen, { id: s.id, paneId: s.tmuxPane.paneId, status: s.status }, scripts)) !== null;
     const row: LiveRow = {
       id: s.id,
       repo: s.repo,
@@ -116,9 +122,10 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       since,
       script: scriptWait ? true : undefined,
       scriptSince: undefined, // set below while a wait is live
-      runFrom: eff === "running" ? since : eff === "waiting" ? p?.runFrom : undefined,
+      runFrom: eff === "running" ? (p?.runFrom ?? since) : eff === "waiting" ? p?.runFrom : undefined,
       fromSnooze: p?.fromSnooze,
-      unread: state.sessions[s.tmuxPane.paneId]?.needsAttention || undefined,
+      unread: wants || undefined,
+      unreadAhead: (wants && !unread) || undefined,
       real: {
         paneId: s.tmuxPane.paneId,
         target: `${s.tmuxPane.sessionName}:${s.tmuxPane.windowIndex}`,

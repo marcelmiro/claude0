@@ -4,13 +4,12 @@ import {
   isWakePreset,
   isWoken,
   overlayAttention,
-  presetWakeAt,
   sectionOf,
   showsWokeMark,
-  wakeAt,
   wakeBanner,
   type InboxSession,
 } from "./inbox-model";
+import { presetWakeAt, wakeAt } from "../shared/wake-abs";
 import type { Section } from "../types";
 
 const M = 60_000;
@@ -102,7 +101,9 @@ test("the order within each section", () => {
       sess({ id: "old approval", since: NOW - 2 * H, reason: "approval" }),
       sess({ id: "oldest", since: NOW - D }),
       sess({ id: "run", since: NOW - 2 * M, real: RUNNING }),
-      sess({ id: "run with an older script", since: NOW - M, real: RUNNING, script: true, scriptSince: NOW - H }),
+      // By when it went to Running, whatever has restarted its age.
+      sess({ id: "ran first, waits on a script", since: NOW - H, runFrom: NOW - H, real: RUNNING, script: true, scriptSince: NOW }),
+      sess({ id: "ran first, got a prompt", since: NOW - M, runFrom: NOW - 2 * H, real: RUNNING }),
       // By park time, not by the activity `since`, reversed here.
       sess({ id: "blocked first", since: NOW - D, disposition: blocked(NOW - 3 * D) }),
       sess({ id: "blocked last", since: NOW - 3 * D, disposition: blocked(NOW - D) }),
@@ -121,7 +122,7 @@ test("the order within each section", () => {
     done: ids(sections.done),
   }).toEqual({
     needsYou: ["oldest", "old approval", "woken", "young question"],
-    running: ["run with an older script", "run"],
+    running: ["ran first, got a prompt", "ran first, waits on a script", "run"],
     parked: ["wakes soon", "wakes late", "blocked last", "blocked first"],
     done: ["just done", "done earlier"],
   });
@@ -131,6 +132,19 @@ test("overlayAttention: a live row takes the monitor's flag, a row with no pane 
   const row = (unread: boolean | undefined, paneId?: string) =>
     sess({ unread, real: paneId ? { paneId, target: "main:1", status: "ready" } : undefined });
   const rows = [row(false, "%1"), row(true, "%2"), row(true, "%3"), row(true), row(undefined)];
-  overlayAttention(rows, { "%1": { needsAttention: true }, "%2": { needsAttention: false } });
+  overlayAttention(rows, { "%1": { needsAttention: true, status: "ready" }, "%2": { needsAttention: false, status: "ready" } });
   expect(rows.map((r) => r.unread)).toEqual([true, undefined, undefined, true, undefined]);
+});
+
+test("overlayAttention: before the monitor has seen a row's status, the row says it", () => {
+  const row = (unread: boolean | undefined, unreadAhead: boolean | undefined, status: "ready" | "running") =>
+    sess({ unread, unreadAhead, real: { paneId: `%${status}`, target: "main:1", status } });
+  const rows = [
+    row(true, true, "ready"),
+    row(undefined, undefined, "ready"),
+    row(undefined, undefined, "running"),
+    row(true, undefined, "ready"), // raised, then answered: the monitor is a step ahead of the row
+  ];
+  overlayAttention(rows, { "%ready": { needsAttention: false, status: "running" }, "%running": { needsAttention: true, status: "ready" } });
+  expect(rows.map((r) => r.unread)).toEqual([true, undefined, undefined, undefined]);
 });

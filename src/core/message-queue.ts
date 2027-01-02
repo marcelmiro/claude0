@@ -2,7 +2,7 @@
 import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
 import { isInjectedText } from "./human-input";
-import { completeLines, jsonlLines } from "./jsonl-reader";
+import { completeLines } from "./jsonl-reader";
 import { resolveTranscriptPaths } from "./last-turn";
 import { unwrapPastedContent } from "./pasted-content";
 import { shownSessionId } from "./session-state";
@@ -58,7 +58,7 @@ export function parseQueuedPending(jsonl: string | string[]): QueuedEntry[] {
  * Fed one line at a time, so a streamed read holds only the queue, never the file. Only `user` and
  * `attachment` records count as delivery, never a queue-operation on re-sent text.
  */
-function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
+export function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
   const queue: { text: string | null; at: number; needles: string[][]; delivered: boolean }[] = [];
   return {
     feed(line) {
@@ -135,7 +135,7 @@ function deliveryNeedles(text: string): string[][] {
 export async function queuedAtMark(mark: { path: string; size: number }): Promise<boolean | undefined> {
   try {
     const replay = queueReplay();
-    for await (const line of jsonlLines(mark.path, 0, mark.size)) replay.feed(line);
+    for await (const { line } of completeLines(mark.path, { to: mark.size })) replay.feed(line);
     return replay.pending().some((e) => typeof e === "string");
   } catch (err) {
     traceCatch(err);

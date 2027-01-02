@@ -8,9 +8,9 @@ shell-mode hazard itself is a CLAUDE.md gotcha.
 | Concern                                                                                                            | Where                                                                      |
 | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | The two JSONL records (input, then stdout+stderr), folded into one turn                                            | the `BASH_INPUT` comment in `core/transcript.ts`; `foldBashTurns`          |
-| Bash turns are rewind checkpoints, slash-command turns aren't                                                      | the comment above `isPromptTurn` (`shared/message-text.js`)                |
+| Bash and slash-command turns count as rewind checkpoints                                                           | the comment above `promptCheckpointIndices` (`transcript.js`)              |
 | The optimistic bubble retires on `"!"` + the trimmed command                                                       | `bangKey` (`transcript.js`)                                                |
-| An accepted bang shows "running · <elapsed>" until its turn lands; one Claude queued shows the queued look instead | `deliveredAt` on the pending send, the `pendingSends` comment (`state.js`) |
+| An accepted bang shows "Running · <elapsed>" until its turn lands; one Claude queued shows the queued look instead | `deliveredAt` on the pending send, the `pendingSends` comment (`state.js`) |
 | Composer bash mode: a `!` typed as the draft's first character, or pasted into an empty draft                      | the composer's `onInput` (`composer.js`, `pasteWasEmpty`)                  |
 | The send: `"!"` + the trimmed field text                                                                           | the composer's `send` (`composer.js`)                                      |
 
@@ -27,9 +27,9 @@ shell-mode hazard itself is a CLAUDE.md gotcha.
 
 ## What the user sees
 
-- The thread renders a bang like a terminal: a right-aligned peach mono command bubble,
-  then the output as a full-width rail (stdout mint, stderr red). stdout over 8 lines
-  (`BASH_CLAMP_LINES`) collapses behind an expander.
+- The thread shows a bang as one right-aligned bubble (`BashTurn`): the command in peach mono, and under a
+  line the last line it printed with how many there are. A tap opens the rest inside the bubble, stdout
+  then stderr. stderr isn't red: Claude Code records no exit code, and most of it is warnings.
 - In bash mode the `!` becomes an in-field glyph, and the same textarea gets autocorrect and
   spellcheck off. iOS reads those only at focus, so they take effect from the next time the
   keyboard opens; the field is never swapped, because a focus move made iPadOS drop and

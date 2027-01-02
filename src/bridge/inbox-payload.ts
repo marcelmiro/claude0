@@ -31,7 +31,11 @@ function metaOf(s: InboxSession, section: Section, now: number): InboxRowMeta {
             ? s.scriptSince
             : effectiveSince(s, now),
   };
-  if (s.disposition?.kind === "snoozed" && s.disposition.until > now) m.wakeAt = s.disposition.until;
+  if (s.runFrom !== undefined && (section === "needs-you" || section === "running")) m.runFrom = s.runFrom;
+  if (s.disposition?.kind === "snoozed" && s.disposition.until > now) {
+    m.wakeAt = s.disposition.until;
+    if (s.disposition.prompt) m.wakePrompt = s.disposition.prompt;
+  }
   if (s.disposition?.kind === "blocked") m.note = s.disposition.note;
   if (showsWokeMark(s, now)) m.woken = true;
   return m;

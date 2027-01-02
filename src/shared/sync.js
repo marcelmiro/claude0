@@ -11,7 +11,7 @@ import { stripAttachmentPrefix } from "./message-text.js";
 
 /**
  * `needsFetch`: the append doesn't fit the held copy, so the caller refetches. Every event carries
- * all the non-turn fields: an omitted one means cleared.
+ * all the non-turn fields, so an omitted one means cleared, but for a bulk one `bulk` names (`withHeldBulk`).
  *
  * @param {TranscriptPayload | null} held
  * @param {{ kind: "snapshot", payload: TranscriptPayload } | { kind: "append", payload: Omit<TranscriptPayload, "turns">, baseRev: string | null, fromIndex: number, newTurns: TranscriptTurn[] }} ev
@@ -25,13 +25,37 @@ export function applyTranscriptEvent(held, ev) {
   if (((held && held.rev) ?? null) !== ev.baseRev) return { needsFetch: true };
   const base = held && Array.isArray(held.turns) ? held.turns : [];
   if (ev.fromIndex > base.length) return { needsFetch: true };
+  const payload = withHeldBulk(held, ev.payload);
+  if (!payload) return { needsFetch: true };
   return {
-    data: { ...ev.payload, turns: base.slice(0, ev.fromIndex).concat(ev.newTurns || []) },
+    data: { ...payload, turns: base.slice(0, ev.fromIndex).concat(ev.newTurns || []) },
   };
 }
 
 /**
- * The full transcript from a `?rev=…&delta=1` GET answered with an append (`transcriptGetBody`,
+ * The payload with the bulk fields that came as their hash alone taken from the held copy, or null when that
+ * holds another version of one.
+ * @template {{ [K in import("../types").BulkField]?: TranscriptPayload[K] } & { bulk?: import("../types").BulkHashes }} T
+ * @param {TranscriptPayload | null} held
+ * @param {T} payload
+ * @returns {T | null}
+ */
+export function withHeldBulk(held, payload) {
+  const { subagents, reports } = payload.bulk ?? {};
+  const out = { ...payload };
+  if (subagents && !payload.subagents) {
+    if (held?.bulk?.subagents !== subagents) return null;
+    out.subagents = held.subagents;
+  }
+  if (reports && !payload.reports) {
+    if (held?.bulk?.reports !== reports) return null;
+    out.reports = held.reports;
+  }
+  return out;
+}
+
+/**
+ * The full transcript from a `?rev=…&marks=…` GET answered with an append (`transcriptGetBody`,
  * bridge/stream.ts), or null when the held copy isn't the rev it was built on.
  * @param {TranscriptPayload | null} held
  * @param {import("../types").TranscriptAppend} body
@@ -41,6 +65,21 @@ export function withAppend(held, body) {
   const { append, ...payload } = body;
   const r = applyTranscriptEvent(held, { kind: "append", payload, ...append });
   return "needsFetch" in r ? null : r.data;
+}
+
+/**
+ * The list after a `sessions` frame that carries only what changed, or null when it doesn't fit what the
+ * connection sent before.
+ * @param {import("../types").SessionsPayload | null} held
+ * @param {import("../types").SessionsChange} change
+ * @returns {import("../types").SessionsPayload | null}
+ */
+export function withRows(held, { rows, order, inboxStale }) {
+  if (!held) return null;
+  const byId = new Map(held.sessions.map((s) => [s.id, s]));
+  for (const r of rows) byId.set(r.id, r);
+  const sessions = (order ?? held.sessions.map((s) => s.id)).flatMap((id) => byId.get(id) ?? []);
+  return order && sessions.length !== order.length ? null : { sessions, inboxStale };
 }
 
 /**
@@ -63,8 +102,8 @@ export function overlayResolved(overlay, serverStatus, now, serverPending) {
 }
 
 /**
- * `status` is the bridge's live pane capture; `section` comes from the daemon's snapshot, a 3s tick
- * or more behind. The fresher one wins, for display only, and never for parked or done rows. A
+ * `status` is the bridge's live pane capture; `section` comes from the daemon's snapshot, which
+ * can be seconds behind. The fresher one wins, for display only, and never for parked or done rows. A
  * session waiting on its background script (`pendingScripts`) stays under Running though its turn
  * has ended.
  * @param {string} section

@@ -9,4 +9,7 @@ export async function installStandIn(bin: string): Promise<void> {
   // `exec -a`: claude0 finds a Claude by its command line in `ps`.
   await Bun.write(join(bin, "claude"), `#!/bin/bash\nexec -a claude ${shellQuote(process.execPath)} ${shellQuote(script)} "$@"\n`);
   chmodSync(join(bin, "claude"), 0o755);
+  // Never the machine's own, which would snooze a real session.
+  await Bun.write(join(bin, "snooze-self"), "#!/bin/sh\n");
+  chmodSync(join(bin, "snooze-self"), 0o755);
 }

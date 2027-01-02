@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isModelSwitchConfirm, landedOnChoice, liveDialog, parseDialog, promptIsFor, staleDialog } from "./dialogs";
+import { isModelSwitchConfirm, landedOnChoice, liveDialog, parseDialog, promptIsFor, staleDialog, switchTarget } from "./dialogs";
 import { RULE, box, screen, viewport } from "../../test/helpers/claude-screen";
 import { fixture } from "../../test/helpers/fixture";
 import type { PaneDialog } from "../types";
@@ -75,6 +75,39 @@ test.each<[string, string, PaneDialog | null]>([
         ...PERMISSION,
       ],
       options: ["Yes", "Yes, and don’t ask again for: python3 -", "No"],
+      cursor: 0,
+      clipped: true,
+    },
+  ],
+  [
+    "a narrow pane, where the prompt's top is off the screen and an option wraps, inside a path too",
+    screen(
+      " Run shell command",
+      "╌".repeat(49),
+      " │ cd /home/dev/projects/api/.claude/worktrees/t",
+      " │ urn-words && bin/snooze-self --help",
+      "╌".repeat(49),
+      " Do you want to proceed?",
+      " ❯ 1. Yes",
+      "   2. Yes, and allow /home/dev/projects/api/.clau",
+      "      de/worktrees/turn-status-words access and",
+      "      bin/snooze-self --help commands",
+      "   3. No",
+      " ↑ 3 more lines",
+      " tab to amend · esc to cancel",
+    ),
+    {
+      text: [
+        "Run shell command",
+        "cd /home/dev/projects/api/.claude/worktrees/t",
+        "urn-words && bin/snooze-self --help",
+        "Do you want to proceed?",
+      ],
+      options: [
+        "Yes",
+        "Yes, and allow /home/dev/projects/api/.claude/worktrees/turn-status-words access and bin/snooze-self --help commands",
+        "No",
+      ],
       cursor: 0,
       clipped: true,
     },
@@ -188,7 +221,16 @@ test.each<[string, string, Parameters<typeof promptIsFor>[1], boolean]>([
   ["not an Agent call", viewport("permission-prompt"), { name: "Agent" }, false],
   ["not without a dialog", screen("⏺ ok", box("❯ ")), PYTHON, false],
 ])("promptIsFor: %s", (_, capture, tool, is) => {
-  expect(promptIsFor(capture, tool)).toBe(is);
+  expect(promptIsFor(capture, tool, () => undefined)).toBe(is);
+});
+
+test("promptIsFor: a message taller than the pane is matched by its rows still in view", () => {
+  const list = Array.from({ length: 45 }, (_, i) => `- point ${i + 1}, "quoted" and plain`).join("\n");
+  const asksFor = (given?: Record<string, string>) =>
+    promptIsFor(viewport("permission-prompt-message-tall"), { name: "mcp__chat__send_message" }, () => given);
+  expect(asksFor({ channel_id: "C0123ABCD", message: `*Weekly numbers*\n\n${list}` })).toBe(true);
+  expect(asksFor({ channel_id: "C0123ABCD", message: list.replace("point 30", "point thirty") })).toBe(false);
+  expect(asksFor()).toBe(false); // its call wasn't logged
 });
 
 test("liveDialog: over a running turn only a dialog with options counts — Ctrl+O's transcript view hides the box too", () => {
@@ -205,6 +247,8 @@ test("liveDialog: over a running turn only a dialog with options counts — Ctrl
 test("isModelSwitchConfirm: only the switch confirm with its cursor on Yes", () => {
   const d = parseDialog(fixture("viewport/model-switch-dialog-running.plain.txt"))!;
   expect(isModelSwitchConfirm(d)).toBe(true);
+  expect(switchTarget(d)).toBe("Haiku 4.5");
+  expect(switchTarget({ ...d, options: ["Yes", "No"] })).toBeUndefined();
   expect(isModelSwitchConfirm({ ...d, cursor: 1 })).toBe(false);
   expect(isModelSwitchConfirm(parseDialog(fixture("viewport/model-picker.plain.txt"))!)).toBe(false);
 });

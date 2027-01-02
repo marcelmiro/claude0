@@ -7,17 +7,16 @@ browser: [portkey-design-loop.md](portkey-design-loop.md). Home is the inbox:
 ## Modules
 
 Unbuilt ES modules, typechecked as JS by `tsconfig.web.json` (§ Typed bridge responses). Each file opens with what it
-owns. Listed in import order, lowest first: a module imports only modules listed before it
-(`modules.test.ts` fails on an import cycle).
+owns. Listed roughly in import order, lowest first (`modules.test.ts` fails on an import cycle).
 
-| Layer        | Modules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Foundations  | `trace.js` (`traceCatch`, caught errors to the host's debug.log, § Caught errors), `bridge-json.js` (the one trusted read of a bridge body, § Typed bridge responses), `table-layout.js` (markdown tables sized to the bubble, § Tables), `charts.js` (hinted tables drawn as charts, § Charts), `markup.js` (the `html` tag, markdown), `state.js` (signals shared across modules), `repos.js`, `transcript.js` (pure turn reads), `exchanges.js`, `search-jump.js`, `reading-position.js`, `failed-sends.js`, `drafts.js` (unsent text, per session), `session-format.js` (titles, dots, ages, ordering), `swipe-back.js`, `dictation.js` |
-| Network      | `net.js` (patched fetch, net trace, wait timings), `crash.js` (uncaught errors to the bridge log, § Client errors), `feedback.js` (flash, toasts), `request.js` (every POST, § Typed bridge requests)                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Server state | `in-use.js` (whether someone is at this screen), `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye)                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Verbs        | `actions.js` (session POSTs), `deliver.js` (a message to the bridge, with the bubble that stands for it), `prepare-attachment.js`, `clipboard.js`, `press.js` (long-press, tap-to-copy)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Views        | `images.js`, `lightbox.js`, `turn.js`, `report-parts.js`, `report-document.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `cards.js`, `send-failures.js`, `dictation-take.js`, `slash-menu.js`, `composer-button.js`, `quick-answer.js` (§ Swipe to answer), `composer.js` (the message box, from the five before it), `files.js`, `sheets.js`, `agents.js`, `outgoing.js` (sends that aren't turns yet), `dock-banner.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js`                                                                                            |
-| Entry        | `app.js` (`App`, toasts, boot)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Layer        | Modules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Foundations  | `trace.js` (`traceCatch`, caught errors to the host's debug.log, § Caught errors), `bridge-json.js` (the one trusted read of a bridge body, § Typed bridge responses), `table-layout.js` (markdown tables sized to the bubble, § Tables), `charts.js` (hinted tables drawn as charts, § Charts), `markup.js` (the `html` tag, markdown), `icons.js`, `hold.js` (how long a press is held, and a key's), `reload.js` (§ A reload), `state.js` (signals shared across modules), `repos.js`, `transcript.js` (pure turn reads), `exchanges.js`, `search-jump.js`, `reading-position.js`, `failed-sends.js`, `drafts.js` (unsent text, per session), `session-format.js` (titles, sections, ordering), `row-moves.js` (where an action puts a row before the bridge has), `pages.js` (§ Pages), `dictation.js`                                                                                                              |
+| Network      | `net.js` (patched fetch, net trace, wait timings), `crash.js` and `client-errors.js` (uncaught errors to the bridge log, § Client errors), `feedback.js` (toasts), `request.js` (every POST, § Typed bridge requests)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Server state | `in-use.js` (whether someone is at this screen), `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Verbs        | `actions.js` (session POSTs), `deliver.js` (a message to the bridge, with the bubble that stands for it), `prepare-attachment.js`, `clipboard.js`, `press.js` (long-press, tap-to-copy)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Views        | `images.js`, `lightbox.js`, `find.js` (§ Find), `turn.js`, `report-parts.js`, `report-document.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `risks.js` (what an approval card warns of), `cards.js`, `send-failures.js`, `dictation-take.js`, `slash-menu.js`, `composer-button.js`, `take-row.js` (the waves while it records), `quick-answer.js` (§ Swipe to answer), `links.js` (§ Links out), `press-menu.js` (§ Menus), `session-menu.js` (what a session's or a message's menu offers), `lists.js` (§ Lists), `composer.js` (the message box, from the seven before it), `files.js`, `next-page.js` (§ Pages), `sheets.js`, `agents.js`, `outgoing.js` (sends that aren't turns yet), `dock-banner.js`, then the screens `rows.js` (the list's bar and rows), `swipe-actions.js`, `pr.js`, `history.js`, `new-session.js`, `detail.js`, `wide.js` (Home, and what stands beside what) |
+| Entry        | `app.js` (`App`, toasts, boot)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 - A call that would point up a layer is inverted instead: `net.js` runs the image pump
   through `onRequestSettled`, which `images.js` registers.
@@ -35,14 +34,14 @@ portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` f
 `?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame,
 `HistoryPayload` for `/history`, `ReportResponse`/`ReportImages` for `/reports/:id`,
 `DictateResponse`/`DictateRefusal` for `POST /sessions/:id/dictate`, and one type for every other route the phone reads (`/repos`,
-`/shell`, `/push/*`, dictation, the composer's skills and pins, the changes, diff and PR
+`/push/*`, dictation, the composer's skills and pins, the changes, diff and PR
 cards). Two cover many routes:
 
 - `Refusal` (`{ ok: false, reason }`) is what any route answers when it refuses. `reason` is a
   `RefusalCode`, the one vocabulary of codes the bridge sends (core's `SendRefusalCode` among
   them), so a misspelled code fails where it is sent. `Refusal<R>` narrows it to one route's
   codes, and a reader that compares `reason` takes its route's type (`GuardRefusal`,
-  `ShellRefusal`, `DictateRefusal`, `AnswerReply`, `ClarifyReply`): comparing against a code
+  `DictateRefusal`, `AnswerReply`, `ClarifyReply`): comparing against a code
   that route never sends fails. `feedback.js`'s `REASON_TEXT` words every code not in its
   `RawReason` list, so a new code fails there until it gets words or joins the list. The
   handoff refuses with sentences portkey shows as they are (`HandoffRefusalText`), not codes.
@@ -69,7 +68,7 @@ Both sides read the same declarations:
 - Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
   at every `await bridgeJson(r)`, plus what holds or renders a response past it: the signals and
   caches (`state.js`'s `sessions`, `transcript` and `historySession`, `history.js`'s
-  `history`, `shell.js`'s scrollback, `files.js`'s caches), component state (`files.js`'s
+  `history`, `files.js`'s caches), component state (`files.js`'s
   `/changes` and `/diff` screens, typed as the body or the client's `{ error: true }`/
   `{ offline: true }` placeholder and narrowed by the placeholder's key), and every
   component's props and helper's parameters through `@param`.
@@ -147,74 +146,113 @@ differently:
 - A field drawn from an allowlist is a literal union in `src/types.ts` (`WakePreset`,
   `ModelArg`, `EffortArg`). Core's runtime list (`WAKE_PRESETS`, `MODEL_ARGS`, `EFFORT_ARGS`)
   `satisfies` it, with a completeness assertion beside it, and the route still narrows through
-  the list's guard, so the type, the list and the phone's options (`sheets.js`) can't drift.
+  the list's guard, so the type, the list and the page's options (`sheets.js`) can't drift.
 
 ## Screens and back
 
-There is no router: `App` shows the first set screen signal in a fixed order — the open
-session, Shell, New session, History, Home — and back clears the top one. The open
-session ranks first so one opened over another screen (a notification tap) shows at once,
-and back returns to that screen. From unfiltered History a live session returns to Home
-and an archived one returns to History. From a [search](search.md#opening-a-result-on-the-phone),
-both return to the same results. Every exit from a session,
+There is no router: each screen is a signal, `App` draws those that are set over one another (§ Pages), and back
+clears the top one. Search and the new-session picker take the list's place under its bar, so an open
+session stands over them: one opened by a notification tap shows at once, and back returns to where the list was.
+From an empty search that is the list itself (`leaveSearch`); from
+[results](search.md#opening-a-result), the same results. Every exit from a session,
 archive/snooze/block included, goes through `back` (`data.js`). The open session also survives a relaunch: `open`, `back`
 and every hide stamp it in `localStorage`, and boot reopens it if the stamp is under 10
-minutes old and the list still has the session (`restoreLastOpen` in `data.js`; its `open`
+minutes old (however old where the list stands beside it) and the list still has the session, or a reload was showing it (`restoreLastOpen` in `data.js`; its `open`
 wait trace carries `restored`). A notification tap or deep link at boot opens after it,
-so the tap wins. Swipe-back belongs to the most recently opened screen still showing; the
-layered views that stay mounted while closed (changed files, diff, subagent) leave the
-swipe stack when they close (`useSwipeBack`).
+so the tap wins. Swipe-back belongs to the page on top.
+
+### A reload
+
+Going from one session to another opens each where it is most useful (§ Reading position); a reload changes nothing. As the page
+goes, or is hidden, since iOS drops a hidden page without a word, each part says what it shows (`overReload`, `reload.js`),
+and takes it back as it is first drawn (`shownBefore`):
+
+- **The conversation**: the element at the top of the view, as its exchange and the way down to it (`spotOf`), held there
+  until the reader moves, while figures load and the confirmed copy replaces the saved one. It wins over an unread reply, a
+  search match and a card. The open folds come back with it.
+- **Over it**: changed files, a diff, background work, an agent, and how far each was scrolled.
+- **The list**: how far it was scrolled, a search with its repo, the new-session picker.
+- **The keys**, on a Mac: the message box, the messages or the row.
+
+It is kept in `sessionStorage` for 10 minutes. Menus, an open image and the white mark don't come back.
 
 ## Thread rendering
 
-| Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Where (`src/bridge/public/`)                                                                                                                  |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| A long thread normally draws its newest 100 turns on open (drawing all 2,400 turns of the longest session froze the page ~300ms); an empty trigger above them adds 200 more whenever it comes within 600px of view, once scrolling has paused 150ms — the growth rewrites `scrollTop` to keep the turn being read in place, which would stop a fling mid-way. The window's start is an absolute turn index set once per session, so turns arriving at the bottom never remove history above a reader; it never splits an exchange, so it starts where one opens (`startsExchange`). Prev-prompt with no earlier prompt drawn scrolls to the window's top, which grows it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `Detail` (`THREAD_WINDOW`, `jumpPrompt`), `EarlierTurns` (`detail.js`)                                                                        |
-| One working indicator: the live row (§ The thread as reports) once the current turn's prompt is in the thread; until then (a send not yet landed) the live tool chip while a tool runs, else the "working…" line with elapsed time                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `LiveWork`, `liveOwned`, `ToolChip`, `Working`                                                                                                |
-| A compaction is one card, shaped like the changes card. In flight (Claude writes nothing to the transcript until it ends): a steady mint border, the pulsing dot, "Compacting" and m:ss on tabular digits, over one line naming the tokens being summarized (the context's tokens, below); no bar, because one fill beside a ticking clock reads as progress and nothing in it moves. That line holds the bar's height, so the landed card replaces it without moving. It stands in for the working line and for a `/compact` sent from here; the bridge's `compacting` is the PreCompact hook edge AND-ed with a running native status, and `compactingSince` is when event.sh logged that edge (`logged_at`). Landed: "Compacted" or "Auto-compacted", the context before → after as percents of the session's window (the dock's percent, below; token counts and no bar when the window is unknown), and a bar of the same: a faint before fill, a mint after fill, and a tick where autocompaction fires — Claude Code's `autoCompactWindow` user setting, which the bridge ships on every transcript payload (`core/auto-compact.ts`), ticked only when it's inside the window. A `/compact` with arguments adds them under the bar. Tap for the summary without the wrapper Claude Code addresses to the model (`compactSummaryBody`, `shared/message-text.js`); open, the card's top pins at the top like the Worked fold's header and closing puts it back where it was (`anchorFold`), except inside an open Worked fold (a compaction mid-turn), where the fold's header holds that spot and the card stays in flow. The parser folds the `/compact` turn(s) into the summary turn and attaches the boundary's `compactMetadata` (`foldCompactCommands`, `core/transcript.ts`): Claude Code writes the command record after the summary and any replies it kept, sometimes linked to the pre-compaction tip instead (`parseActiveBranch` rejoins it by `promptId`), and a queued `/compact` as bare text before it too | `CompactRow`, `CompactingRow` (`turn.js`), `compactionInFlight` (`core/hook-events.ts`)                                                       |
-| The context percent, by the dock's title and on a compaction card, is tokens over the session's window. Tokens: the last real reply's `usage` (input + cache creation + cache read, the sum Claude Code's statusline input documents; a reply whose usage is all zeros is skipped: Claude Code's `<synthetic>` replies (an API error, "No response requested.") and the replies it re-writes after a compaction), or a newer compaction's `postTokens` — no reply has measured the context yet, and Claude Code's own statusline reads 0 until one does. In real transcripts `postTokens` runs ~30–70k below the next reply's measure, so the percent reads low for that one gap and jumps when the reply lands. Window: `context_window.context_window_size` on the session's newest main-thread tool or Stop event. Nothing else records it per session — the model id and the logged API params read the same at 200k and 1M — and Claude Code sends it on tool, Stop and SubagentStop events, not SessionStart. The hooks reference doesn't document it (the statusline input does), so `claude0 doctor`'s `context-window` check warns when a finished turn comes without it. When that event lacks it (a Claude Code that stopped sending it) or none is logged (no tool call or turn end since the session started, or a log the reaper removed), the window is the `/<size> (N%)` of a statusline that renders one; else the percent is omitted and a compaction card shows token counts. `contextWindow` is a volatile payload field: it moves without the transcript                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `contextUsageFromLines` (`core/session-transcript.ts`), `contextWindow` (`core/model-effort.ts`), `contextWindowSize` (`core/hook-events.ts`) |
-| Slash-command turns are a normal user bubble with the `/name` in mono; long-press is copy-only. Queued and sending bubbles of a command render the same way. A queued command's bare-text record (written at dequeue, before its runner record) parses as a command turn too (`core/transcript.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `Turn`, `commandBody`                                                                                                                         |
-| An optimistic send bubble is faded until the bridge confirms it reached the pane (the `/message` answer, `ackMs`), then full strength until it lands; while unconfirmed it shows "sending" from 1.5s, counting m:ss from 10s (`sendingLabel`, `SendingTag`) (a delivered `!cmd` shows "running · <elapsed>", a delivered `/command` a plain sent bubble — Claude Code writes both only when they finish); a server-confirmed queue entry is full-strength text in a dashed peach outline with a `◷ queued` tag — they never share a look. A send the bridge saw Claude queue (`queued` on the `/message` answer) takes the queued look itself: one queued during a compaction has an enqueue record with no text, so it reaches `queuedPending` only when the bridge typed it, named from the send it confirmed queued (`namedQueued`, `core/message-queue.ts`); one typed in the terminal stays out. A queued `!cmd` IS enqueued with text, but without its "!" — `withBangPrefix` (`shared/sync.js`) restores it for commands sent from here so it renders and dedupes as the bash command                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `SendingTag`, `.bubble.queued`, the `pendingSends` comment                                                                                    |
-| A history image is a thumbnail read back from the JSONL: the transcript payload carries only a byte-free marker with a `ref` (record uuid + block index, `toBlock` in `core/transcript.ts`), and `GET /sessions/:id/image/:ref` decodes that block (`core/transcript-image.ts`). Images load last: a skeleton until the full transcript is in and no API request has been in flight for 400ms, then newest-first, two at a time; an unreadable one falls back to the "🖼 image" chip. Tapping any image (history, a sending message, composer tray) opens it framed and inset over the blurred thread with a × (so a screenshot of portkey itself still reads as a preview), easing in and out. A user turn draws its images first, then 📎 file chips, then the caption, though Claude Code records the text block before the images; an attachment send renders in that same layout, faded as a whole (`.turn.sending`), its file chips under the name the bridge saves them as (`safeUploadName`), until the real turn retires it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `TranscriptImage`, `pumpImages`, `Lightbox`, `pendingImageSends`                                                                              |
+| Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Where (`src/bridge/public/`)                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| A long thread normally draws its newest 100 turns (drawing all 2,400 turns of the longest session froze the page ~300ms): the last 20 as it opens, or as many as fill the screen and 700px above it, and the rest 10 at a time once the page has slid in and scrolling has paused, each part added above without moving what is on screen; an empty trigger above them adds 200 more whenever it comes within 600px of view, once scrolling has paused 150ms — the growth rewrites `scrollTop` to keep the turn being read in place, which would stop a fling mid-way. The window's start is an absolute turn index set once per session, so turns arriving at the bottom never remove history above a reader; it never splits an exchange, so it starts where one opens (`startsExchange`). K with no earlier message drawn scrolls to the window's top, which grows it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `Detail` (`THREAD_WINDOW`, `THREAD_WINDOW_FIRST`, `moveByPrompt` (`keys.js`)), `EarlierTurns` (`detail.js`)                         |
+| One working indicator: the live row (§ The thread as reports) once the current turn's prompt is in the thread; until then (a send not yet landed) the live tool chip while a tool runs, else the same row drawn by `SendState`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `LiveWork`, `liveOwned`, `RunningTool`, `SendState`                                                                                 |
+| A compaction is one card. In flight (Claude writes nothing to the transcript until it ends): a steady mint border, the pulsing dot, "Compacting" and m:ss on tabular digits, over one line naming the tokens being summarized (the context's tokens, below); no bar, because one fill beside a ticking clock reads as progress and nothing in it moves. That line holds the bar's height, so the landed card replaces it without moving. It stands in for the working line and for a `/compact` sent from here; the bridge's `compacting` is the PreCompact hook edge AND-ed with a running native status, and `compactingSince` is when event.sh logged that edge (`logged_at`). Landed: "Compacted" or "Auto-compacted", the context before → after as percents of the session's window (the header's percent, below; token counts and no bar when the window is unknown), and a bar of the same: a faint before fill, a mint after fill, and a tick where autocompaction fires — Claude Code's `autoCompactWindow` user setting, which the bridge ships on every transcript payload (`core/auto-compact.ts`), ticked only when it's inside the window. A `/compact` with arguments adds them under the bar. Tap for the summary without the wrapper Claude Code addresses to the model (`compactSummaryBody`, `shared/message-text.js`); open, the card's top pins at the top like the Worked fold's header and closing puts it back where it was (`anchorFold`), except inside an open Worked fold (a compaction mid-turn), where the fold's header holds that spot and the card stays in flow. The parser folds the `/compact` turn(s) into the summary turn and attaches the boundary's `compactMetadata` (`foldCompactCommands`, `core/transcript.ts`): Claude Code writes the command record after the summary and any replies it kept, sometimes linked to the pre-compaction tip instead (`parseActiveBranch` rejoins it by `promptId`), and a queued `/compact` as bare text before it too | `CompactRow`, `CompactingRow` (`turn.js`), `compactionInFlight` (`core/hook-events.ts`)                                             |
+| The context percent, in the header from 30% and on a compaction card, is tokens over the session's window. Tokens: the last real reply's `usage` (input + cache creation + cache read, the sum Claude Code's statusline input documents; a reply whose usage is all zeros is skipped: Claude Code's `<synthetic>` replies (an API error, "No response requested.") and the replies it re-writes after a compaction), or a newer compaction's `postTokens` — no reply has measured the context yet, and Claude Code's own statusline reads 0 until one does. In real transcripts `postTokens` runs ~30–70k below the next reply's measure, so the percent reads low for that one gap and jumps when the reply lands. Window: `context_window.context_window_size` on the session's newest main-thread tool or Stop event. Nothing else records it per session — the model id and the logged API params read the same at 200k and 1M — and Claude Code sends it on tool, Stop and SubagentStop events, not SessionStart. The hooks reference doesn't document it (the statusline input does), so `claude0 doctor`'s `context-window` check warns when a finished turn comes without it. When that event lacks it (a Claude Code that stopped sending it) or none is logged (no tool call or turn end since the session started, or a log the reaper removed), the window is the `/<size> (N%)` of a statusline that renders one; else the percent is omitted and a compaction card shows token counts. `contextWindow` is a volatile payload field: it moves without the transcript                                                                                                                                                                                                                                                                                                                                                                                                                     | `usageReader` (`core/session-transcript.ts`), `contextWindow` (`core/model-effort.ts`), `contextWindowSize` (`core/hook-events.ts`) |
+| Slash-command turns are a normal user bubble with the `/name` in mono; long-press is copy-only. Queued and sending bubbles of a command render the same way. A queued command's bare-text record (written at dequeue, before its runner record) parses as a command turn too (`core/transcript.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `Turn`, `commandBody`                                                                                                               |
+| An optimistic send bubble has its final look from the tap, full strength or, while Claude works, the queue's dashed outline: the bridge confirms it reached the pane (the `/message` answer, `ackMs`) in 0.37s at the median. It is drawn as the thread's last exchange (`going`, `Thread`), so it stands from the first frame where it will stand once Claude Code records it, and any send scrolls the thread to its end. The line under it keeps its place empty until then, since Claude hasn't heard of it; then it says "Working". It says "Sending" from 1s unconfirmed (3% of sends), counting m:ss from 10s (`sendingLabel`, `SendState`), and in red what went wrong once it failed (`FailedSend`), all in the same place, or that the session is being restored: never the bubble, which would grow and shrink (a delivered `!cmd` shows "Running · <elapsed>", a delivered `/command` a plain sent bubble — Claude Code writes both only when they finish); a server-confirmed queue entry is full-strength text in a dashed grey outline with a clock and "Claude reads this next" (Claude Code takes a queued message between two steps, not at the end of the turn; a queued `!cmd` says "Runs when Claude is done") — they never share a look. A send the bridge saw Claude queue (`queued` on the `/message` answer) takes the queued look itself: one queued during a compaction has an enqueue record with no text, so it reaches `queuedPending` only when the bridge typed it, named from the send it confirmed queued (`namedQueued`, `core/message-queue.ts`); one typed in the terminal stays out. A queued `!cmd` IS enqueued with text, but without its "!" — `withBangPrefix` (`shared/sync.js`) restores it for commands sent from here so it renders and dedupes as the bash command                                                                                                                                                                                     | `SendState`, `QueuedTag`, `.bubble.queued`, the `pendingSends` comment                                                              |
+| A history image is a thumbnail read back from the JSONL: the transcript payload carries only a byte-free marker with a `ref` (record uuid + block index, `toBlock` in `core/transcript.ts`), and `GET /sessions/:id/image/:ref` decodes that block (`core/transcript-image.ts`). Images load last: a skeleton until the full transcript is in and no API request has been in flight for 400ms, then newest-first, two at a time; an unreadable one reads "Image unavailable". The thumbnail is one square before and after it loads. Whatever else changes height above the reader (figures, earlier turns), `readingMark` and `drift` (`reading-position.js`) keep the first thing that starts on screen where it is. Tapping any image (history, a sending message, composer tray) opens it framed and inset over the blurred thread with a × (so a screenshot of portkey itself still reads as a preview), easing in and out. A user turn draws its images first, side by side, three to a line or four as two and two (`Attached`), then 📎 file chips, then the caption, though Claude Code records the text block before the images; an attachment send renders in that same layout, as one `.turn.sending`, its file chips under the name the bridge saves them as (`safeUploadName`), until the real turn retires it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `TranscriptImage`, `pumpImages`, `Lightbox`, `pendingImageSends`                                                                    |
 
 ## The thread as reports
 
-[ADR 39](adr/0039-portkey-threads-read-as-reports.md). The turn list is a list of exchanges: a human prompt and everything until the next prompt, `!` command, slash command or `/compact` (`exchanges`, `startsExchange`, `exchanges.js`). Inside one, each Claude turn is a `Seg`: a background task finishing on an idle session, or a peer message waking it, starts a further turn of the same exchange, not an exchange of its own.
+[ADR 39](adr/0039-portkey-threads-read-as-reports.md). The turn list is a list of exchanges: a message from the user and everything until the next one, `!` command, slash command or `/compact` (`exchanges`, `startsExchange`, `exchanges.js`). A message sent while Claude works opens one too, so each stands over what Claude wrote knowing it; grouped under the first, 113 of 139 such messages in 14 days hid something written before them. Cut short that way, an exchange has no reply and shows Claude's last note before the message in its place (`lastWords`), folded. Inside one, each Claude turn is a `Seg`: a background task finishing on an idle session, or a peer message waking it, starts a further turn of the same exchange, not an exchange of its own.
 
 - **Turns**: Claude Code stamps `turnPosition.turnIndex` on each record that starts a turn: a typed prompt, a notice, a peer message. A compaction summary carries one too, but it can't place the compaction: Claude Code stamps it with the running turn's number, or the one before when it fires as a turn starts (39 of 423 autocompactions on this host), idle or not. The parser carries it as `turnIndex` (`recordToTurn`, `core/transcript.ts`; `slimTurns` keeps it). Notices and peer messages delivered together start one turn, and only the batch's last record carries the label, so `labelBatches` copies it back onto the rest. A turn begins at a numbered record whose number differs from the current turn's, and none yet (after a slash command or a `!` command, which run no numbered turn) counts as different, so a notice waking the session after an idle `/model` dates its turn from itself (`startsSeg`). On a transcript older than the field, a notice arriving after Claude has spoken starts one, and an unnumbered teammate delivery opens an exchange as before. So a compaction is placed by its neighbours, not its number: a `/compact` (`compact.command`, folded in by `foldCompactCommands`) or an unnumbered compaction opens an exchange; a numbered autocompaction right after a finished reply (the session sat idle) is a turn of its own, so the reply stays a document and the wait isn't work; any other is a divider inside the running turn (`startsSeg`). Peer messages stay `queued` either way (Claude's /rewind picker doesn't list them), so the grouping never reads `queued` to find a turn.
-- **Finished**: the prompt in full, then the newest reply as a document (`Replies`, `Doc`), then one footer row: "Worked 1m · 7 steps" (`WorkFold`; no failed count: a finished turn's failed calls are mostly routine, and its reply says what went wrong; tap opens every turn's work as steps, below). A turn's reply is the trailing run of its text-only assistant turns. Its answered questions and every user turn with content (a message sent mid-turn, a teammate report, an interrupt marker, a compaction, a notice whose `<status>` is failed or stopped (`taskFailed`)) stay visible above its reply; routine notices fold. A turn with no reply (interrupted, or it ended on a tool call) shows only what stayed visible. When Claude was woken after its first reply (a background task finishing, a peer message), every turn before the newest reply folds into one row under the prompt, questions it asked included: "3 earlier replies · reviewer · 14:17–14:55 ›" (`foldEarlier` in `exchanges.js`, `Earlier`; the count is of replies, and turns without one never fold on their own), the senders of the peer messages inside it named. It opens in place, the turns greyed, and behaves like the Worked row (§ Toggles hold their place). A turn after the first opens on what woke it (`Woke`): "Task · <the task's summary> 15:12", or, for a peer message, a bare rule with the time on the message's card (`stamp` on `Turn`); a failed notice draws its own line, so its turn gets the bare rule. The newest reply's rule is `--dim`, a step above the table hairlines in a reply. While the exchange started background work that is still live (scripts and workflows Claude launched by their launching call; running agents, and scripts an agent launched, by a start inside the exchange, so one started while a later prompt's exchange is the newest counts there, even when that exchange made no tool calls; services excluded: `waitingOn`, fed by `Detail` from `bgParts`), the footer reads "Waiting on 2 background tasks · 1m · …", the time held still. This is display only: like ⏳ it raises nothing ([ADR 26](adr/0026-background-work-is-visibility-only.md)).
-- **Running**: the finished turns' newest reply stays in view, the earlier ones folded as when finished; under it, the running turn's visible conversation, then the live row in the footer's place (`LiveWork`): "Working", the exchange's active time, its step count (no failed count: mid-run, a failed call is usually routine, and red would read as trouble), that turn's latest note on two lines, then its call in flight (else its last one, dimmed): a Bash call by its description, with the call's own time once it passes 30s. Opened, the row is the same outline of steps, its last one open and running; the call line hides while that call's own row is on screen. Waiting on you, it reads "Needs you" in peach and shows that note in full instead. It owns the last exchange while a turn runs or waits on you (`liveOwned`), but not while a prompt sent from here to an idle session is still landing (the send marks itself `fresh`; the running-tool chip and "working…" line stand in) and not while only a dialog such as `/model` holds an idle session (a dialog while the hook's pending call has no result in the thread is the turn's own: a permission prompt too tall for the pane arrives as one).
-- **Time**: the footer and the live timer count active time: each turn from its first record to its last (`workedMs`), with the idle gaps between turns left out, and no total when the exchange's prompt isn't drawn (a tail slice). They also leave out the stretches spent waiting on a question or plan approval (`waitSpans`, `waitedWithin`): an answered one from its call to `answeredAt`, the result's timestamp (`slimTurns`, `core/slim-turns.ts`), and the open one, which isn't in the transcript until answered, from when the hook logged its call (`pendingTool.waitingSince`, `pendingToolCall` in `core/hook-events.ts`; both sides read the tool list `WAITS_ON_USER` in `core/jsonl-reader.ts`) to now. A plan rejected with feedback logs no PostToolUse, so the hook would keep reporting it open while Claude works on: `pendingToolCall` drops an ExitPlanMode once a newer main-thread call opens, and the live row drops a pending call whose result is already in the thread. A permission prompt or a phone approval hold counts as work: Claude Code records no moment of approval, and the result lands only after the approved tool has run. Claude Code's own `turn_duration` records aren't used: they're missing from most turn ends and from every interrupted turn, and some measure from an earlier prompt.
-- **Steps**: an opened Worked or Working row is an outline (`buildSteps` in `exchanges.js`; `Steps`, `Step` in `report.js`). Each note starts a step holding the calls after it, until the next note. A step never crosses a Claude turn, and its time runs to the next step's start, or its turn's last record, minus waits on you; it shows from 1m. Closed, a step is its note cut at two lines, an "N calls" pill (with "· N failed" in red) and a chevron; a step with no calls opens only when its note is cut. Open, it shows the note in full, then its calls in one card: mono rows led by the tool name in peach, a Bash call labelled by its `description` with the command in its tap detail, and a failed call's first error line under it (`StepRows`, `ToolChip`). Calls before any note make a step with no note: its head is the call card itself, titled by a tool tally ("Bash ×2 · Read"). A step of notices only (a background task finishing) is an event line, not a toggle. ToolSearch calls are left out. A row of three steps or fewer opens with its steps open. The subagent view still draws calls as chips.
-- **Toggles hold their place**: opening a row or a step keeps its header where it was on screen, and closing puts it back where it was when opened (`anchorToggle`, `anchorFold`). `Detail`'s resize pin restores the header's position for up to a second, or until you touch, scroll or press a key, and stops following live output, which would otherwise throw you to the end of what just opened. An open row's header pins to the top of the thread while its body is on screen, and an open step's one-line bar pins under it once the step's note has scrolled away; a tap on either closes it. Open state lasts while you stay in the session, through the live row becoming its Worked row, and is cleared when you leave it (`openByKey`, `Thread`).
-- **Document**: full width, 16px body, white headings on a 23/19/17px scale, open tables with hairline rows and right-aligned numbers (`alignNumbers`), code and links in the text colours rather than mint and peach, the status colours. Text selects natively, and a selection in a reply document blocks the back-swipe (`useSwipeBack`); a tap still copies a code span or block. There is no whole-message copy sheet.
-- **What Claude is told**: `session-start.sh` cats the copy of `src/session-context.md` that every `claude0 setup` writes to `~/.config/claude0/` (a later setup from a checkout without the file leaves the copy in place), for a claude in a tmux pane (not a nested tty-less `claude -p`), and Claude Code adds a SessionStart hook's stdout to the session's context on start, resume, `/clear` and compaction. An edit reaches new sessions after `claude0 setup`, with no HOOK_VERSION bump. Each rule maps to a part of this view: the note before a wait shows in full under "Needs you" in the live row, only the text after the last tool call becomes the document, earlier turns' replies fold so a question still open is restated, `#`/`##` draw large and a table too wide for the phone turns into records (§ Tables), so it is told to keep to about 4 short columns, plus the chart-hint convention (§ Charts). One rule serves the alerts instead of the view: the `Running:` or `Needs you` line that ends a turn left open, which the held-turn-end rule parses ([notifications § Held turn ends](notifications.md#held-turn-ends)); the swipe reads its recommendation and the `Also possible` line (§ Swipe to answer). Its last paragraph serves neither: how to delegate (subagents by default, `claude0 spawn` when the user asks for separate sessions, a `/handoff` suggestion for unrelated work), which is how sessions learn the command ([inbox § Linked sessions](inbox.md#linked-sessions)). The screenshot rule only names `c0 image`: the command prints how to caption and link the images when it runs (`publishImages`, `core/report-images.ts`). `scripts/reply-shape.ts` measures how replies follow the rules, one column per version of the file, reading each transcript through `parseActiveBranch`, `slimTurns` and this view's `exchanges`, so it scores the reply this view shows.
+- **Finished**: the prompt in full, then its replies as documents (`Replies`, `Doc`), the newest under one row, its heading: "Worked 1m · 7 steps" (`WorkFold`; no failed count: a finished turn's failed calls are mostly routine, and its reply says what went wrong; tap opens every turn's work as steps, below). A turn's reply is the trailing run of its text-only assistant turns. Its answered questions and every user turn with content (a teammate report, an interrupt marker, a compaction, a notice whose `<status>` is failed or stopped (`taskFailed`)) stay visible above its reply; routine notices fold. A turn with no reply (interrupted, or it ended on a tool call) shows only what stayed visible. Claude often replies again when something else wakes it (a background task finishing, a peer message): of 762 prompts in 250 sessions 155 got two or more replies, half of those five or more, and in 44 the longest was not the newest. Only the newest shows: it is nearly always the one that matters. The turns before it fold into one row where they stood: "3 earlier replies · reviewer · 14:17–14:55 ›" (`replyRuns` in `exchanges.js`, `Earlier`; the count is of replies, and turns without one never fold on their own), the senders of the peer messages inside it named. What the user said or answered between them never folds. A reply being read (the thread's end out of view) as a newer one comes stays until you leave the session (`noteNewest`, `report.js`). The row opens in place, a little dimmer than the replies around it, and behaves like the Worked row (§ Toggles hold their place). A turn after the first opens on what woke it (`Woke`): "Task · <the task's summary> 15:12", or, for a peer message, a bare rule with the time on the message's card (`stamp` on `Turn`); a failed notice draws its own line, so its turn gets the bare rule. The newest reply's rule is `--dim`, a step above the table hairlines in a reply. While the exchange started background work that is still live (scripts and workflows Claude launched by their launching call; running agents, and scripts an agent launched, by a start inside the exchange, so one started while a later prompt's exchange is the newest counts there, even when that exchange made no tool calls; services excluded: `waitingOn`, fed by `Detail` from `bgParts`), the row reads "Waiting on 2 background tasks · 1m · …", the time held still. This is display only: like ⏳ it raises nothing ([ADR 26](adr/0026-background-work-is-visibility-only.md)).
+- **Older reports fold** (`Replies`, `Folded`, `reportFold`, `report.js`; the newest finished one never does): to an opening paragraph, cut at three lines, and the closing `Needs you:`, `Running:` or `Done:` line in grey (`gist`, `report-parts.js`), with the Worked row away. Of several replies the closing line is the newest's, but the opening is the first's unless that one ended on `Running:` (`answerOf`): later ones, woken by a background task, tend to speak of something else. In 14 days an older exchange's first finished reply wasn't the newest in 58 of 980; of 30 of those read, the earlier one fit the message in about 17 and the newest in about 6. Opened, that first reply stands whole over the later ones, so its first line doesn't move. A tap anywhere on it opens it; the arrows at its first and last line fold it again, and folding from the end keeps the last line in place. Their room at the line's end is kept in the newest report too, so a newer one arriving breaks no line anew. One being read as a newer comes stays whole until it is out of view and the thread has been still for 600ms (`useReadWhole`). Which are open lasts as long as the session is on screen, and over a reload. A note Claude was cut short at (`lastWords`) folds the same way from the start, in grey: it was on the way to an answer, not one.
+- **Running**: the finished turns' replies stand and fold as when finished; under it, the running turn's visible conversation, then the live row and, under it, that turn's latest note in full (`LiveWork`), where the Worked row and the reply will stand, so that when the turn ends nothing moves: "Working", the exchange's active time, its latest call (no failed count: mid-run, a failed call is usually routine, and red would read as trouble). The list can say Claude is done before the reply is in the thread: the row stays for it (`useHeldLive`). Closed, it says what Claude is running, or ran last, in place of the step count (`latestWork`), except during the first command after a note, which the note under the row has just announced (over 160 sessions half of those repeated it, against one in seven later); opened, the steps so far come between the row and the note, which becomes the card's last step; with the thread at its end the note holds its place on screen and the row goes up, else the row does. With no steps yet the row doesn't open. Waiting on you, it reads "Worked". It owns the last exchange while a turn runs or waits on you (`liveOwned`), but not while a prompt sent from here to an idle session is still landing (the send marks itself `fresh`; the running-tool chip and `SendState` stand in) and not while only a dialog such as `/model` holds an idle session (a dialog while the hook's pending call has no result in the thread is the turn's own: a permission prompt too tall for the pane arrives as one).
+- **Time**: the Worked row and the live timer count active time: each turn from its first record to its last (`workedMs`), with the idle gaps between turns left out, and no total when the exchange's prompt isn't drawn (a tail slice). They also leave out the stretches spent waiting on a question or plan approval (`waitSpans`, `waitedWithin`): an answered one from its call to `answeredAt`, the result's timestamp (`slimTurns`, `core/slim-turns.ts`), and the open one, which isn't in the transcript until answered, from when the hook logged its call (`pendingTool.waitingSince`, `pendingToolCall` in `core/hook-events.ts`; both sides read the tool list `WAITS_ON_USER` in `core/jsonl-reader.ts`) to now. A plan rejected with feedback logs no PostToolUse, so the hook would keep reporting it open while Claude works on: `pendingToolCall` drops an ExitPlanMode once a newer main-thread call opens, and the live row drops a pending call whose result is already in the thread. A permission prompt or a phone approval hold counts as work: Claude Code records no moment of approval, and the result lands only after the approved tool has run. Claude Code's own `turn_duration` records aren't used: they're missing from most turn ends and from every interrupted turn, and some measure from an earlier prompt.
+- **Steps**: an opened Worked or Working row is one card under it, a row for each thing Claude did (`buildSteps` in `exchanges.js`; `Steps`, `Step` in `report.js`). Each note starts a step holding the calls after it, until the next note. A note is what Claude says between calls: its text, or a `thinking` block of up to 800 characters, which is how Claude Code logs most of them after a turn's first (`lightTurn`, `core/slim-turns.ts`: 2,959 in 30 days, none drawn before; an empty or longer one is a thought and stays out). A thinking block is never part of a reply. A step never crosses a Claude turn, and its time runs to the next step's start, or its turn's last record, minus waits on you; it shows from 1m. Closed, a step is its note, cut at four lines and a little dimmer than a reply, and one grey line of what it ran: "Ran 6 commands, read 5 files and more · 6m" (`workWords`, `shared/tool-label.js`: the two kinds it did most). In the running step that line is the call running now, in mint, with its time from 5s. Failed calls are not counted: mostly routine, Claude tries again. Every step starts closed; one with no calls opens only when its note is cut. Open, it shows the note in full, then its calls, indented and greyer: rows led by what each did in plain words ("Ran", "Edited": `toolWord`), a Bash call by its `description` with the command in its tap detail, a file by its name with the path a tap away, and a failed call's first error line under it (`StepRows`, `ToolChip`). Calls before any note make a step of the grey line alone, or a lone call's own description or file; a lone described command opens straight to the command. A step of notices only (a background task finishing) is an event line, not a toggle. ToolSearch calls are left out. The subagent view still draws calls as chips.
+- **Toggles hold their place**: opening a row or a step keeps its header where it was on screen, and closing puts it back where it was when opened (`anchorToggle`, `anchorFold`). `Detail`'s resize pin restores the header's position for up to a second, or until you touch, scroll or press a key, and stops following live output, which would otherwise throw you to the end of what just opened. An open row's header pins to the top of the thread while its body is on screen (`--thread-top` is the thread's own padding, which sticky insets count from), and an open step's one-line bar takes over from its note's first line under it, the two at fixed heights with nothing showing between them, so a long note can be closed from anywhere in it; a tap on either closes it. Open state lasts while you stay in the session, through the live row becoming its Worked row, and is cleared when you leave it (`openByKey`, `Thread`).
+- **A subagent's thread** (`SubagentView`) is this same view of its transcript, with its first prompt folded as "What it was asked" (`agent`, `brief`).
+- **Left out**: a teammate's idle ping draws nothing, and an interrupt marker reads "You stopped Claude here" (`turn.js`).
+- **Document**: full width, 15px body, white headings on a 21/18/16px scale (16 and 23/19/17 on the report page), open tables with hairline rows and right-aligned numbers (`alignNumbers`), code and links in the text colours rather than mint and peach, the status colours. Text selects natively, and a selection in a reply document blocks the back-swipe (`taken`, `pages.js`); a tap still copies a code span or block. There is no whole-message copy sheet.
+- **Spacing**: 8px within one thing, 16 from a message to its answer, 32 to the next turn. The Worked row is the heading of the answer under it (`index.html`, above `.reports .ex .bubble.md.doc > :last-child`).
+- **A row's question**: a session that ended on a `Needs you` line shows that line's bold words (`askOf`, `core/reply-line.ts`; its first sentence when it has none; the same words as its notification), before any background work and in white while unread (`stateOf`, `rows.js`).
+- **What Claude is told**: `session-start.sh` cats the copy of `src/session-context.md` that every `claude0 setup` writes to `~/.config/claude0/` (a later setup from a checkout without the file leaves the copy in place), for a claude in a tmux pane (not a nested tty-less `claude -p`), and Claude Code adds a SessionStart hook's stdout to the session's context on start, resume, `/clear` and compaction. An edit reaches new sessions after `claude0 setup`, with no HOOK_VERSION bump. Each rule maps to a part of this view: the note before a wait shows in full under "Needs you" in the live row, only the text after the last tool call becomes the document, every reply before the newest folds so a question still open is restated, `#`/`##` draw large and a table too wide for the phone turns into records (§ Tables), so it is told to keep to about 4 short columns, plus the chart-hint convention (§ Charts). One rule serves the alerts instead of the view: the `Running:` or `Needs you` line that ends a turn left open, which the held-turn-end rule parses ([notifications § Held turn ends](notifications.md#held-turn-ends)); the swipe reads its recommendation and the `Also possible` line (§ Swipe to answer). Its last paragraph serves neither: how to delegate (subagents by default, `claude0 spawn` when the user asks for separate sessions, a `/handoff` suggestion for unrelated work), which is how sessions learn the command ([inbox § Linked sessions](inbox.md#linked-sessions)). The screenshot rule only names `c0 image`: the command prints how to caption and link the images when it runs (`publishImages`, `core/report-images.ts`). `scripts/reply-shape.ts` measures how replies follow the rules, one column per version of the file, reading each transcript through `parseActiveBranch`, `slimTurns` and this view's `exchanges`, so it scores the reply this view shows.
 
 ### Reading position
 
 `Detail` follows live output until you scroll up, and a session opens at the end. One opened
-unread opens instead at its newest finished reply's first paragraph, with the end of what's above
-it still in view (`reportBounds`), or at the end when everything from there down fits. Until you
-move, that start holds while figures and the changes and PR cards load under it (`pin`). The floating
-prev/next-prompt and latest buttons appear once you scroll. The unread flag is read only from a bridge-confirmed list, since the list a cold
+unread opens instead at the first paragraph of its newest reply, with the end of what's above
+it still in view (`reportBounds`), or at the end when everything from there down fits. A session left while its newest reply was
+being read, away from the thread's end, opens at that place in it (`keepPlace`, `openingBounds`; kept in memory, until a
+newer reply comes). Left further up, it opens at the end. A reload comes back to the very place instead (§ A reload). Until you
+move, that start holds while figures load under it (`pin`). The unread flag is read only from a bridge-confirmed list, since the list a cold
 open paints from storage can predate the turn, and only until the thread is confirmed too or
 you scroll off the bottom. Returning to the open session (a foreground, or a notification tap
 on it) runs the check again, but only against the confirmed thread, since the one on screen is
 the one you left, and it moves only to a reply that became unread: with none, you stay where
 you were. A pending decision, failed-send review or search match takes priority.
 
-The floating prompt arrows and the jump-to-latest button sit over the text's right edge, so
-off the bottom they show only while you scroll (a touch or wheel scroll, not content growing)
-and fade 1.8s after you stop (`syncFloat`).
+The jump-to-latest button sits over the text's right edge, so
+off the bottom it shows only while you scroll (a touch or wheel scroll, not content growing)
+and fades 1.8s after you stop (`syncFloat`). Nothing steps from message to message by touch: with older
+reports folded, several fit on a screen.
+
+### Find
+
+Find, in an open session's menu or ⌘F, takes the message box's place, where the keyboard and the thumb are, and gives it back with its draft (`find.js`; the card is
+a child of the dock, so it follows the iOS keyboard as the box does). It searches everything the thread can show, in folds too: messages,
+replies, the notes and calls of the Worked steps, agents' reports, answered questions and `!` commands. Not a compaction's summary, which
+only repeats what is above it. `allSaid` lists them from the turns, and each name (`data-said`) is on the element that draws it, so a new
+kind of row needs both. A call counts once however often its command has the word.
+
+It starts at the latest match that isn't below the screen among the messages and replies, and only without one there in the work: a word like
+"test" is in hundreds of commands. Then it goes through all of them, back in time: Enter, ↑ or ⌃K for an older one,
+⇧Enter, ↓ or ⌃J for a newer. The match drives the thread's window as a search result does (`searchHit`, `detail.js`) and opens every fold it is
+in, down to the call or report (`found.open`). They stay open while Find looks, so that the row a match is in isn't gone at the next, and fold as the word changes or Find closes, except those it was closed on. What folds and unfolds
+moves the page for some frames, so the match is held in place for `HOLD_FRAMES`. Matches are painted with CSS custom highlights
+(`found`, `found-now`), so the reply's own elements stay as they are. Closing it leaves the keys on the match, lit until the next key or press.
+
+It closes by itself as soon as anything else takes its cursor, iOS's keyboard going down too, so the message box is never away for long; only
+leaving the app keeps it (`focusout`). A click or a tap outside the card closes it as well: Safari leaves the cursor in the field for a click
+on much of the page. Opening and folding something in the thread (`UNFOLDS`) keeps it, since that is looking too, and so does a finger that scrolls. A reload
+closes it.
 
 ## Report images
 
-The SessionStart instruction in `src/session-context.md` tells Claude to run `c0 image FILE [FILE ...]` once per illustrated reply. The CLI uses `CLAUDE_CODE_SESSION_ID` and the host’s Tailscale Serve mapping. It prints one private portkey URL after the bridge can read the saved report. Each caption is a one-line paragraph `Figure N. label` right after the sentence it illustrates, and the bare URL sits on its own line. The label is short (under 50 characters) and only names what the image shows and what sets it apart; the prose carries the explanation. A caption is required for placement, must stay on one line (`reportParts` reads a wrapped one as prose) and is shown as plain text. `reportParts` recognizes that URL only at the same origin, outside code, quotes and lists. `Illustrated` puts each numbered image where its caption paragraph was and appends any uncaptioned images in file order. Every image has a 1px frame, since a dark screenshot on the dark thread has no edge of its own, and a line under it, "**Figure N** · caption" in muted italic (the number alone when uncaptioned), 28px from the next figure, so stacked images read as separate figures and captions read apart from the prose.
+The SessionStart instruction in `src/session-context.md` tells Claude to run `c0 image FILE [FILE ...]` once per illustrated reply. The CLI uses `CLAUDE_CODE_SESSION_ID` and the host’s Tailscale Serve mapping. It prints one private portkey URL after the bridge can read the saved report. Each caption is a one-line paragraph `Figure N. label` right after the sentence it illustrates, and the bare URL sits on its own line. The label is short (under 50 characters) and only names what the image shows and what sets it apart; the prose carries the explanation. A caption is required for placement, must stay on one line (`reportParts` reads a wrapped one as prose) and is shown as plain text. `reportParts` recognizes that URL only on the same host, whatever the port, outside code, quotes and lists. `Illustrated` puts each numbered image where its caption paragraph was and appends any uncaptioned images in file order. Every image has a 1px frame, since a dark screenshot on the dark thread has no edge of its own, and a line under it, "**Figure N** · caption" in muted italic (the number alone when uncaptioned), 28px from the next figure, so stacked images read as separate figures and captions read apart from the prose.
 
-- **Storage.** `saveReport` in `core/report-images.ts` decodes up to 12 PNG, JPEG or WebP files (16 MiB and 32 megapixels each) and copies their original bytes into a private directory under `~/.config/claude0/reports/`. The manifest records the session, URL, dimensions and media types. The source files can disappear. Access expires after 90 days. `pruneReports` removes old directories at bridge startup and daily.
-- **Reading.** In the thread, `GET /reports/:id?images` supplies dimensions for lazy images. The terminal link `/?r=<id>` opens a read-only page with the same document renderer and room for adjacent images side by side. `GET /reports/:id` searches every reply under each prompt (one per Claude turn, the thread's exchange boundaries) in the saved session’s active transcript for the first that carries that report link. It returns that prompt’s text and that reply with the image metadata. In the thread, `reportBounds` measures an illustrated reply as one block, and Detail re-runs its opening position when the figures' sizes arrive (`aria-busy` clears). If the reply is missing or has been rewound, the page shows the saved images alone. `GET /reports/:id/:number` serves individual images. All three requests use the [bridge guard](adr/0033-bridge-access-is-identity-not-a-token.md) and bypass the shell cache.
+- **Storage.** `saveReport` in `core/report-images.ts` decodes up to 12 PNG, JPEG or WebP files (16 MiB and 32 megapixels each) and copies their original bytes into a private directory under `~/.config/claude0/reports/`. The manifest records the session, URL, dimensions and media types. The source files can disappear. Access expires after 90 days, and a device keeps an image it has shown that long (`cache-control`), so a conversation opened again draws it with the page. `pruneReports` removes old directories at bridge startup and daily.
+- **Reading.** In the thread, the transcript has the images' dimensions (`reports`), else `GET /reports/:id?images` does. The terminal link `/?r=<id>` opens a read-only page with the same document renderer and room for adjacent images side by side. `GET /reports/:id` searches every reply under each prompt (one per Claude turn, the thread's exchange boundaries) in the saved session’s active transcript for the first that carries that report link. It returns that prompt’s text and that reply with the image metadata. In the thread, `reportBounds` measures an illustrated reply as one block, and Detail re-runs its opening position as the thread's height changes (`pin`). If the reply is missing or has been rewound, the page shows the saved images alone. `GET /reports/:id/:number` serves individual images, and with `?small` a WebP at most 1,400px wide (`smaller`): what a figure draws, since a screenshot's PNG is up to several MB and a phone is often on a Tailscale relay (60 real ones went from 27 MB to 3.5). `Lightbox` opens on the small one and swaps in the original once it is there, at the same size on screen. All three requests use the [bridge guard](adr/0033-bridge-access-is-identity-not-a-token.md) and bypass the shell cache.
 - **Isolation.** `index.html` boots `openReport` directly for report links. Importing the inbox’s data and stream modules would install page-hide handlers that change the last open session and push routing. The service worker also skips report tabs when focusing a notification. The report page has no back control, so `md` (`markup.js`) gives any `/?r=` link left in prose `target="_blank"`: tapping it in the installed app opens the report beside the thread instead of replacing it. `modules.test.ts` fails if the report page's import graph reaches `data.js`, `net.js`, `push.js` or `stream.js`.
-- **Viewing.** In the thread and on the report page, every figure gets about the area of a square 42% of the screen's height on a side, its shape deciding how that splits into width and height, and is never taller than 60% of the screen, wider than the column, or wider than half its pixel width (a 2x screenshot's own size). `Figure` sets `--ar`, `--sar` and `--w` on its button; the CSS takes the smallest width. Figures of any shape read at a similar weight, and a tap opens one full size. Report images and sent attachments share `Lightbox`. It opens with the whole image inset, a figure with its caption line underneath (`FigureCaption`, the same line as in the reply); a zoomed image covers the caption. Pinch around the detail to inspect, drag while zoomed. A tap on the image or backdrop closes it, or while zoomed goes back to the whole image; × always closes. Reopening or rotating restores the fit.
+- **Viewing.** In the thread and on the report page, every figure gets about the area of a square 42% of the screen's height on a side, its shape deciding how that splits into width and height, and is never taller than 60% of the screen, wider than the column, or wider than half its pixel width (a 2x screenshot's own size). `Figure` sets `--ar`, `--sar` and `--w` on its button; the CSS takes the smallest width. Figures of any shape read at a similar weight, and a tap opens one full size. Report images and sent attachments share `Lightbox`. It opens with the whole image inset, a figure with its caption line at the bottom of the screen (`FigureCaption`, the same line as in the reply), over the image when it is zoomed. Pinch around the detail to inspect, drag while zoomed. A tap on the image or backdrop closes it, or while zoomed goes back to the whole image; × always closes. On a Mac a click on the image zooms where it points and the next one shows it whole again, a trackpad pinches (Safari and Chrome report that differently, `lightbox.js`), the wheel or a drag moves it, and + − 0 and h j k l do the same by key (`lightboxKey`). Reopening or rotating restores the fit.
 
 ## Charts
 
@@ -245,15 +283,12 @@ Widths come from text metrics, not the DOM: canvas widths per character in the C
 | HTML for each form                                                                                                                                       | `tableHtml` (`table-layout.js`)                                        |
 | Width the bubble gives a table: a probe bubble read before paint and again when the thread's width changes (rotation); `md(text, width)` caches by width | `bubbleWidth` (`state.js`), `Detail` (`detail.js`), `md` (`markup.js`) |
 | marked wiring: only a top-level table is sized — one inside a list item or quote sits in a narrower box and keeps marked's plain `<table>`, which pans   | `sizedTables` (`table-layout.js`)                                      |
-| Other markdown surfaces (approve card, tool details, teammate messages, compact summary) call `md(text)` with no width: marked's plain `<table>`         | `md` (`markup.js`)                                                     |
+| Other markdown surfaces (approve card, teammate messages, compact summary) call `md(text)` with no width: marked's plain `<table>`                       | `md` (`markup.js`)                                                     |
 
 ## Linked sessions
 
-Home marks a grouped row with a short bar in the group's color on the card's left
-edge, held off the rounded corners. The family's original shows its title in that
-color; every other member leads its sub-line with the group name in it, so truncation takes
-the detail first, and drops its repo when it matches the original's, so a stall or a
-done count still fits.
+Home marks a grouped row with a short bar in the group's color on the list's left
+edge, clear of its words. The family's original shows its title in that color (`Row`, `rows.js`).
 [Inbox](inbox.md#linked-sessions) describes where links come from.
 
 An explicit handoff offer arrives with the origin’s inbox row. `HandoffCard`
@@ -266,42 +301,70 @@ so it can follow the user to another thread without clearing the composer’s Un
 
 ## New session picker
 
-A plain list of names in Portkey's page chrome (the `‹` back header with swipe-back,
-History's search field, `.repo` section labels): **Recent** first, because the thumb is
-already at the top after tapping +, then **All** repos A–Z (`NewSession`).
+One list of names under the list's own bar, whose field searches it (`pickerField`): the repos used last first,
+because the thumb is already at the top after tapping +, then the others A–Z (`NewSession`).
 
-- **Recent** is up to 6 base repos ranked by transcripts touched in the last 14 days,
+- **Used last** is up to 6 base repos ranked by transcripts touched in the last 14 days,
   counting each repo's project folder in `~/.claude/projects` plus its managed worktrees'
   (`recentRepos`, `core/recent-repos.ts`). It is stat-only and runs inside the `/repos`
-  cache, which sets `recent` (rank) on those base rows. History's repo chips use the same
-  rank (`repoRank`) until a search orders them by matches. There is no config pin: Recent replaced `repositories.priority`.
-- **A repo's name launches its base checkout in one tap.** In All, a trailing count is a
-  separate 64px target that opens the worktrees in place. They are newest HEAD commit first
+  cache, which sets `recent` (rank) on those base rows. Search's list of repos uses the same
+  rank (`repoRank`) until a search orders them by matches. There is no config pin: it replaced `repositories.priority`.
+- **A repo's name launches its base checkout in one tap.** A trailing "N worktrees" is a
+  target of its own that opens them in place. They are newest HEAD commit first
   (`discoverRepos` → `commitTimes`), each launchable. A detached worktree is named by its
-  folder. A leading segment every named branch in the group shares ("marcelmiro/") shows
-  once above the group (`sharedPrefix`).
-- **The only warning** is a base checkout off main/master ("on <branch>" in peach): a
+  folder. A leading segment every named branch in the group shares ("marcelmiro/") is left
+  out, except for screen readers (`sharedPrefix`).
+- **The only warning** is a base checkout off main/master ("on <branch>" beside its name): a
   session started there lands on someone's branch.
 - **Search:** every word must match. A query the repo name answers alone keeps worktrees
   folded; otherwise worktrees match on repo + branch + folder + short sha, under their repo.
-  Results rank name-prefix, then Recent, then A–Z. Return launches a lone target, or the top
+  Results rank name-prefix, then used last, then A–Z. Return launches a lone target, or the top
   repo when its name starts a one-word query (`enterTarget`).
 - **Launch** keeps the picker open: the tapped row shows a spinner, and every other row is
   disabled so a second tap can't launch twice. A failure shows on the row and a tap retries
   it (`launchSession`, `pickerLaunch`). If the picker was left meanwhile, the session is not
-  auto-opened: Home shows "launching…", then a ready/failed card with open, retry or dismiss
-  (`launchNotice`), and the + button pulses while a launch is pending. The phone mints the
+  auto-opened: Home shows "Starting…", then one line at its top that opens it, or retries
+  (`launchNotice`). The phone mints the
   session id and sends it with `/sessions/new`, so when the response is lost (timeout or a
   dropped tunnel) it looks for that id in the list before calling the launch failed — the
   bridge may have opened the pane anyway, and a blind retry would start a second session.
 - The sidebar's `n` mode is a separate surface: it keeps `discoverRepos` order (repos with a
-  live session, then A–Z) and has no Recent section.
+  live session, then A–Z).
+
+## Message box
+
+One bubble with the conversation fading out under it (`.composerwrap` in `index.html`): the text, and one button at
+its right (§ Composer button). The box's corners are the button's plus the padding, so the gap round it is even.
+
+Longer than the box, the text scrolls with no scrollbar: its last visible line fades on each side it goes on past
+(`.dock textarea:not(.fits)`, `wide.css`), and is clear at the top and the end. `grow` (`composer.js`) says whether it fits.
+
+The thread runs under the box by a fixed `--lap`, not by the box's height: the box still takes its own room in
+the page, so following output, the keyboard's ride and every "at the end" test work as if nothing overlapped.
+Code that measures what can be read of the thread takes the lap off (`underBox`, `reading-position.js`). A note
+above the box, or a card with a draft kept under it, turns the lap off, since both need plain ground.
+
+### Lists
+
+Typing `- ` at the start of a line draws a bullet, `•`, which says the list is on (`dashToBullet`); it is sent as drawn.
+Return on a line that starts with `1. ` or a bullet starts the next one (`returnInList`, `lists.js`). Over 60 days 97%
+of the owner's next numbers were one more than the line above; the rest skip, because the numbers are references to
+Claude's points. So:
+
+- The next number is this line's plus one, and no line already written is ever renumbered.
+- One Backspace takes the whole number back (`nextItem`, `composer.js`).
+- Return on an empty item ends the list, and Return again sends, as after any line. Send with an empty item last
+  leaves it out.
+
+On a real keyboard it is Shift+Return that starts a line, so that is what goes on with a list; Return alone keeps its
+meaning.
 
 ## Composer button
 
-One button left of the textarea (`ComposerButton`) replaces the old attach `＋` and mic.
+One button right of the textarea (`ComposerButton`). A **tap** does what is wanted then: it dictates while the box is
+empty and sends once there is a draft. Everything else is in the menu it pulls up, which the handle on it shows.
 
-- **Tap** dictates (below). Without an OpenAI key on the host (`GET /dictation`) the face is
+- **Dictating** (§ Dictation). Without an OpenAI key on the host (`GET /dictation`) the empty box's face is
   `＋` and a tap opens the menu with its rows tappable instead. `GET /dictation` and
   `GET /composer` are re-fetched on every stream open (`refreshComposerConfig`): a launch
   whose fetches failed would otherwise keep the `＋` face and no pins until a reload.
@@ -310,20 +373,28 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
   unconfirmed — no code focuses the box). For 600ms after a dictate tap, a text field that
   takes focus is blurred and logged as `dictation-trace: dictate-tap-focus` with the element
   (`keepKeyboardDown`).
+- **Sending.** A tap within 400ms of the box emptying is the second half of a double tap, and starts no recording.
 - **Hold (260ms) or a drag with any upward lean** (past the 10px that separates it from a tap)
   opens the menu above the button, the drag without the wait. Slide onto a row and lift to
-  fire it; lifting anywhere else cancels, so a hold released in place does nothing. Off the
-  menu the rows fade (`muted`) to say a lift will cancel. Top to bottom: **Clear**,
-  **Attach**, **All skills**, then the pinned skills with the first pin nearest the thumb.
+  fire it; lifting anywhere else cancels, so a hold released in place does nothing (a quick tap whose thumb slid still
+  counts as the tap). Off the
+  menu the rows fade (`muted`) to say a lift will cancel. Top to bottom: **Stop** while Claude works and the box is
+  empty, else **Clear**; **Attach**, **All skills**, the pinned skills; and **Dictate** nearest the thumb, to add to a
+  draft. Stop is furthest, so a slip can't reach it. With a draft it takes a Clear first: with
+  one, the owner always sends instead. Holding Escape stops it either way, and fills a Stop drawn over the button.
   If a gesture's `pointerup` never arrives (seen on iOS, cause unconfirmed), the hold timer
   opens the menu after a plain tap with no finger down. A new tap on its full-screen layer
   closes it, on `click` so the tap can't fall through to Send. Each one logs
   `dictation-trace: cbmenu-rescue`: `heldMs` since the lost touch went down, its pointer
   `type`, the element it landed `on`, and whether the hidden haptic switch toggled.
-- **Pins** are config `ui.composerSkills` (default `["/compact"]`, served by `GET /composer`).
-  A skill goes to the front of the draft and replaces any leading `/command`; the rest of the
+- **Pins** are config `ui.composerSkills` (default `["/compact"]`, served by `GET /composer`); the row's icon is their `/`.
+- **The slash menu** lists the repo's, the user's and the plugins' skills, and of Claude Code's own commands those that work
+  from here (`BUILTIN_COMMANDS`, `core/skills.ts`).
+  A skill picked here replaces the `/` and letters typed, where they stand; a pinned one goes to the
+  front of the draft and replaces any leading `/command`. The rest of the
   draft becomes its arguments (`withSkill`, `shared/message-text.js`). It never sends. **All
-  skills** opens the repo-scoped slash menu, and a pick there goes to the front the same way.
+  skills** puts a `/` at the front with the cursor behind it and the keyboard up, which opens the
+  repo-scoped slash menu as typing the `/` does: letters narrow it, and a pick replaces them.
   A touch outside that menu and the textarea closes it.
 - **Clear** empties text, attachments and bash mode; the "Cleared" notice's Undo puts all
   three back for 5s. With nothing to clear the row stays, dimmed and inert, so the menu keeps
@@ -345,23 +416,29 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
   looks it up by exact ID in History before pagination. Its restore state belongs to the
   review so Back can return to a different archived result. Background work waits for that
   lookup so an archived transcript can't show a dead agent as running. Restore never sends
-  the message. Retry uses the saved copy and leaves the current draft alone.
-  Retry requires confirmation if any attempt was unconfirmed or a matching
-  entry appeared after the original send. A refused retry cannot rule out earlier delivery.
+  the message. In its own thread its bubble stays where it was sent, and the line under it
+  turns red: "Not sent" ("May not have arrived" when nothing answered). A tap opens the message menu (`FailedSend`, `askAbout`): Send again uses the saved copy and leaves the
+  current draft alone, Edit puts text and files back in the box above that draft. The menu warns of sending
+  twice if any attempt was unconfirmed; once a matching entry appeared after the original send it offers Remove
+  instead. A refused retry cannot rule out earlier delivery. Nobody has to look for a message in doubt:
+  it carries an id (`x-send-id`), the bridge keeps the last 200 with what became of them (`withReceipt`), and once
+  it can be reached again the phone asks (`confirm-sends.js`). Sent, the bubble goes; refused, or never seen by a bridge
+  that has been up since before it, it reads "Not sent", which is safe to send again. Only a bridge restarted
+  meanwhile leaves it to the conversation, and what that can't show stays in doubt. Nothing is resent by itself.
   File bytes stay in memory across navigation. After a reload, the user must reattach missing
-  files before retrying. Archive, snooze and block failures also surface on Home and History.
+  files before sending again. Archive, snooze and block failures also surface on Home and History.
   Only a definite refusal offers Retry. On a server error, Portkey requires both
   `ok: false` and `applied: false`. The bridge makes that guarantee when it cannot open
   the inbox store before a write. An unknown result refreshes the session list and
   leaves a dismissible notice. Repeating the action requires opening the session menu again
   because repeating a relative snooze moves its wake time.
-- **Swipe-back** ignores touches that start on the button: it sits in the left edge zone,
-  and its menu drag runs up and to the right.
+- **Swipe-back**, and the pull that brings in the next session, ignore touches that start in the box.
 - **The home-bar edge.** A swipe up that starts too near the screen's bottom edge is iOS's
-  app-switcher gesture, and a web page can't claim it. So the dock keeps the full
-  home-indicator inset under the composer (iPhone: 34px), where native iOS inputs sit. With
+  app-switcher gesture, and a web page can't claim it. `--dock-gap` is the room under the box: 22px on an
+  iPhone, 12 less than the home-indicator inset, with the button 5px further up. Native iOS inputs keep all 34.
+  If pulling the menu up opens the app switcher, this is the value to raise. With
   the keyboard up (`html.kb`, set in `index.html`: a text field focused and the visible height
-  150px+ under its unfocused value) the keyboard covers the home bar, but iOS still reports
+  150px+ under the page's, `100dvh`) the keyboard covers the home bar, but iOS still reports
   the inset, so the gap drops to 8px.
 
 iOS facts this is built on, each measured on an iPhone (Safari 27) and an iPad:
@@ -378,13 +455,71 @@ iOS facts this is built on, each measured on an iPhone (Safari 27) and an iPad:
   and a scripted click on an `<input type="checkbox" switch>` never ticks (the toggle path
   handles trusted clicks only). An invisible switch, rotated so a swipe up slides its thumb,
   sits over the button (`.cbswitch`): the swipe that opens the menu ticks. It's clipped to the
-  button's circle: scaled and rotated, it stood past the button and took taps meant for the
+  button: scaled and rotated, it stood past it and took taps meant for the
   back button just above. A hold-to-open and
   moving between rows can't tick. With the keyboard up (`html.kb`) the switch is hidden and
   the swipe doesn't tick: a touch on it then held back the gesture's pointer events, so the
   menu opened late on the hold timer, no row lit under the finger, and the lift was lost
   (inferred from the symptom and the keyboard-up `cbmenu-rescue` traces, all `on: INPUT`;
   a keyboard-up rescue `on: BUTTON` would mean the switch wasn't the cause).
+
+## Menus
+
+A session's menu, its pull requests, a message's menu and the repos to search are one thing on every device. `session-menu.js`
+says what is in them, `history.js` for the repos; `press-menu.js` draws them, for a finger, a mouse and a keyboard. What differs is who asked (`Host.by`):
+
+- **A finger** dims the page around what it pressed. **A mouse** opens it at the pointer (right-click) or under the
+  button, on the press, and can go on to a row and let go. **A key** opens it at the row or button it acts on.
+  Neither of these two dims, moves in, or turns the order round.
+- **The letters** (`Action.key`) show once a keyboard is known (`html.keys`, § A real keyboard). Arrows or j and k move, l
+  opens and h goes back, Enter or Space runs. A setting picked by key closes the menu; by finger or mouse it stays,
+  for the other one. In the efforts E goes on to the next, round to the first, and only Enter picks: on the way there it
+  would have switched Max and Ultra on. Peach stays on the one Claude runs on until then.
+- **A Mac has 32px rows** (`html.desk`), touch 44. Every menu takes its row, card and highlight from the same `--menu-*`
+  values (`index.html`, a Mac's in `wide.css`): this one, the "/" menu and the message box's own, whose gesture is apart
+  (§ Composer button).
+- **The pull requests have one list** (`prList`, `pr.js`: open ones oldest first, then merged, and what is said of each).
+  The menu shows all of it. Changed files shows the open ones, and merged ones as one line ("20 merged") that opens that
+  menu, so the files stay near the top; a single merged one has its own line.
+- **A field that was being typed in keeps the cursor**, and with it iOS's keyboard: a press in the menu never takes it
+  (`typing`), and Block, which has a field of its own, gives it back.
+
+What holds for all of them:
+
+- **It opens where it was asked for, not at the bottom.** Under a finger, what was pressed shows through a hole in the
+  dimming, and the first action, Archive, is beside it. Over a low row the menu opens upward and its order turns round, so Archive
+  stays the nearest. A drawer was built and compared: from ••• Archive was 445px away in it, 55px here.
+- **One touch.** ••• opens once the finger rests on it or heads down (`landProps`), and the same finger slides onto a
+  row and lets go; a long press on a row or a bubble goes on the same way. A finger that leaves ••• sideways swipes
+  the header. Resting on Snooze opens its times in its row.
+- **A page of it (Block, Model and effort) takes the same box**: same side, same width, and only its height changes
+  (`turn`). The page behind doesn't move for Block's keyboard (`keyboard.js` leaves a menu's own field alone). Block
+  over a low row goes up to clear the keyboard, and then names the session, whose row it hides.
+- **In a menu that already stands, a press belongs to the row it came down on.** A drag there chooses nothing.
+- **What closes something is held** (`losesWork`: a turn, an open question, a background script; Archive, Snooze and
+  Block all close the window): 500ms, filling the row, also by touch, and also when the sliding finger rests on it.
+  An early release says why, a click too. A touch that iOS takes away (`touchcancel`) runs nothing. ⌘E can't be held: a
+  Mac never reports the release of a letter while ⌘ is down, so it opens the menu on Archive (`holdLit`).
+- **A tap runs from its `click`, not from `touchend`**: iOS 27 is reported to raise the keyboard (Block) only for a
+  focus made there. A finger that slid gets no click, so Block opened that way may need a tap on its field.
+- iOS can take a long press for a scroll and send `pointercancel` while the finger is still down: the choosing then goes on
+  from the touch events. The menu keeps `touchmove` from the page and the rows under it, which would follow the finger.
+
+### One's own message
+
+Its menu (a long press, or a right-click, a trackpad's on an iPad too) is Copy, "Edit from here" and, when files can be put back too, "Edit, and undo file changes". Those two have to be held: each
+removes everything after the message, and there is no undo. Let go early it says so; no note stands under the menu. It isn't
+offered while Claude works, nor in a parked or archived session, which has no Claude to take the message back; the note then says
+what would help. Both work on the words alone, without the `[File: …]` and `[Image #N]` Claude was given (`stripAttachmentPrefix`).
+Editing reads the files back into the box: images from the transcript, others from `GET /uploads/<uuid>/<name>` for the 24 hours the
+bridge keeps them (`bringFiles`, `actions.js`). On a Mac the words select like any text; by touch a long press is taken. macOS selects the word under a right-click before the
+page hears of the click, so the menu gives way only to text selected before the button went down (`onSelection`, `press.js`).
+
+## Links out
+
+A link leaves in a new window, except one to GitHub from the app on an iPhone or iPad, which is followed in place
+(`links.js`). There the window is made before the link is looked at: the GitHub app took it and the window stayed
+behind, blank, over Portkey. Not documented by Apple.
 
 ## Swipe to answer
 
@@ -393,19 +528,34 @@ placeholder, and a right swipe across the box sends it (`quick-answer.js`). Over
 replies, a third of the "Needs you" endings that carried a recommendation got a bare yes, each
 costing the keyboard and 5–15s.
 
+At rest the box's left end is tinted: it is the start of what the finger then draws, so there is no arrow, which
+would look like a second Send. It comes in the way the swipe goes: its words slide in
+from the left with their colour behind them, and it leaves the way it came, 0.25s each (0.4s felt slow). What takes its place (typed text, a
+recording, the sent message) removes it at once. As a session opens
+with it already known (`opening`: within 150ms, while the page still slides), it is in place without moving: the page
+brings it in. Later, it takes the placeholder's place.
+With the cursor in the box it steps aside for an ordinary empty box, which has to look ready to type in; with a
+keyboard a hint of it stays at the right, "go with your recommendation Tab" (`hint`).
+It leaves 64px up from the end, and comes in again within 16px of it.
+
 - **What it offers** (`answerFor`, from the last four lines of the thread's closing reply): "go with
   your recommendation" for a `Needs you` line with a recommendation, "do also possible" for an
   `Also possible` line, "check progress" for a last line of `Running:` once the report is 15 minutes
   old. Never "yes": it is wrong when Claude recommends no, picks an option or asks several things.
+  When the user has to do, check or tell Claude something first, there is nothing to accept:
+  `session-context.md` has Claude leave the recommendation out, and the box stays empty. Claude decides, since the
+  words don't show it: "Check the new photo" can take a yes, "Check your settings" can't. Of 96 real reports, 23 of the 24
+  that needed the user first had carried one; with closing lines rewritten under that rule, 1 did, and 58 of 63
+  approvals and choices kept theirs.
   `session-context.md` asks Claude for these wordings, and `quick-answer.test.ts` fails when the two
   drift apart.
 - **Why 15 minutes**: over 30 days of `Running` reports, 2 of the 64 messages typed sooner asked for
   progress, and 11 of the 19 typed later.
-- **When**: the turn is finished, the thread is confirmed by the bridge (a cached copy can end on a
-  question already answered) and scrolled to its end, so the question has been on screen, and the box
-  has no draft, attachment, Mac draft or dictation. Many of these answers approve a merge.
-- **The gesture**: the fill follows the finger, and letting go past half the box (170px at most)
-  sends; less, a second finger or a mostly vertical move does nothing. The touch never becomes a
+- **When**: the turn is finished, the thread is current (confirmed by the bridge, or its newest turn is the confirmed
+  list's `lastTurn`: another copy can end on a question already answered) and scrolled to its end (`endInView`), so the
+  question is on screen, and the box has no draft, attachment or dictation. Many of these answers approve a merge.
+- **The gesture**: the fill follows the finger, and past half the box (170px at most) it turns solid, the mic turns
+  into Send (`onReady`) and letting go sends; less, a second finger or a mostly vertical move does nothing. The touch never becomes a
   click, so the keyboard stays down.
 - **What takes the touch**: `AnswerSwipe` lies over the text field, because a touch that starts on
   editable text is also iOS's to use for its caret and selection. A tap on it focuses the box, which
@@ -419,8 +569,7 @@ costing the keyboard and 5–15s.
   whose keyboard closed. It reads the height every 300ms as well, since iOS doesn't report every change. A
   field with a draft keeps its focus, or the keyboard wouldn't come back with you after a trip out of the
   app. The menu's Clear takes focus out whenever the report has a usual answer.
-- **Swipe-back** can't start here: it owns the outer 28px of the screen, and the box starts past the
-  composer button.
+- **Swipe-back** can't start here: it leaves the box alone (`taken`, `pages.js`).
 
 ## Dictation
 
@@ -430,7 +579,8 @@ composer button dictates when the host has `~/.config/claude0/openai-key` (`GET 
 
 Order of one dictation:
 
-1. **Tap.** A tap starts recording and the next tap stops it (`micTap`). It's a click
+1. **Tap.** A tap on the empty box's button, or Dictate in its menu, starts recording, and a tap on ✓ stops it (`micTap`); so does Return on a keyboard, which
+   sends nothing until the words are in the box. It's a click
    handler, so a hardware keyboard's Space/Enter and VoiceOver work too. The tap blurs the
    textarea, so the keyboard closes and stays closed for the take. One mic stream lives for the page's lifetime
    (`ensureMic`): iOS asks permission once per app launch and re-prompts sooner for a
@@ -446,18 +596,19 @@ Order of one dictation:
    the kept stream, so the next tap acquires a fresh one. It uses the built-in mic whenever one is listed: dictating through a
    Bluetooth earbud came out badly garbled ("The urgency that is. Calculate." for "new
    incidents in better stack"), because earbud mics record narrowband call audio.
-2. **Speak on red.** The button shows a grey spinner only while the mic stream is being
+2. **Speak on the waves.** The button shows a grey spinner only while the mic stream is being
    (re)acquired, which took ~1.7s after the stream had died. Nothing records then. The
-   button goes red the moment the recorder starts. Don't add an AnalyserNode "audio is
+   waves come up the moment the recorder starts. Don't add an AnalyserNode "audio is
    flowing" gate: in the iOS PWA it read pure silence for 8s while MediaRecorder captured
    every word. In the test, counting aloud, 1–18 were all transcribed, and the gate only
    opened on its timeout at "fifteen".
-   While red, the face counts seconds and a halo behind it grows with the voice level
-   (`startMeter`). The meter is display only, for the same reason. Each take gets a fresh
+   They stand where the text goes, or in a row under a draft, with the time, ✕ to throw the take away and ✓ to write
+   it out (`TakeRow`), and follow the voice level (`startMeter`). The meter is display only, for the same reason. Each take gets a fresh
    AudioContext, made and resumed inside the tap, since iOS runs one only from a gesture. A
    context kept for the page's life kept reporting "running" while its analyser read zeros,
    in streaks of takes until a reload (peak 0 on 42 of 82 takes). A take the meter heard
-   nothing of logs `dictation-trace: meter-silent`.
+   nothing of logs `dictation-trace: meter-silent`. Picked from the menu, the take starts from a slide, which iOS
+   doesn't count as a gesture, so `startMeter` resumes the context again once the mic is open (unproven on a device).
    A live mic doesn't hold off iOS auto-lock, since only touches reset it, so the tap takes a
    screen wake lock until the take ends (`holdScreenAwake`). It's requested only once the mic
    is acquired. Requested first in the same tap, both of the first wake locks were followed
@@ -534,15 +685,15 @@ Order of one dictation:
    a bare "one, ship. Two, …" list made every score worse.
 
    The client swaps the cleaned text in only if the raw text is still in the box exactly as
-   inserted, so an edit you make meanwhile wins. While cleanup runs, the arc on the
-   button's rim spins peach. Each outcome then flashes: the swapped words ("Fixed: myatron
+   inserted, so an edit you make meanwhile wins. While cleanup runs, a light
+   runs along the button's handle. Each outcome then flashes: the swapped words ("Fixed: myatron
    → Maestro"), punctuation and layout only, "nothing to fix", kept as dictated (guard or
    failure) or not applied (edited). A cleanup that returns after the message was sent, or
    after you left the session, is dropped without a flash. Before this, 8 of 17 changed
    cleanups landed after the message was sent.
 
 6. **Guard.** Cleanup once deleted a whole sentence. So every raw sentence with 3+ real
-   words must keep 40%+ of them, and so must the message overall; otherwise the raw text
+   words must keep 40%+ of them, the message overall 60%+, and few may be added; otherwise the raw text
    is kept (`guardCleanup`). It checks per sentence, not by word count or longest run:
    legitimate edits drop ~16% of words, and a repeated false start makes word alignment
    ambiguous.
@@ -592,10 +743,8 @@ missed "DNC", "Maestro" and "EmailBison" whenever you dictated about another top
 ## Wait states
 
 One place on each screen speaks about the connection: `ConnPill`, in the session's title
-row and beside "portkey" on Home (Shell, History and the new-session picker keep the
-bottom banner). Home's header scrolls with the list, so once it has left (40px) a pinned
-compact bar takes over with the title, the pill and + (`.compactbar`, the iOS large-title
-pattern): the pill stays on screen however far down the list is. A list the bridge
+row and in the list's bar, which stays put as the list scrolls (search and the new-session picker have the
+bottom banner). A list the bridge
 pushed from a cache over 30s old (sync.md) is shown but stays unconfirmed, so it reads
 as "syncing" like any other unconfirmed list (`applySessionsPush`). The rules are
 `connectionState` in `shared/wait-state.js`:
@@ -603,22 +752,28 @@ as "syncing" like any other unconfirmed list (`applySessionsPush`). The rules ar
 - Nothing for the first 1.5s a screen's data is unconfirmed (opened, foregrounded, cold
   launch painting the saved list, or the stream dropped): a normal open confirms well
   inside that (wait-trace, 2026-11-30: iPhone median 0.56s, iPad p90 0.44s).
-- Then a peach "syncing" pill, held as long as the link still answers — a slow link is
+- Then a grey "syncing" pill, held as long as the link still answers — a slow link is
   not an outage (iPhone launches took 10-13s with no outage).
 - Red "offline" only on evidence: a request that got no response at all with nothing
   answered since (`linkDeadSince`, set in the patched `fetch` when a request rejects in a
   way the network trace records, an iOS timeout rejected as AbortError included; a 5xx is
   an answer and clears it, as does any stream frame), or the stream down 12s from its
-  first error (`streamLostAt`). A foreground clears both, and a request started before it
-  doesn't count, so time spent hidden never does. Home adds how old the list is
-  ("offline · 10m ago", from `claude0-sessions-at`); the session row has no room for it.
-- While the pill shows, the context % steps aside so the session name keeps its place.
-- A thread with nothing loaded is a still skeleton (`ThreadSkeleton`, after 300ms) — the
+  first error (`streamLostAt`). A foreground clears both, and a request started before it, or
+  before the last answer, doesn't count, so neither time spent hidden nor an old request running out does.
+- For the first 30s after a launch or a return (`WAKE_MS`) it stays "syncing" all the same: 15 of 101 returns
+  after 2+ minutes took over 8s, most of them the device's Tailscale waking, and "offline" came seconds
+  before they connected (twice the app was left one second after it). Only two requests in a row failing within
+  1s say "offline" then (`linkRefused`): one alone mostly passes, two came right by themselves in 7 of 45.
+  Home adds how old the list is ("offline · 10m ago", from `claude0-sessions-at`); the session row has no room for it.
+- While the word shows, the context % steps aside so the session name keeps its place.
+- An open thread that nothing answered for asks again by itself, 1s to 4s apart, until something does
+  (`subscribeFresh`): a stream can outlive the outage, and then no reconnect would ask.
+- A thread with nothing loaded shows a few still lines where the end of the reply will be (`ThreadSkeleton`, after 300ms) — the
   same slow or offline; it never says anything about the connection. A session just
   launched from portkey (the picker, or Home's "is ready" notice) opens on an empty thread
   instead: there is nothing to load (`open`'s `blank`).
 
-No motion anywhere: the pill doesn't pulse or fade, the skeleton doesn't shimmer.
+No motion anywhere: the word doesn't pulse or fade, the lines don't shimmer.
 
 ## Network trace
 
@@ -649,7 +804,14 @@ every request rejected as `TypeError` in 10–50ms, `navigator.onLine` true, unt
 force-quit; the relaunch connects at once. A page reload does not clear it (PR #51 shipped a
 self-reload to test this: on 12-17 14:03 the reloaded page's first requests failed the same
 way, until a force-quit 51s later), so the broken state lives in the app's process, which only
-the user can kill. The cause is unknown.
+the user can kill. The cause is unknown. From 2026-12-20 to 24 one iPhone was stuck like this 11 times, ten
+of them over within seconds of a fresh page. The Mac app was too on 12-29 12:39: SSH from that Mac got
+through five times in the 30s in which every request here failed. `message` on an entry is the browser's
+own reason, recorded since 12-29.
+
+A return that takes 10–25s, with timeouts and not instant failures, is a different thing: the device's
+Tailscale waking. Compare tailscaled's `adding connection to derp` (its first packet reaching the VM), or an
+SSH session of the same Mac: on 12-27 and 12-29 both came in only as the page connected.
 
 ## Client errors
 
@@ -707,12 +869,12 @@ Every wait the user sits through rides the same queue as a `kind: "wait"` entry
 (`waitEntry`, `shared/net-trace.js`; the tracker is `startWait`/`endWait` in `net.js`), and
 the bridge logs it as `wait-trace:` so `grep net-trace` stays failures only:
 
-| `what`   | starts                    | ends `ok`                                                   | extra                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------- | ------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `boot`   | navigation start          | first session list applied                                  | `snapshot`: the cached list painted first; `loadedHidden`: iOS loaded the page in the background, so `ms` includes unwatched time — measure those from `sinceForegroundMs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `resume` | back on screen (`resync`) | session list (home), or the full transcript drawn (session) | `away` ms backgrounded, `screen`; mark `stream` = the stream reopened; on a session screen, as `open` below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `open`   | tapping a session         | full transcript drawn (the frame after it applied)          | `cached`; `unread` = the row had ⚡; `prefetched` = the copy painted came from the unread prefetch (`get: unchanged` then means the prefetch was current); `saved` = nothing in memory, so the copy painted was read back from the saved threads; `tap` = from a notification (`sinceForegroundMs` is then tap-to-open); mark `paint` = the tail slice landed, `applied` = the full transcript applied (`ms − applied` = drawing); `turns`; `get` = the `?rev` GET's answer (`unchanged` / `delta` / `changed` / `full`; `changed` = the bridge no longer remembered the held rev, so the whole thread came back) and `getBytes` (compressed), `deltaTurns` = the turns a `delta` shipped; `push` (`append`/`snapshot`) and `pushTurns` = the first stream push |
-| `send`   | tapping send              | the bubble retires into the thread                          | `sort` prompt/command/bash, `queued`; mark `ack` = bridge typed it; on `left`, `miss` (`sendMiss`) says why it never retired: `landed` null when its text never matched a turn, `near` where the closest landed text parts from it, as codepoints                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `what`   | starts                    | ends `ok`                                                   | extra                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------- | ------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boot`   | navigation start          | first session list applied                                  | `snapshot`: the cached list painted first; `loadedHidden`: iOS loaded the page in the background, so `ms` includes unwatched time — measure those from `sinceForegroundMs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `resume` | back on screen (`resync`) | session list (home), or the full transcript drawn (session) | `away` ms backgrounded, `screen`, `session`, `preloaded` = what it shows came with a notification; mark `stream` = the stream reopened; on a session screen, as `open` below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `open`   | tapping a session         | full transcript drawn (the frame after it applied)          | `cached`; `unread` = the row had ⚡; `prefetched` = the copy painted came from the prefetch (`get: unchanged` then means the prefetch was current); `saved` = nothing in memory, so the copy painted was read back from the saved threads; `preloaded` = that copy came with its notification; `tap` = from a notification (`sinceForegroundMs` is then tap-to-open); mark `paint` = the tail slice landed, `applied` = the full transcript applied (`ms − applied` = drawing); `turns`; `get` = the `?rev` GET's answer (`unchanged` / `delta` / `changed` / `full`; `changed` = nothing the page holds still fits, so the whole thread came back) and `getBytes` (compressed), `deltaTurns` = the turns a `delta` shipped; `push` (`append`/`snapshot`) and `pushTurns` = the first stream push |
+| `send`   | tapping send              | the bubble retires into the thread                          | `sort` prompt/command/bash, `queued`; mark `ack` = bridge typed it; on `left`, `miss` (`sendMiss`) says why it never retired: `landed` null when its text never matched a turn, `near` where the closest landed text parts from it, as codepoints                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 `outcome` is `ok`, `queued` (a send retired into Claude's queue), `left` (another screen
 replaced the wait) or `hidden` (backgrounded mid-wait; sends keep running, so a send's
@@ -728,10 +890,10 @@ journalctl --user -u claude0-bridge -o cat --since -3d | sed -n 's/^wait-trace: 
 
 Only the installed bridge's app has the caching worker (`initPush` registers it when the page reads
 as installed); a browser tab always loads live code. A dev link does too, however it is opened: a
-link tapped inside the home-screen app also reads as installed (`standalone=true` in its
-`viewport-trace:` lines), so dev bridges serve `sw-dev.js` as `/sw.js`, which removes any worker and
-its cached builds. A stopped dev link therefore fails to load instead of showing an old copy as
-"offline". In the installed app:
+link tapped inside the home-screen app also reads as installed, so dev bridges serve `sw-dev.js` as `/sw.js`, which removes any worker and
+its cached builds. A `--live` one serves `sw.js` with no build id instead: it takes pushes and caches
+nothing. A stopped dev link therefore fails to load instead of showing an old copy as "offline". A tab or a dev link still says "Portkey updated", from
+the heartbeat alone. In the installed app:
 
 | Step                                                                                                                     | Where                                     |
 | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
@@ -740,7 +902,8 @@ its cached builds. A stopped dev link therefore fails to load instead of showing
 | Install all-or-nothing into `claude0-shell-<build>`, then take over and prune other builds                               | `install`/`activate` (`sw.js`)            |
 | Every launch and shell file from that cache; the network only for a file it lacks                                        | `fetch` (`sw.js`)                         |
 | Every module asked for at an address of its build (`/app.js?b=<build>`), the modules' own imports through the import map | `stampPage` (`server.ts`)                 |
-| Page build vs worker build → "Portkey updated · tap to reload"                                                           | `watchShellUpdates` (`update.js`)         |
+| Page build vs worker build → "Portkey updated" with a Reload button, on every return to the app                          | `watchShellUpdates` (`update.js`)         |
+| The same while it stays on screen: the 15s heartbeat names the build the bridge serves                                   | `noteServedBuild` (`update.js`)           |
 | The tap first installs the bridge's current build (≤5s), since edits can land after the banner appeared, then reloads    | `applyUpdate` (`update.js`)               |
 | A build that never mounts (broken JS) checks for a newer worker and reloads into it                                      | inline script after `#app` (`index.html`) |
 
@@ -763,8 +926,12 @@ the next return to the app retries.
 The fix is the `.status-bar-background` strip (`index.html`; its comment explains the
 sampling rule) with `apple-mobile-web-app-status-bar-style=default`.
 `--app-top-clearance` is just the safe-area inset. On the iPhone PWA (`.iphone-pwa`, set
-before first paint) the first scroll region carries the clearance and fades its top 16px
-once scrolled.
+before first paint) each page clears it itself.
+
+On the iPad the page starts below the status bar instead: iPadOS keeps the top 32px (the
+page gets 992 of 1024) and the safe-area inset is 0. No installed web app gets that strip back: Safari ignores the
+manifest's `fullscreen`. So the header there is 42px with its words near its top (`--head`, `--lift` in
+`wide.css`), and the strip above serves as its air.
 
 Verifying: changing the status-bar meta needs the app removed and re-added from Safari;
 CSS changes need only a reachable reload. Browser layout checks can't reproduce the
@@ -777,6 +944,131 @@ nudge. An opaque 11px strip removes it but hides the top 11px of content; a fixe
 slid across at launch works but the slide is visible; scrolling the document or inner list
 at launch changes nothing. A fixed clearance allowance below the blur (24px, then 12px,
 then 16px) was tuned on-device and then removed once the strip worked.
+
+## Pages
+
+`Pages` (`pages.js`) is given what is open now, bottom to top, and works out the motion from what
+changed. There are three: the app's on a phone (list, session, files, diff, background work, agent), the
+conversation's on a wide screen, and the list's own (inbox, search, new session).
+
+- The page below stays mounted, hidden and `inert`, so going back finds its scroll and its state.
+  Look things up with that in mind: the first `.frow` in the document can be one nobody sees.
+- State changes at once and the motion follows. A page that closed is out of the app already; its old
+  DOM node is put back, inert, to slide away (the same for menus and toasts, `leave`). Nothing waits
+  for an animation, and a tap during one acts on what is open.
+- A finger moves the same two pages. On release `back()` runs, and the page leaves from where it was
+  let go, at about the finger's speed.
+- Give a page a new `key` when it should slide in over its predecessor (the next session, `goneOn`).
+- On the iPhone a finger to the left, anywhere on a session, pulls the next one in over it (`onward`,
+  `next-page.js`), and the header's `›` does the same with a tap. "Next" is `upNext`: what is new, else
+  the next down Needs you. What the finger pulls is a picture of that session drawn from its prefetched
+  thread ([sync](sync.md)); on release the real page takes its place.
+
+## What Claude stopped to ask
+
+The card stands at the end of the conversation, in place of the message box, and never pulls down someone reading
+further up. While it is off the screen a line where the box was says what it asks (`askBelow`, `detail.js`); a tap
+goes to it, and so does the first `y`, `n` or number, which answers only a card that can be seen (`pressCard`).
+
+## Toasts
+
+Every short message is the one `toast` signal, drawn by `Toast` (`app.js`) 10px above the message box, or where
+that is over an empty one on a screen that has none; a new one replaces the last. `feedback.js` has a function for each kind. One about the
+open session (`here`) goes when another opens.
+
+Archiving, snoozing and blocking each offer **Undo** (`undoDispose`), unless Claude or a script was stopped for it. On a
+wide screen, doing it to the open session opens the last one viewed that is still in Needs you or Running, else the
+row under it, else the one above (`afterLeaving`); Undo opens it again. The row itself moves at once, both ways, and goes
+back with the reason when it is refused (`moveRow`).
+
+## A real keyboard
+
+`keys.js` takes every key on a wide screen (Mac, or an iPad with a keyboard) before the page does, and a
+letter does what the place it lands in says: the list, the messages or the message box. In a window under 900px only two
+work (`closesOrFills`): Escape closes a menu, an image or a page over the conversation, and Tab takes the offered answer.
+
+- **Escape** closes what is open; from the list it then goes back to the conversation, where ⌘B had left it; there, with
+  nothing open, it stops Claude, held until the Stop button fills (a tap says so); with Claude stopped it leaves the box. It
+  never goes to the list: ⌘B does.
+- **The white mark** in the messages (`data-cur`) comes only from the keys that move through them. Opening a
+  session, the menu, Escape and ⌘ combinations put the keys there unmarked. It stands on one part of a
+  reply at a time (`partsOf`: a paragraph, list, table, code block, quote or figure, a heading with what is
+  under it). h and l pick the code, links and images inside it (`data-aim`). Enter does what a click would,
+  ⌘C or y copies it.
+  With no mark on screen, the first of these keys puts it on what is there (`onScreen`): what was last clicked,
+  else the first block in full view, or the last when going up. It never scrolls back to an old one.
+- **Going far in the messages**: K and J go from one of the user's messages to the next, and on while held. ⌃U and ⌃D scroll half a screen,
+  g and G go to either end. l on a message or its folded report opens the report and h, from anywhere in it, folds it. ⌃O goes back to what was being read before
+  K, J, g, G or Find (`before`), and again to return.
+- **⌘V** outside a field puts the cursor in the message box before the browser pastes, so text, files and images land there.
+- **From the message box** ⌃⇧K and ⌃⇧J do what K and J do, and ⌃O comes back: while Claude works, Escape is Stop, so the box
+  can't be left by it. ⌃ with h, j, k and l moves the mark while the cursor stays in the box (`boxKey`).
+  Typing takes the mark away; Enter acts on it only while the box is empty.
+- **In search** ⌃L opens the repos and ⌃H closes them; ⌃H, macOS's backspace, never edits the words.
+- **In the list** a row takes its own menu's letters (`runLetter`, as ⌘ does: what a letter does and when is only in
+  `actionsOf`): e archive, s snooze, b block, f fork, y copy ID,
+  u restore.
+- **⌘ with a letter does what that letter does in the session's menu**, from anywhere: E, S, U and Y to the highlighted row or
+  else the open session, G (changed files), W (background work) and M (model and effort) to the open one. Three have another use: ⌘F is
+  Find (§ Find), in an open menu too, where the letter F is Fork; ⌘B is the
+  list and back, and ⌘D dictation, which is used some forty times as often as Fork; Fork has its letter only.
+- **⌘[ and ⌘]** go back and forward through the sessions opened (`past`, `ahead`). One archived since it was opened is
+  skipped, as finished with; one that was archived already when it was opened, from the list or a search, is not.
+- **⇧⌘G is its pull request**: it opens the only one, or the list of them (`showPrs`, as a press on the header does).
+- **In an open menu ⌘ with one of its letters is that letter** (`menuTakes`).
+- **Which of macOS's and the browser's keys are ours to take.** The owner's Mac app is a Safari web app, where ⌘M reaches the
+  page before the system's menu (seen on the owner's Mac, 2026-12-30). An installed Chrome app reserves none either
+  (`BrowserCommandController::IsReservedCommandOrKey`); a normal Chrome tab keeps ⌘N, ⌘T and ⌘W. `browsersOwn` swallows
+  those an app has no use for, wherever we do nothing with them, ⌘W too: only ⌘Q closes the app. Left alone, since they do
+  what one expects: ⌘Q, ⌘H, ⌘comma, ⌘R, zoom and text editing.
+
+## Nothing moves by itself
+
+What is on screen moves only when the user moved it, or because something happened: a message came, a row
+changed section. Nothing moves because an answer was slow. What keeps it so:
+
+- **A row comes with its words.** What a session asks is in its row (`SessionRow.ask`), so the list saved for the
+  next cold open has it too. The pull requests are asked for separately, since GitHub is slow: the last answers
+  are saved (`claude0-prs`, `pr.js`).
+- **The iPhone header's second line comes whole.** The pull request, or the branch's size, stands left of what
+  is running, which would be pushed along. So `PrLink` holds that until both are known, 2s at most.
+- **A figure has its height before its image.** The transcript carries the image sizes of each report it links to
+  (`reports`); `/reports/:id?images` is asked only when one is missing there.
+- **A turn ends in one step.** The reply can come before the status or after it. Claude's closing words
+  (`closing`, from `stop_reason`) take the live row away though the status still says running; the other way
+  round the row waits for the words, 1s at most (`useHeldLive`), and so it does for a stopped message to go
+  back to the box.
+- **The list opens where it stays.** It scrolls to the open session's row before the first paint.
+
+## iOS keyboard
+
+iOS shortens only the visual viewport, in one `resize` as the keyboard starts to rise. The page keeps its
+height (`dvh` stays 992 on the iPad), and iOS pans all of it up to keep the focused field in view: 498px
+there and 396 on the iPhone. That took the header and the top of the list off the
+screen, and moved the list along with the keyboard. `keyboard.js` avoids both:
+
+- **No pan.** WebKit skips it for a field focused with `focus({ preventScroll: true })`
+  (`_zoomToRevealFocusedElement`, WKContentViewInteraction.mm). A tap into a low field is therefore taken
+  over on `touchend` and focused that way, which costs the tapped caret position: the cursor goes to the
+  end. Focus a field from code with `preventScroll` too. A long press stays iOS's, for its paste menu; the
+  pan it causes is undone by the `scroll` listener in `index.html`.
+- **The message box rides.** The thread and its box slide up over about the keyboard's own time while the
+  app is still full height, then the app is laid out in what is left (`html.kbfit`, `--visible`). Laid out
+  first, everything the keyboard hasn't covered yet would go black. Going down it is the other way round.
+- **No pan by hand either.** With the keyboard up a finger on anything that doesn't scroll (beside the
+  message box, the header) pans the page, and the listener that puts it back runs a frame late, so the box
+  shook until the fling ended. `touch-action: none` on those (`html.kb` in `wide.css`) stops the pan before
+  it starts.
+- What is `position: fixed` to the bottom subtracts `--visible` under `html.kbfit` (`.toast`, `wide.css`), or it is behind the keyboard.
+- A session opened unread starts at its first unread reply, and stays there while its figures and cards arrive. Not
+  once the reader types or the keyboard is up (`writing`, `detail.js`): a reply that fitted the screen no longer
+  does, and the thread would leave its end for that reply's start.
+- **A visible height of 0 or less means nothing is covered.** After a trip out of the app iOS can report -32 on
+  the iPad and -59 or 0 on the iPhone whenever the keyboard is down, for hours, and pan the page up by as
+  much as 960px for it. Taken as a
+  keyboard, it laid the app out in 42px and left the rest black, until a tap took the focus out of the box.
+  A real keyboard left 101px or more every time in ten days of the owner's use (20–29 December 2026).
+- `html.kb` is the keyboard being up, from the first moment; `html.kbfit` is the app laid out for it.
 
 ## iOS bottom safe area (installed PWA)
 
@@ -791,9 +1083,9 @@ reading never shrinks it. Browser tabs keep the raw `env()` value.
 Back in portrait from landscape, iOS can leave the page itself scrolled by the status bar's
 height (seen 2026-11-29 on an iPhone: `scroll=0,59`, `#app` at -59..734 in a 793px viewport,
 twice in a row), which lifts the whole app and opens a gap under the dock until something
-resets it. The app is full-height, so the page only legitimately scrolls while the keyboard
-pans it: the inline script in `index.html` scrolls it back to 0 on any page scroll while no
-text field has focus.
+resets it. The app is full-height, so the page itself never
+scrolls: the inline script in `index.html` puts it back to 0 on any page scroll, with the
+keyboard up too.
 
 ## Which checkout the bridge runs
 
@@ -806,12 +1098,12 @@ On the Linux host `c0 dev up` starts one transient user service per checkout and
 elsewhere. The checkout must contain the dev entry point. The service owns its
 runtime directory, bridge and foreground Tailscale Serve process. `src/dev/serve.ts`
 reports ready after verifying the HTTPS mapping. Stopping the service removes the
-mapping and metadata. It expires 12 hours after start or restart and checks for a
+mapping and metadata. It expires 12 hours after start or restart (`--live` 14 days) and checks for a
 removed checkout every 30 seconds. The owner and same-origin checks still apply.
 
 - **Live** (`--live`) uses the real inbox, sessions and tmux. Only the installed bridge
-  maintains phone presence, subscriptions, background naming, dictation vocabulary
-  and report cleanup.
+  does background naming, dictation vocabulary and report cleanup; a live one also takes
+  push subscriptions and records which device is in use.
   Live dev bridges check the existing inbox schema without migrating it. Sends from a
   browser tab target that tab's device ID, so don't expect installed-app pushes
   for those turns. Use the installed app to check notification and update behavior.

@@ -19,9 +19,9 @@ const TRANSCRIPTS: string = `${CLAUDE_DIR}/projects`;
 export const HOOK_FILES = {
   panes: "panes", // <pane id> → session id
   events: "events", // <session id>.jsonl
-  pending: "pending", // <session id>.json: an approval or question held for the phone
-  decisions: "decisions", // <session id>.json: the phone's answer to it
-  bridgeConsumer: "bridge-consumer", // touched while a phone is connected
+  pending: "pending", // <session id>.json: an approval or question held for Portkey
+  decisions: "decisions", // <session id>.json: Portkey's answer to it
+  bridgeConsumer: "bridge-consumer", // touched while Portkey is open on any device
   sessionContext: "session-context.md",
 } as const;
 
@@ -30,7 +30,7 @@ export const PATHS = {
   config: `${CONFIG_DIR}/config.json`,
   configSchema: `${CONFIG_DIR}/config.schema.json`,
   state: `${CONFIG_DIR}/state.json`,
-  uploads: `${CONFIG_DIR}/uploads`, // images uploaded from the mobile bridge, pasted into a pane
+  uploads: `${CONFIG_DIR}/uploads`, // images and files a message names by path, pruned after 24h
   panes: `${CONFIG_DIR}/${HOOK_FILES.panes}`,
   events: `${CONFIG_DIR}/${HOOK_FILES.events}`,
   pending: `${CONFIG_DIR}/${HOOK_FILES.pending}`,

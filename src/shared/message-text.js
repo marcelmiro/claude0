@@ -37,13 +37,17 @@ export function safeUploadName(name) {
 }
 
 /**
+ * The files a message leads with. `path`: inside the uploads directory, "<uuid>/<name>".
  * @param {string} t
- * @returns {string[]}
+ * @returns {{ name: string, path: string }[]}
  */
-export function attachedFileNames(t) {
+export function attachedFiles(t) {
   const prefix = String(t || "").match(ATTACHMENT_PREFIX);
   if (!prefix) return [];
-  return [...prefix[0].matchAll(/\[File: ([^\]\n]+)\]/g)].map((m) => (m[1] ?? "").split("/").pop() ?? "");
+  return [...prefix[0].matchAll(/\[File: ([^\]\n]+)\]/g)].map((m) => {
+    const parts = (m[1] ?? "").split("/");
+    return { name: parts.at(-1) ?? "", path: parts.slice(-2).join("/") };
+  });
 }
 
 /**
@@ -56,6 +60,17 @@ export function attachedFileNames(t) {
 export function withSkill(text, skill) {
   return `${skill} ${String(text || "").replace(/^\/\S+\s*/, "")}`;
 }
+
+// The closing lines a session is told to end on (src/session-context.md): often bold, quoted or in a list.
+const LEAD = String.raw`^[\s*_>-]*`;
+export const NEEDS_YOU = new RegExp(`${LEAD}Needs you\\b`, "im");
+export const RUNNING = new RegExp(`${LEAD}Running:`, "i");
+/** Not a bare "Done.", an ordinary reply. */
+export const DONE = new RegExp(`${LEAD}Done[\\s*_]*[:—–-]`, "i");
+export const ALSO_POSSIBLE = new RegExp(`${LEAD}Also possible\\b`, "i");
+
+/** The line Claude Code writes as a `user` record when you stop a turn. */
+export const isInterruptText = (/** @type {string} */ text) => text.startsWith("[Request interrupted by user");
 
 // Claude Code appends a whole-line bracketed user turn on interrupt ("[Request interrupted by user
 // for tool use]"): a notice, not a prompt. A files-only send ("[File: …]") is bracketed too, but
@@ -71,11 +86,9 @@ export const turnMarkerText = (turn) => {
   return only && only.type === "text" && isSystemMarkerText(only.text) ? only.text : null;
 };
 
-// The turns Claude's /rewind picker lists. Counting one it leaves out, or missing one it lists,
-// shifts every earlier prompt's upCount, and the server refuses the rewind (rewind-mismatch). It
-// leaves out tool results (recorded as `user` turns too), interrupt markers, slash commands and
-// `queued` turns (messages consumed from the input queue mid-turn). It lists `!cmd` turns and
-// teammate deliveries, whose `content` is empty here.
+// A message to Claude. Not tool results (recorded as `user` turns too), interrupt markers, slash commands
+// or `queued` turns (consumed from the input queue mid-turn). `!cmd` turns and teammate deliveries are,
+// though their `content` is empty here.
 /** @param {import("../types").TranscriptTurn} turn */
 export const isPromptTurn = (turn) =>
   turn.role === "user" &&

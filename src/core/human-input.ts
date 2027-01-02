@@ -4,7 +4,8 @@
  */
 
 import type { TranscriptRecord } from "../types";
-import { isInterruptText, opensDelivery, recordToTurnBody } from "./transcript";
+import { isPeerNotice, opensDelivery, recordToTurnBody } from "./transcript";
+import { isInterruptText } from "../shared/message-text.js";
 
 interface HumanInput {
   /** `command` is a slash command ("/review 12"), `bash` a `!` command (its text without the `!`). */
@@ -63,7 +64,7 @@ export function startedByProgram(record: TranscriptRecord): boolean | null {
 
 /** For prompt text from a hook event or Claude's input queue. Blank text is a person's: an image sent alone. */
 export function isInjectedText(text: string): boolean {
-  return text.trim() !== "" && humanInput({ type: "user", message: { content: text } }) === null;
+  return text.trim() !== "" && (isPeerNotice(text) || humanInput({ type: "user", message: { content: text } }) === null);
 }
 
 /** They reset or inspect the session, so they say nothing about the work. */

@@ -2,9 +2,9 @@
  * A session's model, effort and context window: read from its screen, and switched (docs/model-effort-switcher.md).
  */
 import { isModelSwitchConfirm, parseDialog } from "./dialogs";
-import { contextWindowSize } from "./hook-events";
+import { contextWindowSize, newestStep } from "./hook-events";
 import { inputBox } from "./input-box";
-import { buildSendPlan, captureAfter, prepareInput, restashAfterSubmit, runSendStep } from "./input-keys";
+import { buildSendPlan, captureAfter, clearForInput, runSendStep } from "./input-keys";
 import { resolveSessionPane } from "./pane-session";
 import { capturePane, sendKey } from "./tmux";
 import { CURRENT_OPUS } from "../shared/models.js";
@@ -12,8 +12,8 @@ import type { ActionReply, EffortArg, ModelArg, PaneStatusline, SendResult } fro
 
 // Aliases only, never a versioned id: Claude saves the arg verbatim as the new-session default, so
 // an id would pin every future session to that version. `opus[1m]`, not bare `opus`: the picker's
-// "Opus" and "Default" both select it, and bare `opus` is a different model id.
-const MODEL_ARGS = ["default", "opus[1m]", "fable", "sonnet", "haiku"] as const satisfies readonly ModelArg[];
+// "Opus" selects it, and bare `opus` is a different model id.
+const MODEL_ARGS = ["opus[1m]", "fable", "sonnet", "haiku"] as const satisfies readonly ModelArg[];
 const EFFORT_ARGS = ["low", "medium", "high", "xhigh", "max", "ultracode"] as const satisfies readonly EffortArg[];
 // Compile-time checks, not dead code: an arg type member left out above fails here.
 const _MODEL_ARGS_COMPLETE: Exclude<ModelArg, (typeof MODEL_ARGS)[number]> extends never ? true : false = true;
@@ -34,7 +34,8 @@ const EFFORT_TAIL = new RegExp(`(?:^|[\\s(])(${EFFORT_ARGS.join("|")})\\)?$`);
  * The model (as an arg key) and effort of a rendered statusline
  * (`tokens • branch • model (<effort>)`). Scans the segments rather than a fixed index, since a
  * model without reasoning effort has none. The effort is a segment's final word, bare or
- * parenthesized. A foreign statusline yields `{}`.
+ * parenthesized. A foreign statusline yields `{}`. Claude ends a line wider than the pane in "…",
+ * so its last segment can be half a name and is skipped.
  *
  * The current Opus always maps to the menu's `opus[1m]`: plain `opus` also runs with a 1M window
  * (Claude Code 2.1.288) but renders without the "(1M context)" suffix. Any other Opus becomes its
@@ -42,7 +43,9 @@ const EFFORT_TAIL = new RegExp(`(?:^|[\\s(])(${EFFORT_ARGS.join("|")})\\)?$`);
  */
 export function parseStatusline(line: string): Pick<PaneStatusline, "model" | "effort"> {
   const out: Pick<PaneStatusline, "model" | "effort"> = {};
-  for (const raw of line.split("•")) {
+  const segments = line.split("•");
+  if (/…\s*$/.test(line)) segments.pop();
+  for (const raw of segments) {
     const seg = raw.trim();
     const effort = seg.match(EFFORT_TAIL)?.[1];
     if (effort) out.effort = effort; // effort trails the line — last match wins
@@ -58,6 +61,25 @@ export function parseStatusline(line: string): Pick<PaneStatusline, "model" | "e
     }
   }
   return out;
+}
+
+/**
+ * What Claude's newest step ran on, for a statusline that doesn't show it: cut off in a narrow pane,
+ * or another than claude0 knows. One step late after a switch, so the statusline wins.
+ */
+export function stepModelEffort(sessionId: string): Pick<PaneStatusline, "model" | "effort"> {
+  const step = newestStep(sessionId);
+  const effort = step?.effort?.level;
+  // "claude-opus-5-6" as the statusline names it; a date or "[1m]" after the version is dropped.
+  const name =
+    typeof step?.model === "string"
+      ? step.model.replace(
+          /^claude-(\w+)-(\d+)(?:-(\d{1,2})(?!\d))?.*$/,
+          (_, family, major, minor) => `${family} ${major}${minor ? `.${minor}` : ""}`,
+        )
+      : "";
+  const { model } = parseStatusline(name);
+  return { ...(model && { model }), ...(typeof effort === "string" && isEffortArg(effort) && { effort }) };
 }
 
 /**
@@ -148,18 +170,15 @@ export async function setSessionModelEffort(
 ): Promise<SendResult & Pick<ActionReply, "line" | "dialog">> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
-  const input = await prepareInput(sessionId, paneId);
+  const input = await clearForInput(paneId);
   if (!input.ok) return input;
   const command = `/${kind} ${value}`;
   const staleToast = toastConfirmation(await capturePane(paneId));
-  for (const step of buildSendPlan(command, [], input.draft, input.held)) {
+  for (const step of buildSendPlan(command, [])) {
     const failed = await runSendStep(paneId, step);
     if (failed) return { ok: false, reason: failed };
   }
-  const result = await awaitModelEffortConfirmation(paneId, kind, command, staleToast);
-  // After the confirmation is read: the stash marker shares the toast's row above the box.
-  if (input.held && !(await restashAfterSubmit(paneId))) return { ...result, restashFailed: true };
-  return result;
+  return awaitModelEffortConfirmation(paneId, kind, command, staleToast);
 }
 
 async function awaitModelEffortConfirmation(
@@ -173,8 +192,8 @@ async function awaitModelEffortConfirmation(
     const capture = await captureAfter(paneId, 200);
     const dialog = parseDialog(capture);
     if (dialog) {
-      // A switch on a warm cache asks "Switch model?" first. The phone tap already chose, and its
-      // sheet states the cost. Any other dialog goes to the phone's dialog card.
+      // A switch on a warm cache asks "Switch model?" first. The choice in Portkey already was one, and
+      // its menu states the cost. Any other dialog goes to Portkey's dialog card.
       if (kind !== "model" || !isModelSwitchConfirm(dialog)) return { ok: true, dialog: true };
       if (!accepted) await sendKey(paneId, "Enter");
       accepted = true;

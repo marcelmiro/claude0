@@ -14,7 +14,7 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
 2. **Decision-relevant only.** Show what changes what the user does next; hide the
    normal case. Auto mode shows only when it's off; progress is the done count
    (`91/165`), never a rate; a failed screen read drops that info silently.
-3. **Touch, one thumb.** "I only use touch screen with portkey." Put a control
+3. **Touch, one thumb; on a Mac, the keyboard.** Put a control
    where the thumb already is, make it one tap, and start a gesture's response
    on its first movement so drag-and-release works.
 4. **Pages.** Navigation is the back arrow and swipe-right; a flow opens a page,
@@ -41,13 +41,16 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
    live, which taps change real sessions.
 3. Edit the worktree, refresh for frontend changes, or run `c0 dev restart` for
    backend changes. Both URLs stay the same across a restart, and `c0 dev up` gives the same
-   ones again after a stop or the 12-hour expiry (one pair per worktree and mode). For PR verification,
+   ones again after a stop or the expiry (12 hours, `--live` 14 days) (one pair per worktree and mode). For PR verification,
    check the clean worktree matches the pushed commit, restart, then check
    `/checkout`. A dev bridge follows local edits even after you share its URL.
 4. `c0 dev list` shows the links. `c0 dev down` and `restart` act on this worktree's one dev
    bridge; with several running they refuse until you name one (`c0 dev down --fixtures`), so
    the link the owner has open stays up. Stop them all before removing the worktree.
    See [dev bridge lifetime and shared state](portkey.md#which-checkout-the-bridge-runs).
+
+On a Mac, where `c0 dev` doesn't run, a fixture bridge starts with
+`CLAUDE0_BRIDGE_FIXTURES=1 CLAUDE0_BRIDGE_PORT=0 bun run bin/claude0.ts bridge`.
 
 ## Which mode
 
@@ -72,11 +75,10 @@ Pick by what changed. Many changes need no link at all.
 `inspect-ui`'s `shot`, `act` and `sweep` in this repo: they draw a Linux desktop Chrome.
 Each shot is the installed home-screen app on the owner's device:
 
-- **Device sizes** come from the bridge's `viewport-trace:` lines for the owner's devices
-  (`journalctl --user -u claude0-bridge | grep viewport-trace`): iPhone 393×793 @3x with a
-  34px bottom inset, iPad 1366×992 landscape or 1024×1334 portrait @2x with 25px. The page
-  starts below the status bar, so compare with a device screenshot from the app's content
-  down. Re-measure there when a device changes.
+- **Device sizes** were read on the owner's devices (`innerWidth`, `innerHeight` and the safe-area
+  insets in the installed app): iPhone 393×793 @3x with a 34px bottom inset, iPad 1366×992
+  landscape or 1024×1334 portrait @2x with 25px. The page starts below the status bar, so compare
+  with a device screenshot from the app's content down. Re-measure when a device changes.
 - **Fonts:** `bun run shoot setup` installs Apple's SF Pro and SF Mono and writes
   `~/.config/fontconfig/conf.d/60-portkey-ios.conf`; every run checks it. Without them a
   Linux Chrome drew the body in plain monospace, 7–13% narrow. `fc-match` reads a `-` as

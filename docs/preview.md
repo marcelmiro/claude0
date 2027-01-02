@@ -35,7 +35,7 @@ part of the sidebar), [ADR 35](adr/0035-enter-never-refiles-a-parked-or-recent-r
   the sidebar keeps its focus — and search keeps its query and results — while the popup is up.
 - **Memory.** Parsing a transcript costs about 5–6× its size in RSS (a 104MB transcript:
   ~420ms, ~600MB). The viewer keeps only the current row and its neighbours, drops
-  `getTranscript`'s parse cache after every load (`forgetTranscripts`), and prefetches a
+  `getTranscript`'s parsers after every load (`forgetTranscripts`), and prefetches a
   neighbour only when it is under 30MB. The process exits with the popup.
 - **Logs** go to `~/.config/claude0/preview.log` (load and show timings, warm or cold) — the
   popup owns stderr. The file resets past 1MB.

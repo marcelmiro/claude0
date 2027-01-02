@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { zoomImage } from "./lightbox.js";
 import { md } from "./markup.js";
-import { reportParts, reportReply } from "./report-parts.js";
+import { gist, reportParts, reportReply } from "./report-parts.js";
 import { exchanges } from "./exchanges.js";
-import { isPromptTurn } from "../../shared/message-text.js";
+import { DONE, isPromptTurn, NEEDS_YOU, RUNNING } from "../../shared/message-text.js";
 import type { SlimTurn } from "../../types";
 
 const origin = "https://vm.example.ts.net:8473";
@@ -26,7 +26,13 @@ test("the report link leaves the caption positions, markdown and final status in
   expect(reportParts(url, origin)?.parts).toEqual([]);
 });
 
-test("only a bare same-origin link illustrates a reply", () => {
+test("a second Portkey on the host draws the images of a link to the first", () => {
+  const reply = "Figure 1. Before\n\n" + url;
+  expect(reportParts(reply, "https://vm.example.ts.net:23069")).toEqual(reportParts(reply, origin));
+  expect(reportParts(reply, origin)?.id).toBe(id);
+});
+
+test("only a bare link to this host illustrates a reply", () => {
   for (const text of [
     "Figure 1. No link",
     url + "x",
@@ -43,10 +49,10 @@ test("only a bare same-origin link illustrates a reply", () => {
     expect(reportParts(text, origin)).toBeNull();
 });
 
-// The report page has no way back, so a report link left in prose must not replace the app.
-test("a report link left in prose opens in a new tab; other links don't", () => {
+// In the app's own window there is no way back.
+test("a link in a reply opens beside the app", () => {
   for (const text of ["See " + url, "- " + url, "[link](" + url + ")"]) expect(md(text)).toContain('target="_blank"');
-  expect(md("[docs](https://example.com/docs)")).not.toContain("target=");
+  expect(md("[docs](https://example.com/docs)")).toContain('target="_blank"');
 });
 
 test("the report link is found in an earlier reply of a prompt, not only its newest", () => {
@@ -78,4 +84,44 @@ test("a pinch keeps the chosen pixel under the moving midpoint, with pan bounded
   expect(zoomImage(zoom, { ...from, distance: 0 }, { x: 500, y: -500, distance: 0 }, 300, 100)).toEqual({ scale: 2, x: 150, y: -50 });
   expect(zoomImage(zoom, to, from, 300, 100)).toEqual(fit);
   expect(zoomImage(zoom, from, { ...to, distance: 900 }, 300, 100).scale).toBe(6);
+});
+
+test("an older report keeps its first paragraph and its closing line", () => {
+  const cases: [name: string, reply: string, open: string | undefined, close: string | undefined][] = [
+    [
+      "both",
+      "**Done.** It works.\n\n- a\n- b\n\nNeeds you: **Merge?** Merge it (I recommend yes)",
+      "**Done.** It works.",
+      "Needs you: **Merge?** Merge it (I recommend yes)",
+    ],
+    [
+      "a heading, a table or a figure's caption first",
+      "### Result\n\n| a |\n|---|\n| 1 |\n\nFigure 1. Before\n\nIt holds.\n\nDone: close me.",
+      "It holds.",
+      "Done: close me.",
+    ],
+    [
+      "what brings Claude back is left out",
+      "Two reviews run.\n\nRunning: both reviews, ETA 5 min, armed: each resumes me",
+      "Two reviews run.",
+      "Running: both reviews, ETA 5 min",
+    ],
+    ["the closing line under the last paragraph's own", "First.\n\nLast.\nDone: close me.", "First.", "Done: close me."],
+    ["words after the closing line", "First.\n\nNeeds you: **Merge?**\n\nAlso possible: a test.", "First.", "Needs you: **Merge?**"],
+    ["a closing line with its words in bold", "First.\n\n**Needs you**: **Merge?**", "First.", "**Needs you**: **Merge?**"],
+    ["no closing line", "Just this.", "Just this.", ""],
+    ["only a list", "- one\n- two", "one", ""],
+    ["only code", "```\nx\n```", undefined, undefined],
+  ];
+  for (const line of ["**Needs you**: a", "> Needs you: a", "needs you: a", "*Running: a", "- Done: a", "Done — a"]) {
+    expect(
+      [NEEDS_YOU, RUNNING, DONE].some((closing) => closing.test(line)),
+      line,
+    ).toBe(true);
+    if (!/^[>-]/.test(line)) cases.push([line, `First.\n\n${line}`, "First.", line]); // a quote or a list isn't a paragraph
+  }
+  for (const [name, reply, open, close] of cases) {
+    const kept = gist(reply);
+    expect([kept?.open, kept?.close], name).toEqual([open, close]);
+  }
 });

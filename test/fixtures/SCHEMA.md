@@ -2,8 +2,8 @@
 
 > Captured live on macOS, **Claude Code v2.1.191**, tmux 3.6b, bun 1.3.14
 > (2026-06-25) by driving a throwaway session through real scenarios with a
-> stdin-dumping hook. These are **observed shapes**, not docs. Fixtures under
-> `test/fixtures/` are the raw captures (work-codebase paths scrubbed to
+> stdin-dumping hook. These are **observed shapes**, not docs. The fixtures
+> named here are the raw captures (work-codebase paths scrubbed to
 > `/private/tmp`). Re-pin against any new `claude` minor version.
 
 ## Hook payloads
@@ -62,11 +62,11 @@ PreToolUse carries the approval-card data (`tool_name`/`tool_input`/`tool_use_id
 
 ## Transcript (`~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl`)
 
-**A10 — path mapping (✅ verified).** `encoded-cwd` = the absolute cwd with every
-`/` replaced by `-` (e.g. `/private/tmp` → `-private-tmp`). Confirmed by deriving
-a live session's transcript path from its cwd.
+**A10 — path mapping.** `encoded-cwd` = the absolute cwd with everything but letters and
+digits replaced by `-` (e.g. `/private/tmp` → `-private-tmp`, `projectDirName`). Older
+versions replaced only `/` (`projectDirNames`).
 
-**A5 — line discriminators (✅ verified; kills the inferred `user_message`).**
+**A5 — line discriminators (✅ verified).**
 Top-level `type` values observed: conversational — **`user`**, **`assistant`**;
 meta (ignore when parsing turns) — `mode`, `permission-mode`,
 `file-history-snapshot`, `attachment`, `last-prompt`, `system`, `ai-title`.
@@ -92,13 +92,14 @@ same path, the pending-state `PreToolUse.tool_input`):
 ] }
 ```
 
-Transcript parsing (`transcript.ts`) must surface `questions[].options[].{label,description}`, not a single
+Parsing (`rawQuestions`, `toPendingQuestion`, `jsonl-reader.ts`) must surface `questions[].options[].{label,description}`, not a single
 `{question, options}`. Fixtures: `transcripts/askuserquestion.jsonl` (resolved),
 `hooks/pretooluse-askuserquestion.json` + `…-multiselect.json` (pending source).
 
 **A8 — answering via `send-keys` (✅ verified end-to-end).** The pending question
 data is in the `PreToolUse` hook (`tool_input.questions[]`), so the bridge knows
-the options before answering. Inject the answer by index:
+the options before answering. The picker takes arrows, as captured here, and option digits, which the bridge sends
+because arrows can get dropped (`answerKeys`, `tmux.ts`):
 
 - **single-select:** `↓` × `optionIndex`, then `Enter`. The on-screen menu lists
   the real options first (1..N from `questions[0].options`), followed by two
@@ -107,11 +108,11 @@ the options before answering. Inject the answer by index:
 - **multiSelect:** `↓` to each desired option + `Space` to toggle (checkbox flips
   `[ ]`→`[✔]`), then `→` to the **Submit** tab + `Enter`. Note: `Enter` on an
   option only toggles it — it does **not** submit; submission is the Submit tab.
-- **confirm, never assume:** the result lands on the event stream — the transcript
+- **the result** lands on the event stream — the transcript
   `tool_result` (`"…"="<label>"`) and `PostToolUse.tool_response.answers`
   (`{ "<question text>": "<label>" }`; multiSelect value is comma-joined labels,
-  e.g. `"Cheese, Onion"`). The bridge gates the send on event-status and confirms
-  via this stream rather than optimistically.
+  e.g. `"Cheese, Onion"`). The bridge sends keys only with the picker on screen
+  (`isQuestionPickerOpen`).
 
 **A3 — pending tool is NOT in the transcript before approval.** While a permission prompt is displayed, the transcript contains
 the `user` prompt but **no assistant `tool_use` record**; the `tool_use` (and its
@@ -123,10 +124,10 @@ approval, or an unanswered AskUserQuestion) must be sourced from the
 **`PreToolUse` hook payload** (`tool_name` / `tool_input`), **not** the
 transcript. The transcript is authoritative only for _resolved_ history.
 
-## Viewport (`capture-pane`) — the bug this project fixes
+## Viewport (`capture-pane`)
 
 **Capture mode matters.** `viewport/running.txt` is a raw `capture-pane -e`
-(ANSI) capture — correct for preview-pane/SGR tests. `detectStatus` expects
+(ANSI) capture. `detectStatus` expects
 **ANSI-stripped** input (production strips it in `buildActiveSession`, `sessions.ts`, before
 calling); fed the raw `-e` text it falls through to `ready` because the spinner
 line is prefixed by escape sequences and fails the `^[spinner]` anchor.
@@ -143,5 +144,6 @@ middle of the viewport, **keeps the `❯` input prompt pinned at the bottom, but
 replaces the spinner line with `Jump to bottom (ctrl+End) ↓`**. So `detectStatus`
 still finds the prompt, looks above it, finds no spinner, and falls through to
 `ready` — even though the process is running. Verified:
-`detectStatus(scrolled)` → `ready` (the bug); the non-scrolled
-control → `running`. This single contrast defines the migration's success.
+`detectStatus(scrolled)` → `ready`; the non-scrolled
+control → `running`. Hence the screen is used only after Claude's status file and the hook
+log (`paneStatus`, `pane-session.ts`).

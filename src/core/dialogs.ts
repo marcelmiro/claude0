@@ -9,10 +9,13 @@ import type { PaneDialog, SendResult, SessionStatus } from "../types";
 
 export const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
+const SWITCHES = /^Yes, switch to (.+?)(?: \(default\))?$/;
 /** Its cursor must sit on "Yes, switch to …", the option Enter picks. */
 export function isModelSwitchConfirm(dialog: PaneDialog): boolean {
-  return dialog.cursor >= 0 && dialog.options[dialog.cursor]!.startsWith("Yes, switch to ");
+  return SWITCHES.test(dialog.options[dialog.cursor] ?? "");
 }
+/** The model the first of its two options switches to, undefined for any other dialog. */
+export const switchTarget = ({ options }: PaneDialog) => (options.length === 2 ? SWITCHES.exec(options[0] ?? "")?.[1] : undefined);
 
 const DIALOG_BORDER = /^\s*▔{3,}/;
 const DIALOG_RULE = /^[─╌]{2,}/; // the input box's own rule is always `─` (TOP_RULE)
@@ -37,6 +40,7 @@ export function parseDialog(capture: string): PaneDialog | null {
   while (last >= 0 && !lines[last]!.trim()) last--;
   let start = card ? card.first : -1;
   let clipped = false;
+  let framed = false; // a permission prompt, whose options have no descriptions
   for (let i = last; i >= 0 && start < 0; i--) if (DIALOG_BORDER.test(lines[i]!)) start = i + 1;
   if (start < 0) {
     let lowestRule = -1;
@@ -48,16 +52,12 @@ export function parseDialog(capture: string): PaneDialog | null {
     if (start < 0) start = lowestRule;
     // A permission prompt frames its command in dashed rules below the header naming the tool and
     // any subagent: start at its solid top rule. With no top rule on screen the prompt is taller
-    // than the pane, and what is left of the command may sit above the dashed rule in a `│` gutter.
+    // than the pane, and everything above is its own.
     if (start > 0 && lines[start - 1]!.startsWith("╌")) {
       const top = lines.slice(0, start - 1).findLastIndex((l) => l.startsWith("──"));
-      let gutter = start - 1;
-      while (gutter > 0 && GUTTER_ROW.test(lines[gutter - 1]!)) gutter--;
-      if (top >= 0) start = top + 1;
-      else {
-        if (gutter < start - 1) start = gutter;
-        clipped = true;
-      }
+      start = top + 1;
+      clipped = top < 0;
+      framed = true;
     }
   }
   if (start < 0) return null;
@@ -80,19 +80,21 @@ export function parseDialog(capture: string): PaneDialog | null {
         const o = l.match(OPTION_ROW);
         return o && o[1]!.length === numCol ? o[2]! : null;
       };
-      const within = (l: string) => /\S/.test(l) && l.search(/\S/) > numCol; // description / wrapped label
+      const within = (l: string | undefined): l is string => !!l && /\S/.test(l) && l.search(/\S/) > numCol; // description / wrapped label
+      const width = Math.max(...lines.map((l) => l.length)); // the rules span the pane
       let a = cursorRow;
       let b = cursorRow;
-      for (let i = cursorRow - 1; i >= 0 && (option(region[i]!) !== null || within(region[i]!)); i--)
-        if (option(region[i]!) !== null) a = i;
-      for (let i = cursorRow + 1; i < region.length && (option(region[i]!) !== null || within(region[i]!)); i++)
+      for (let i = cursorRow - 1; i >= 0 && (option(region[i]!) !== null || within(region[i])); i--) if (option(region[i]!) !== null) a = i;
+      for (let i = cursorRow + 1; i < region.length && (option(region[i]!) !== null || within(region[i])); i++)
         if (option(region[i]!) !== null) b = i;
       for (let i = a; i <= b; i++) {
         const label = option(region[i]!);
-        if (label !== null) {
-          rows.push(i);
-          labels.push(norm(label));
-        }
+        if (label === null) continue;
+        let whole = label;
+        for (let j = i + 1; framed && within(region[j]) && option(region[j]!) === null; j++)
+          whole += `${cutsWord(region[j - 1]!, region[j]!, width) ? "" : " "}${region[j]!.trim()}`;
+        rows.push(i);
+        labels.push(norm(whole));
       }
     } else {
       const col = region[cursorRow]!.indexOf(m[3]!);
@@ -119,6 +121,12 @@ export function parseDialog(capture: string): PaneDialog | null {
   return { text, options: labels, cursor: rows.indexOf(cursorRow), clipped: clipped ? true : undefined };
 }
 
+/** Whether a wrapped row ends inside a word: a path longer than a row is cut at the edge, any other word moves down whole. */
+function cutsWord(row: string, next: string, width: number): boolean {
+  const word = (row.match(/\S+$/)?.[0] ?? "") + (next.trim().match(/^\S+/)?.[0] ?? "");
+  return row.length >= width - 2 && word.length > width - next.search(/\S/) - 2;
+}
+
 const GUTTER_ROW = /^\s*│/;
 const unGutter = (l: string) => l.trim().replace(/^│\s?/, "");
 
@@ -126,21 +134,33 @@ const unGutter = (l: string) => l.trim().replace(/^│\s?/, "");
  * Guards against the card showing one tool while Enter approves another. The hook log skips
  * subagents' tools, so a subagent's prompt (its header reads "<tool> · from the <type> agent",
  * wrapped on a narrow pane) is never the pending tool's, and a pending Agent call is the subagent
- * itself. Command rows framed in dashed rules must all be part of the pending command: a prompt
- * taller than the pane has its header scrolled off, and there a pending tool with no command can't
- * be matched. A command with no framed rows to compare fails closed, as does a pane with no dialog.
- * A tool with no command passes under any prompt that isn't clipped: nothing on screen names it.
+ * itself. Command rows framed in dashed rules must all be part of the pending command. A command with
+ * no framed rows to compare fails closed, as does a pane with no dialog. A tool with no command passes
+ * under any prompt that isn't clipped: nothing on screen names it. Taller than the pane, a prompt has
+ * its header scrolled off, and there the rows still in view must all be part of what the tool was given
+ * (a long chat message), which is read only then.
  */
-export function promptIsFor(capture: string, tool: { name: string; command?: string }): boolean {
+export function promptIsFor(
+  capture: string,
+  tool: { name: string; command?: string },
+  given: () => Record<string, unknown> | undefined,
+): boolean {
   const dialog = parseDialog(capture);
   if (!dialog || tool.name === "Agent" || / · from the [^·]+? agent\b/.test(norm(dialog.text.join(" ")))) return false;
   const lines = capture.split("\n");
   const cursor = lines.findLastIndex(isCursorRow);
   const bottom = cursor < 0 ? -1 : lines.slice(0, cursor).findLastIndex((l) => l.startsWith("╌"));
-  if (tool.command === undefined) return !dialog.clipped;
+  if (tool.command === undefined && !dialog.clipped) return true;
   if (bottom < 0) return false;
   let top = bottom - 1;
   while (top >= 0 && !DIALOG_RULE.test(lines[top]!)) top--;
+  if (tool.command === undefined) {
+    const values = Object.values(given() ?? {}).flatMap((v) => (typeof v === "string" ? [norm(v)] : []));
+    const rows = lines.slice(top + 1, bottom);
+    return (
+      rows.some((l) => norm(unGutter(l))) && rows.every((l) => GUTTER_ROW.test(l) && values.some((v) => v.includes(norm(unGutter(l)))))
+    );
+  }
   const command = norm(tool.command);
   return lines
     .slice(top + 1, bottom)

@@ -114,12 +114,7 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
   });
 });
 
-const found = (
-  slug: string,
-  number: number,
-  state: "open" | "draft" | "merged" | "closed",
-  extra: Partial<{ failing: boolean; reviewDecision: string }> = {},
-) =>
+const found = (slug: string, number: number, state: "open" | "draft" | "merged" | "closed", extra: { reviewDecision?: string } = {}) =>
   ({
     state,
     branch: `b${number}`,
@@ -128,7 +123,6 @@ const found = (
     url: `https://github.com/${slug}/pull/${number}`,
     add: 0,
     del: 0,
-    failing: false,
     ...extra,
   }) as const;
 
@@ -160,7 +154,7 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
   const lookup: PrLookups = {
     slugOf: async () => "acme/web",
     byBranch: async (d): Promise<PullRequestInfo> =>
-      d === "/root" ? found("acme/web", 1818, "open") : d === wt ? found("acme/api", 1438, "open", { failing: true }) : { state: "none" },
+      d === "/root" ? found("acme/web", 1818, "open") : d === wt ? found("acme/api", 1438, "open") : { state: "none" },
     byNumber: async (slug, n): Promise<PullRequestInfo> => {
       byNumber.push(`${slug}#${n}`);
       return n === 1416
@@ -171,14 +165,12 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
     },
   };
   const r = await sessionPullRequests(scan, "/root", lookup);
-  expect(r.repo).toBe("acme/web");
   expect(r.prs.map((p) => `${p.repo}#${p.number}:${p.state}`)).toEqual([
     "acme/web#1818:open",
     "acme/api#1438:open",
     "acme/api#1417:merged",
     "acme/api#1416:merged",
   ]);
-  expect(r.prs[1]!.failing).toBe(true);
   expect(r.prs[2]!.changesRequested).toBe(true);
   expect(scan.refs["acme/api#1438"]).toBe(3); // pinned from its worktree
   expect(scan.refs["acme/web#1818"]).toBeUndefined(); // cwd alone: the session never worked in /root
@@ -203,7 +195,7 @@ test("sessionPullRequests: the measured checkout's PR is pinned once the session
   };
   expect((await sessionPullRequests(scan, root, lookup)).prs.map((p) => p.number)).toEqual([77]);
   expect(scan.refs["acme/web#77"]).toBe(2);
-  // Cleaned up: the card measures the base checkout again, which has no PR.
+  // Cleaned up: the base checkout is measured again, which has no PR.
   rmSync(root, { recursive: true });
   const after = await sessionPullRequests(scan, `${dir}/web`, lookup);
   expect(after.prs.map((p) => `${p.number}:${p.state}`)).toEqual(["77:merged"]);
@@ -244,7 +236,7 @@ test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan 
     byNumber: async () => ({ state: "none" }),
   };
   const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
-  // The ref is real but gh couldn't resolve it, so the card can't say "all merged".
-  expect(await sessionPullRequests(scan, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: false });
-  expect(await sessionPullRequests(null, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: true });
+  // The ref is real but gh couldn't resolve it: it may be open, so the session can't count as done.
+  expect(await sessionPullRequests(scan, null, lookup)).toEqual({ branch: { state: "none" }, prs: [], complete: false });
+  expect(await sessionPullRequests(null, null, lookup)).toEqual({ branch: { state: "none" }, prs: [], complete: true });
 });

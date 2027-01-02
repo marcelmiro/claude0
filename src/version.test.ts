@@ -8,7 +8,7 @@ import { versionText } from "./version";
 
 const at = (time: string) => new Date(`2026-12-25T${time}:00`).getTime();
 const line = (time: string, device: string, build: string | null, name: string | null) =>
-  `${at(time) / 1000}.000000 vm claude0[1]: ${pageOpenLine({ device, build, name })}`;
+  `${at(time) / 1000}.000000 vm claude0[1]: ${pageOpenLine({ device, build, name }, null)}`;
 
 test("version says which devices are behind, by each one's last connect", () => {
   const log = [

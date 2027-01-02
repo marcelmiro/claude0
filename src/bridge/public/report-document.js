@@ -5,26 +5,35 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { html, md } from "./markup.js";
 import { alignNumbers, chartTap } from "./charts.js";
 import { FigureCaption, Lightbox } from "./lightbox.js";
-import { lightbox } from "./state.js";
-import { REPORT_ID, reportParts } from "./report-parts.js";
+import { lightbox, transcript } from "./state.js";
+import { REPORT_ID, reportParts, SMALL_IMAGE_WIDTH } from "./report-parts.js";
 import { bridgeJson } from "./bridge-json.js";
 import { noteTraceHeader, sendCaughtWith, traceCatch } from "./trace.js";
 
 /** @typedef {(e: import("./markup.js").ElementEvent<MouseEvent>, text: string) => unknown} OnTap a tap in rendered markdown */
 
-/** @param {{ text: string, width: number, onTap?: OnTap }} props */
-function Prose({ text, width, onTap }) {
+/** @param {{ text: string, width: number, onTap?: OnTap, said?: number }} props */
+function Prose({ text, width, onTap, said }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const out = md(text, width);
   useLayoutEffect(() => alignNumbers(ref.current), [out]);
-  return html`<div ref=${ref} class="bubble md doc"
+  return html`<div ref=${ref} class="bubble md doc" data-said=${said}
     onClick=${(/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) => (chartTap(e) ? e.preventDefault() : onTap?.(e, text))}
     dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }
 
+/** Shown before, so in the browser's cache: drawn again with the page, not after it. @type {Set<string>} */
+const seen = new Set();
 /** @param {{ src: string, number: number, image: import("../../types").ReportImage | undefined, caption: string }} props */
 function Figure({ src, number, image, caption }) {
-  const [state, setState] = useState(/** @type {"loading" | "ready" | "failed"} */ ("loading"));
+  const [state, setState] = useState(/** @returns {"loading" | "ready" | "failed"} */ () => (seen.has(src) ? "ready" : "loading"));
+  const [known] = useState(state === "ready");
+  const small = `${src}?small`;
+  // Its density makes it as large as the whole image, so swapping them moves nothing.
+  const open = () => {
+    const density = Math.min(1, SMALL_IMAGE_WIDTH / (image?.width ?? SMALL_IMAGE_WIDTH));
+    lightbox.value = { src, small: `${small} ${density}x`, figure: { number, caption } };
+  };
   return html`<figure>
     ${
       !image
@@ -32,9 +41,9 @@ function Figure({ src, number, image, caption }) {
         : state === "failed"
           ? html`<span class="imgmark">Image unavailable</span>`
           : html`
-      <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${() => (lightbox.value = { src, figure: { number, caption } })}>
-        <img loading="lazy" src=${src} width=${image.width} height=${image.height}
-          alt=${caption || `Figure ${number}`} onLoad=${() => setState("ready")} onError=${() => setState("failed")} />
+      <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${open}>
+        <img fetchpriority="low" decoding=${known ? "sync" : "auto"} src=${small} width=${image.width} height=${image.height}
+          alt=${caption || `Figure ${number}`} onLoad=${() => (seen.add(src), setState("ready"))} onError=${() => setState("failed")} />
       </button>`
     }
     <${FigureCaption} number=${number} caption=${caption}/>
@@ -50,19 +59,26 @@ async function fetchReport(path) {
 }
 /** @param {string} id @returns {Promise<import("../../types").ReportResponse>} */
 const loadReport = async (id) => bridgeJson(await fetchReport(`/reports/${id}`));
-/** @param {string} id @returns {Promise<import("../../types").ReportImages>} */
-const loadReportImages = async (id) => bridgeJson(await fetchReport(`/reports/${id}?images`));
+/** Kept, so a conversation opened again has its figures at their size from the first frame. @type {Map<string, import("../../types").ReportImage[]>} */
+const knownImages = new Map();
+/** @param {string} id */
+async function loadReportImages(id) {
+  /** @type {import("../../types").ReportImages} */
+  const { images } = await bridgeJson(await fetchReport(`/reports/${id}?images`));
+  knownImages.set(id, images);
+  return images;
+}
 
 /**
  * @param {{ id: string, parts: import("./report-parts.js").ReportPart[], images?: import("../../types").ReportImage[],
- *   width: number, onTap?: OnTap }} props
+ *   width: number, onTap?: OnTap, said?: number }} props
  */
-function Illustrated({ id, parts, images, width, onTap }) {
-  const [loaded, setLoaded] = useState(images);
+function Illustrated({ id, parts, images, width, onTap, said }) {
+  const [loaded, setLoaded] = useState(images ?? transcript.value?.reports?.[id] ?? knownImages.get(id));
   useEffect(() => {
-    if (!images)
+    if (!loaded)
       loadReportImages(id)
-        .then((r) => setLoaded(r.images))
+        .then(setLoaded)
         .catch((err) => {
           traceCatch(err);
           return setLoaded([]);
@@ -94,17 +110,17 @@ function Illustrated({ id, parts, images, width, onTap }) {
   }
   for (const n of remaining) add(n, "");
   flush();
-  return html`<div class="illustrated" aria-busy=${!loaded}>${blocks}
+  return html`<div class="illustrated" data-said=${said} aria-busy=${!loaded}>${blocks}
     ${!loaded && !parts.some((p) => p.number) && html`<div class="imgmark">Loading images…</div>`}
     ${loaded?.length === 0 && html`<a class="imgmark" href=${"/?r=" + id} target="_blank" rel="noopener" onClick=${(/** @type {Event} */ e) => e.stopPropagation()}>Images unavailable · Open report</a>`}
   </div>`;
 }
 
-/** @param {{ text: string, width: number, onTap?: OnTap }} props */
-export function Doc({ text, width, onTap }) {
+/** @param {{ text: string, width: number, onTap?: OnTap, said?: number }} props `said`: its turn, for Find (find.js) */
+export function Doc({ text, width, onTap, said }) {
   const report = useMemo(() => reportParts(text, location.origin), [text]);
-  if (!report) return html`<${Prose} text=${text} width=${width} onTap=${onTap}/>`;
-  return html`<${Illustrated} key=${report.id} id=${report.id} parts=${report.parts} width=${width} onTap=${onTap}/>`;
+  if (!report) return html`<${Prose} text=${text} width=${width} onTap=${onTap} said=${said}/>`;
+  return html`<${Illustrated} key=${report.id} id=${report.id} parts=${report.parts} width=${width} onTap=${onTap} said=${said}/>`;
 }
 
 /** @param {{ id: string, report: import("../../types").ReportResponse }} props */

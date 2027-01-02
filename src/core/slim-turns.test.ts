@@ -21,12 +21,14 @@ test("slimTurns drops what the phone never draws, and a turn only that leaves em
   const drawn: TranscriptBlock[] = [{ type: "text", text: "[Image #1] look" }, { type: "image" }];
   expect<unknown>(
     slimTurns([
-      claude({ type: "thinking", text: "secret reasoning" }, ...drawn, { type: "tool_result", tool_use_id: "1", content: "x" }),
-      claude({ type: "thinking", text: "x" }),
+      claude({ type: "thinking", text: "" }, ...drawn, { type: "tool_result", tool_use_id: "1", content: "x" }),
+      claude({ type: "thinking", text: "x".repeat(801) }), // a thought, not a word to the user
+      claude({ type: "thinking", text: "Both pass. Now the docs." }), // how Claude Code logs one
       claude(),
     ]),
   ).toEqual([
     { role: "assistant", content: drawn },
+    { role: "assistant", content: [{ type: "thinking", text: "Both pass. Now the docs." }] },
     { role: "assistant", content: [] },
   ]);
 });

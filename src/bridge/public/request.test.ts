@@ -18,7 +18,7 @@ test("form data goes up as it is, with the browser's own content type", async ()
   answers(200, '{"ok":true}');
   const form = new FormData();
   expect(await request.postVerb("s", "message", form)).toEqual({ ok: true });
-  expect(fetched.mock.lastCall![1]).toMatchObject({ body: form, headers: undefined });
+  expect(fetched.mock.lastCall![1]).toMatchObject({ body: form, headers: {} });
 });
 
 test("a refusal carries the bridge's code and its words, and is certain", async () => {
@@ -40,7 +40,7 @@ test("only the bridge's own ok:true is a success: a page, a cut-off body or a ba
     [502, "Bad gateway"],
   ] as const) {
     answers(status, body);
-    expect(await request.post("/shell", { command: "ls" })).toMatchObject({ ok: false, code: undefined, uncertain: true, status });
+    expect(await request.post("/dictation/forget", { pairs: [] })).toMatchObject({ ok: false, code: undefined, uncertain: true, status });
   }
 });
 

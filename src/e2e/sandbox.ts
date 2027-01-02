@@ -3,11 +3,11 @@
  * real hooks, all under a temp home. `claude` in its panes is fake-claude.ts, or the installed Claude
  * when CLAUDE0_E2E_REAL is set (`bun run test:claude`), which uses quota.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { traceCatch } from "../core/debug";
-import { isRecord } from "../core/parse";
+import { isRecord, parseJson } from "../core/parse";
 import { loadNativeStatuses } from "../core/session-state";
 import { buildSandbox, sandboxPaths } from "../dev/sandbox";
 import { installStandIn } from "../dev/stand-in";
@@ -67,9 +67,10 @@ export async function startSandbox() {
   await tmux("set-option", "-g", "default-shell", "/bin/sh");
   await tmux("set-option", "-g", "focus-events", "on"); // else Claude's footer nags about it
 
-  /** One of claude0's own processes, inside the sandbox: `<command>.log` holds what it writes to stderr. */
-  function claude0(command: "bridge" | "daemon") {
-    const logFile = join(dir, `${command}.log`);
+  let started = 0;
+  /** One of claude0's own processes, inside the sandbox. `log`: what it writes to stderr, in a file of its own. */
+  function claude0(command: "bridge" | "daemon", port = "0") {
+    const logFile = join(dir, `${command}-${++started}.log`);
     const child = Bun.spawn([process.execPath, join(REPO, "bin/claude0.ts"), command], {
       env: {
         ...outside,
@@ -78,7 +79,7 @@ export async function startSandbox() {
         TMUX: `${paths.socket},0,0`,
         CLAUDE0_DEV: "1",
         CLAUDE0_SANDBOX: "1",
-        CLAUDE0_BRIDGE_PORT: "0",
+        CLAUDE0_BRIDGE_PORT: port,
       },
       stdout: "ignore",
       stderr: Bun.file(logFile),
@@ -86,8 +87,24 @@ export async function startSandbox() {
     whenGone(dir, ["tmux", "-S", paths.socket, "kill-server"], ["kill", String(child.pid)]);
     return { child, log: () => (existsSync(logFile) ? readFileSync(logFile, "utf8") : "") };
   }
-  const { child: bridge, log } = claude0("bridge");
-  const url = await until("the bridge", () => log().match(/listening on (\S+)/)?.[1], log);
+  let bridge = claude0("bridge");
+  const bridges = [bridge];
+  const listening = () =>
+    until(
+      "the bridge",
+      () => bridge.log().match(/listening on (\S+)/)?.[1],
+      () => bridge.log(),
+    );
+  const url = await listening();
+  /** The bridge stopped, and back on its port after `down` ms. */
+  async function restartBridge(down = 0) {
+    bridge.child.kill();
+    await bridge.child.exited;
+    await Bun.sleep(down);
+    bridge = claude0("bridge", new URL(url).port);
+    bridges.push(bridge);
+    await listening();
+  }
 
   async function post<V extends SessionVerb>(
     id: string,
@@ -102,6 +119,11 @@ export async function startSandbox() {
     return (await res.json()) satisfies unknown;
   }
 
+  const flagsOf = (): Record<string, unknown> => {
+    const file = join(paths.c0, "state.json");
+    const state = existsSync(file) ? parseJson(readFileSync(file, "utf8")) : null;
+    return isRecord(state) && isRecord(state.sessions) ? state.sessions : {};
+  };
   const read = async (path: string): Promise<Record<string, unknown>> => {
     const body = await (await fetch(url + path)).json();
     return isRecord(body) ? body : {};
@@ -139,6 +161,33 @@ export async function startSandbox() {
           ...rows.flatMap((r, i) => [...(i ? [";", "send-keys", "-t", pane, "M-Enter", ";"] : []), "send-keys", "-t", pane, "-l", "--", r]),
         ),
       message: (text: string) => post(id, "message", { text }),
+      /** The timestamp of the newest message that says `text`, which names it to the bridge. */
+      async at(text: string): Promise<string> {
+        const { turns } = await session.transcript();
+        const said = (Array.isArray(turns) ? turns.filter(isRecord) : []).findLast(
+          (t) => t.role === "user" && JSON.stringify(t.content).includes(JSON.stringify(text)),
+        );
+        if (typeof said?.at !== "string") throw new Error(`no message says "${text}"; the thread:\n${(await session.thread()).join("\n")}`);
+        return said.at;
+      },
+      /** To before the newest message, which says `text`; `expected` is what the page thinks it says. */
+      rewind: async (text: string, expected = text) => {
+        const at = await session.at(text);
+        const { turns } = await session.transcript();
+        // Claude's picker lists the commands sent since too.
+        const since = (Array.isArray(turns) ? turns.filter(isRecord) : []).filter((t) => t.command && String(t.at) > at).length;
+        return post(id, "rewind", { upCount: 1 + since, at, text: expected, mode: "conversation" });
+      },
+      /** What a tick of the monitor, which the sandbox has none of, saved for the pane. */
+      monitorSaw(status: string, needsAttention = false) {
+        const state = flagsOf();
+        state[pane] = { status, needsAttention, lastTransition: Date.now() };
+        writeFileSync(join(paths.c0, "state.json"), JSON.stringify({ sessions: state }));
+      },
+      flagged(): boolean {
+        const seen = flagsOf()[pane];
+        return isRecord(seen) && seen.needsAttention === true;
+      },
       transcript: () => read(`/sessions/${id}/transcript`),
       /** The session's row in the phone's list. */
       async row(): Promise<Record<string, unknown>> {
@@ -151,7 +200,9 @@ export async function startSandbox() {
         const turns = Array.isArray(tx.turns) ? tx.turns.filter(isRecord) : [];
         return turns.map((t) => {
           const blocks = Array.isArray(t.content) ? t.content.filter(isRecord) : [];
-          return `${String(t.role)}: ${blocks.flatMap((b) => (typeof b.text === "string" ? [b.text] : [])).join(" ")}`;
+          const text = blocks.flatMap((b) => (typeof b.text === "string" ? [b.text] : [])).join(" ");
+          // A real Claude is told to close on a status line (src/session-context.md).
+          return `${String(t.role)}: ${REAL ? text.replace(/\n+(?:Needs you|Running|Done):[^\n]*$/, "") : text}`;
         });
       },
       /** Waits for a whole turn of the thread, and for Claude to finish. */
@@ -176,13 +227,15 @@ export async function startSandbox() {
     tmux,
     claude0,
     open,
+    restartBridge,
     watch,
-    log,
+    /** What every bridge so far wrote, those a restart ended included. */
+    log: () => bridges.map((b) => b.log()).join(""),
     files: (path: string) => (existsSync(path) ? readdirSync(path) : []),
     async stop() {
-      bridge.kill();
+      bridge.child.kill();
       await tmux("kill-server");
-      await bridge.exited;
+      await bridge.child.exited;
       rmSync(dir, { recursive: true, force: true });
     },
   };

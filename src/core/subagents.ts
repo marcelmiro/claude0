@@ -1,6 +1,6 @@
 /** A session's subagents: the list, and one's transcript. */
 import { Glob } from "bun";
-import { subagentStatus } from "./agent-status";
+import { subagentState } from "./agent-status";
 import { parseSubagentMeta } from "./claude-formats";
 import { traceCatch } from "./debug";
 import { jsonlLines } from "./jsonl-reader";
@@ -54,28 +54,18 @@ async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
         }
         metaCache.set(`${dir}/${name}`, meta);
       }
-      const jsonlPath = `${dir}/agent-${agentId}.jsonl`;
-      const status = await subagentStatus(jsonlPath);
+      const state = subagentState(`${dir}/agent-${agentId}.jsonl`);
       const summary: SubagentSummary = {
         agentId,
         agentType: typeof meta.agentType === "string" ? meta.agentType : "agent",
         description: typeof meta.description === "string" ? meta.description : "",
-        status,
+        status: state.status,
       };
       if (typeof meta.spawnDepth === "number") summary.spawnDepth = meta.spawnDepth;
-      if (status === "running") {
+      if (state.status === "running") {
         const spawned = Bun.file(`${dir}/${name}`).lastModified;
         if (spawned) summary.startedAt = new Date(spawned).toISOString();
-      }
-      if (status !== "running") {
-        // A done agent's jsonl never changes again, so its mtime is when it finished.
-        try {
-          const stat = await Bun.file(jsonlPath).stat();
-          if (stat) summary.finishedAt = new Date(stat.mtimeMs).toISOString();
-        } catch (err) {
-          traceCatch(err);
-        }
-      }
+      } else summary.finishedAt = new Date(state.mtimeMs).toISOString();
       out.push(summary);
     }
   } catch (err) {

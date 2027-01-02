@@ -10,7 +10,7 @@ import { oneLine, pendingQuestion, turnEndLine } from "./reply-line";
 import { promptIsFor } from "./dialogs";
 import { shownSessionId } from "./session-state";
 import { str } from "./parse";
-import { listPendingApprovals, PENDING_DIR } from "./approval";
+import { listPendingApprovals, loggedToolInput, PENDING_DIR } from "./approval";
 import { CONSUMERS_DIR, sendWebPush, sentPushes } from "./web-push";
 import { getSessionName, type NameCache } from "./names";
 import type { PushPayload } from "../types";
@@ -89,7 +89,7 @@ export function detectTransitions(previousStatuses: Map<string, SessionStatus>, 
   return events;
 }
 
-function classifyTransition(prev: string, current: string): "blocked" | "turnComplete" | "none" {
+export function classifyTransition(prev: string, current: string): "blocked" | "turnComplete" | "none" {
   if (prev === "running" && current === "waiting") return "blocked";
   if (prev === "ready" && current === "waiting") return "blocked";
   if (prev === "running" && current === "ready") return "turnComplete";
@@ -189,7 +189,7 @@ export function sendNativeNotification(
   });
 }
 
-/** Tiers 2 (window prefix) and 3 (macOS banner). Tier 4, the phone, is `dispatchAttentionPushes`, which retries every tick. */
+/** Tiers 2 (window prefix) and 3 (macOS banner). Tier 4, Web Push, is `dispatchAttentionPushes`, which retries every tick. */
 export async function dispatchNotifications(events: TransitionEvent[], config: NotificationConfig, nameCache?: NameCache): Promise<void> {
   for (const event of events) {
     if (event.classification === "none") continue;
@@ -297,7 +297,7 @@ export async function dispatchAttentionPushes(
 }
 
 /**
- * Approvals the PreToolUse hook is holding for the phone, once per hold: a second one right after Allow
+ * Approvals the PreToolUse hook is holding for Portkey, once per hold: a second one right after Allow
  * can fall between two ticks, where the status reads `waiting` throughout and no transition fires. The
  * sidecar is written only when the push service accepts, so a push that failed or was held back while the
  * device watched goes out on a later tick.
@@ -383,7 +383,8 @@ export function stopLine(session: Session, shown = session.id): { asks: boolean;
   const name = held?.tool ?? call?.name;
   if (name === "Bash") {
     // Of calls made side by side, the newest open one isn't always the one that asks.
-    const said = held ? str(held.input?.description) : call && promptIsFor(session.lastCapture ?? "", call) ? call.description : undefined;
+    const asked = call && promptIsFor(session.lastCapture ?? "", call, () => loggedToolInput(shown, call.toolUseId));
+    const said = held ? str(held.input?.description) : asked ? call.description : undefined;
     return { asks: false, text: oneLine(said ?? "") || "Run a command" };
   }
   const edits = name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit";

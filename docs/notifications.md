@@ -40,6 +40,11 @@ prefix rules are CLAUDE.md's gotchas; ⏳ feeds no tier
 ([ADR 26](adr/0026-background-work-is-visibility-only.md)), though a turn that ends on
 its own wait can hold its alert (§ Held turn ends).
 
+Portkey's list and the sidebar know a status before the tick does, so until then they take the
+⚡ from `attentionNow` (`core/attention.ts`), which decides it by the tick's own rules: a row is
+unread as it reaches Needs You and read as it runs again. A read that comes before the tick
+waits for it (`markSessionRead`), or the tick would alert about what was just read.
+
 | Tier | Surface                    | Driven by                                                                                                                  |
 | ---- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | 1    | status-right `⚡ 3 🔄 2`   | counts of the current state (`computeAggregate`, `core/state.ts`; `formatStatus`, `monitor.ts`)                            |
@@ -130,8 +135,28 @@ beacon is still intermittently lost, cause unidentified — delivery never depen
 | VAPID `sub`: `notifications.pushContact` else git email, `mailto:` added to a bare address; omitted with neither                                                                                                                                                                                                                                                                                                                                                                                                  | `resolveVapidContact` (`core/web-push.ts`)                       |
 | Crypto pinned by the RFC 8291 §5 test vector                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `core/web-push.test.ts`                                          |
 | Subscription self-heal against `GET /push/subscribed`; `registration.update()` each launch                                                                                                                                                                                                                                                                                                                                                                                                                        | `initPush` (`push.js`)                                           |
+| A device's first subscription is answered with a push, "Notifications are on", so its owner sees that it works; `push-hello:` in the log says whether the push service took it, `page-open:` each page's permission                                                                                                                                                                                                                                                                                               | `POST /push/subscribe` (`server.ts`)                             |
 | Always show; unique `sessionId\|ts` tag (WebKit ignores `renotify`), then close older ones and those of sessions not in the push's `open`, unless sent in the 10s before it (`OPEN_LAG_MS`): `open` can be that far behind; then badge                                                                                                                                                                                                                                                                            | `push` handler (`sw.js`)                                         |
 | Cold-launch tap: stash, `postMessage open-session`, else `openWindow`                                                                                                                                                                                                                                                                                                                                                                                                                                             | `notificationclick` handler (`sw.js`)                            |
+
+## Preload
+
+The worker downloads the notification's thread as it shows it (`preload`, `sw.js`), so a tap finds the reply
+there, with no signal too. The two run side by side: a slow or failed download costs the notification
+nothing. iOS decides how long the worker may run; cut short, the open downloads the thread as before.
+
+- **Saved** as a saved thread ([sync](sync.md)), for a page iOS has evicted since. The bridge names its build
+  on that reply, because a page reads only what its own build saved.
+- **Handed over** by `postMessage` (`takePreloaded`, `data.js`) to a page still in memory: waking, it can read
+  an old snapshot of the cache (§ Taps). A copy it holds from after the worker asked stays.
+- `push-shown:` is what the device itself has on its lock screen: from the worker right after a push, and from the
+  page as it opens (`POST /push/shown`).
+- In the log, `push-sent:` is a push its service took, seen within 15s in the monitor's ledger (`logSentPushes`,
+  `server.ts`), `push-preload:` the worker asking, and `preloaded` on an `open` or `resume` wait that what it
+  showed first came with one.
+
+The bridge can't reach a phone any other way while portkey is closed: its stream lives only as long as the
+page, and iOS wakes the worker for a push alone, which has to show a notification.
 
 ## Taps
 

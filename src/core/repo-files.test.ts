@@ -36,8 +36,7 @@ async function repo(files: Record<string, string>) {
     tiers: async () => syncTiers(root, (await baseRef(root)).ref),
     /** Each tier's paths. */
     async paths() {
-      const sync = await it.tiers();
-      return Object.fromEntries((sync?.tiers ?? []).map((t) => [t.key, t.files.map((f) => f.path)]));
+      return Object.fromEntries(((await it.tiers()) ?? []).map((t) => [t.key, t.files.map((f) => f.path)]));
     },
   };
   await it.git("init", "-qb", "main");
@@ -140,7 +139,7 @@ test("changedFiles: a branch's committed, uncommitted and untracked files, each 
     { ...row, path: "base.txt", status: "M" },
     { ...row, path: "café.txt", status: "A" },
     { ...row, path: "keep.txt", status: "M" },
-    { ...row, path: "naïve.txt", status: "A", untracked: true },
+    { ...row, path: "naïve.txt", status: "A" },
     { ...row, path: "new.txt", status: "R", orig: "old.txt", add: 2, del: 1 },
   ]);
   const accented = await it.diff(safeRepoPath(it.root, "café.txt")!.slice(it.root.length + 1));
@@ -189,21 +188,20 @@ test("untracked numstat: last line without newline counts, empty is 0, NUL is bi
   });
 });
 
-test("syncTiers: a file touched in all three ranges is in each with that range's lines, and counts once as unpushed", async () => {
+test("syncTiers: a file touched in all three ranges is in each with that range's lines", async () => {
   const it = await clonedRepo();
   await it.commit({ "base.txt": "one\nPUSHED\n" });
   await it.git("push", "-qu", "origin", "feature");
   await it.commit({ "base.txt": "one\nPUSHED\nLOCAL\n" });
   it.write({ "base.txt": "one\nPUSHED\nLOCAL\nDIRTY\n" });
 
-  const sync = await it.tiers();
-  expect(sync).toMatchObject({ pushed: true, unpushedCount: 1 });
-  expect(sync!.tiers.map((t) => [t.key, t.files.map((f) => f.path), t.add, t.del])).toEqual([
+  const tiers = (await it.tiers())!;
+  expect(tiers.map((t) => [t.key, t.files.map((f) => f.path), t.add, t.del])).toEqual([
     ["uncommitted", ["base.txt"], 1, 0],
     ["unpushed", ["base.txt"], 1, 0],
     ["pushed", ["base.txt"], 1, 0],
   ]);
-  const landed = sync!.tiers[2]!;
+  const landed = tiers[2]!;
   const { patch } = await rangeDiff(it.root, landed.from, landed.to, "base.txt");
   expect(patch).toContain("+PUSHED");
   expect(patch).not.toContain("LOCAL");
@@ -214,7 +212,6 @@ test("syncTiers: everything on a never-pushed branch is unpushed, and a detached
   await it.commit({ "committed.txt": "x\n" });
   it.write({ "untracked.txt": "u\n" });
   expect(await it.paths()).toEqual({ uncommitted: ["untracked.txt"], unpushed: ["committed.txt"] });
-  expect(await it.tiers()).toMatchObject({ pushed: false, unpushedCount: 2 });
   await it.git("checkout", "-q", "--detach");
   expect(await it.tiers()).toBeNull();
 });
@@ -234,7 +231,6 @@ test("syncTiers: a remote ahead of the local branch shows no phantom deletions (
   await it.git("push", "-qu", "origin", "feature");
   await it.git("reset", "-q", "--hard", "HEAD~1");
   expect(await it.paths()).toEqual({ pushed: ["theirs.txt"] }); // two-dot would add `D theirs.txt` as unpushed
-  expect((await it.tiers())!.unpushedCount).toBe(0);
 });
 
 test("syncTiers: nor does a branch rebased since its push, whose base is no longer in the remote's history", async () => {
@@ -256,7 +252,7 @@ test("a rename inside an unpushed commit is one row carrying its old path, and i
   await it.git("mv", "old.txt", "new.txt");
   await it.commit({ "new.txt": "line1\nCHANGED\nline3\nline4\n" });
 
-  const [unpushed] = (await it.tiers())!.tiers;
+  const [unpushed] = (await it.tiers())!;
   expect(unpushed!.files).toMatchObject([{ path: "new.txt", status: "R", orig: "old.txt" }]);
   const d = await rangeDiff(it.root, unpushed!.from, unpushed!.to, "new.txt", "old.txt");
   expect(d).toMatchObject({ status: "R", add: 1, del: 1 });

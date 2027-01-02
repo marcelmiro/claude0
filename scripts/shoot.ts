@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Portkey screenshots as the owner's iPhone or iPad draws them (docs/portkey-design-loop.md
+ * Portkey screenshots as the owner's iPhone, iPad or Mac draws them (docs/portkey-design-loop.md
  * § Screenshots).
  *
  *   bun run shoot [--device D] [--out DIR] [--keep]
@@ -10,7 +10,9 @@
  *       one state of a running portkey (`c0 dev up`'s Local URL).
  *       Steps run in order:
  *         tap:SEL         a touch tap on the element's center (scrolled into view first)
- *         hold:SEL        a long-press (touch held 600ms), e.g. a session row's action sheet
+ *         hold:SEL        a long-press (touch held 600ms), e.g. a session row's menu
+ *         click:SEL       a mouse click; rclick:SEL for the right button
+ *         key:CHORD       a key press: j, Escape, Meta+KeyK; key:"TEXT types it key by key
  *         type:SEL:TEXT   sets an input's value as a keystroke would
  *         waitfor:SEL     wait:MS
  *         eval:JS         prints the expression's JSON result (promises are awaited)
@@ -19,8 +21,8 @@
  *   bun run shoot setup   install Apple's SF Pro and SF Mono for this user and alias the system
  *                         font names to them (Linux; idempotent; needs curl, 7z, cpio)
  *
- * --device: iphone (default) | ipad (landscape) | ipad-portrait. --out: default a new directory
- * per run under $TMPDIR, printed at the end, so parallel runs never overwrite each other.
+ * --device: iphone (default) | ipad (landscape) | ipad-portrait | mac. --out: default a new
+ * directory per run under $TMPDIR, printed at the end, so parallel runs never overwrite each other.
  * Requires Chrome or Chromium on PATH (or set CHROME=/path/to/chrome).
  */
 
@@ -30,7 +32,20 @@ import { join } from "node:path";
 import { $ } from "bun";
 import { isOneOf, isRecord, str } from "../src/core/parse";
 import { traceCatch } from "../src/core/debug";
-import { DEVICES, evaluate, hold, navigate, launchChrome, tap, type, waitFor, waitForSelector, type CDP } from "../src/e2e/phone-browser";
+import {
+  click,
+  DEVICES,
+  evaluate,
+  hold,
+  navigate,
+  launchChrome,
+  pressChord,
+  tap,
+  type,
+  waitFor,
+  waitForSelector,
+  type CDP,
+} from "../src/e2e/phone-browser";
 import { errorText } from "../src/shared/error-text.js";
 
 const ROOT = join(import.meta.dir, "..");
@@ -140,25 +155,24 @@ async function shoot(cdp: CDP, file: string, screen: string, settleMs = 700) {
 
 async function standardScreens(cdp: CDP, base: string) {
   await home(cdp, base);
-  await shoot(cdp, "list.png", ".inboxrow");
+  await shoot(cdp, "list.png", ".frow");
 
   await tap(cdp, '[aria-label="New session"]');
   await shoot(cdp, "newsession.png", ".screen.newsession");
 
-  // The first fixture session is waiting on a question, so this shot shows the question card.
   await home(cdp, base);
-  await tap(cdp, ".inboxrow");
+  await tap(cdp, ".frow");
   await shoot(cdp, "detail.png", ".screen.detail", 900);
 
-  await tap(cdp, ".agentspill");
-  await shoot(cdp, "agents.png", '[aria-labelledby="bgwork-title"]');
+  await tap(cdp, ".navitem.work, .navwork");
+  await shoot(cdp, "agents.png", ".screen.work-view");
 
   await home(cdp, base);
-  await tap(cdp, '[aria-label="Session history"]');
-  await shoot(cdp, "history.png", ".daycount", 600);
+  await tap(cdp, ".fsearch");
+  await shoot(cdp, "history.png", ".fhead", 600);
 
-  await type(cdp, ".histsearch input", "resurrect");
-  await shoot(cdp, "history-search.png", ".hl", 800); // 250ms debounce + fetch
+  await type(cdp, ".fsearch input", "resurrect");
+  await shoot(cdp, "history-search.png", ".hl", 800); // 100ms debounce + fetch
 }
 
 async function steps(cdp: CDP, url: string, list: string[]) {
@@ -171,6 +185,9 @@ async function steps(cdp: CDP, url: string, list: string[]) {
     const [kind, arg] = i < 0 ? [step, ""] : [step.slice(0, i), step.slice(i + 1)];
     if (kind === "tap") await tap(cdp, arg);
     else if (kind === "hold") await hold(cdp, arg);
+    else if (kind === "click") await click(cdp, arg);
+    else if (kind === "rclick") await click(cdp, arg, "right");
+    else if (kind === "key") await pressChord(cdp, arg);
     else if (kind === "waitfor") await waitForSelector(cdp, arg);
     else if (kind === "wait") await Bun.sleep(Number(arg));
     else if (kind === "type") {
@@ -181,7 +198,7 @@ async function steps(cdp: CDP, url: string, list: string[]) {
     else if (kind === "shot") {
       await capture(cdp, `${arg || "shot"}.png`);
       shots++;
-    } else throw new Error(`unknown step ${step} (tap hold type waitfor wait eval shot)`);
+    } else throw new Error(`unknown step ${step} (tap hold click rclick key type waitfor wait eval shot)`);
   }
   if (!shots) await capture(cdp, "shot.png");
 }

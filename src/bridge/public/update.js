@@ -46,6 +46,23 @@ async function inspect() {
   if (build) updateReady.value = build !== RUNNING;
 }
 
+let served = RUNNING;
+/**
+ * The build the bridge serves, from its heartbeat: an app left on screen all day is never returned to. Where a worker
+ * keeps the app, the notice waits until it has the new build; anywhere else a reload loads it.
+ * @param {string} build
+ */
+export async function noteServedBuild(build) {
+  if (!build || build === served) return;
+  served = build;
+  await registration?.update().catch((err) => {
+    traceCatch(err);
+  });
+  const kept = await workerBuild(navigator.serviceWorker?.controller ?? null);
+  if (kept && kept !== build) served = RUNNING; // not installed, or not yet: tried again at the next heartbeat
+  updateReady.value = (kept ?? build) !== RUNNING;
+}
+
 /**
  * Checks on every return to the app too: iOS resumes a suspended page without replaying the events
  * it missed.

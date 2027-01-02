@@ -3,7 +3,7 @@ import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isValidAgentId, listSubagents, getSubagentTranscript, capOpeningTurn } from "./subagents";
-import { subagentStatus } from "./agent-status";
+import { subagentState } from "./agent-status";
 import { PATHS } from "./config";
 import type { TranscriptBlock, TranscriptTurn } from "../types";
 
@@ -35,7 +35,7 @@ test("an agent id that could leave the subagents dir is refused", async () => {
   expect(await getSubagentTranscript("any-session", "../../etc/passwd")).toBeNull();
 });
 
-test.each<[string, string[], Awaited<ReturnType<typeof subagentStatus>>]>([
+test.each<[string, string[], ReturnType<typeof subagentState>["status"]]>([
   ["a final text", [asst([txt("start")]), asst([think("reasoning"), txt("All set.")])], "done"],
   ["still thinking after a text", [asst([txt("hi")]), asst([think("still going")])], "running"],
   ["a tool call open", [asst([txt("let me"), tuse("1", "Bash")])], "running"],
@@ -64,14 +64,14 @@ test.each<[string, string[], Awaited<ReturnType<typeof subagentStatus>>]>([
   // Past the reader's 64KB window, so it has to join two of them.
   ["a final record of 80KB", [asst([txt("start")]), asst([txt("x".repeat(80_000))])], "done"],
   ["a torn last line: the record before it", [asst([txt("complete final")]), '{"type":"assistant","message":{"role":"assi'], "done"],
-])("subagentStatus: %s", async (name, records, status) => {
+])("subagentState: %s", (name, records, status) => {
   const p = join(WORK, `${name}.jsonl`); // a finished agent's status is cached by path
   writeFileSync(p, records.join("\n"));
-  expect(await subagentStatus(p)).toBe(status);
+  expect(subagentState(p).status).toBe(status);
 });
 
-test("subagentStatus: an agent with no transcript yet is running", async () => {
-  expect(await subagentStatus(join(WORK, "nope.jsonl"))).toBe("running");
+test("subagentState: an agent with no transcript yet is running", () => {
+  expect(subagentState(join(WORK, "nope.jsonl")).status).toBe("running");
 });
 
 test("listSubagents: reads fields + per-agent status, sorted by (spawnDepth, description)", async () => {

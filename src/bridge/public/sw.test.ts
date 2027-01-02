@@ -146,6 +146,7 @@ const push = (sessionId: string, title = "✅ repo · Name", open?: string[], se
   data: { json: () => ({ title, body: "", sessionId, open, sentAt }) },
 });
 
+const hang = () => new Promise<Response>(() => {});
 const click = (sessionId: string) => ({
   notification: { data: { sessionId }, tag: sessionId, close() {} },
 });
@@ -190,6 +191,40 @@ test("cleanup never closes a newer same-session notification", async () => {
   expect(h.shown).toContain(future);
 });
 
+test("a push brings its thread along: saved as a page saves one, and handed to a page in memory", async () => {
+  const thread = `{"turns":[],"rev":"r1"}`;
+  const asked: unknown[] = [];
+  const h = await loadWorker({
+    fetch: async (req) => {
+      asked.push(req);
+      return new Response(thread, { headers: { "x-claude0-build": "b7" } });
+    },
+  });
+  h.setWindows(["/"]);
+  await h.dispatch("push", push("s1"));
+  expect(h.shown).toHaveLength(1);
+  expect(asked).toEqual(["/sessions/s1/transcript?preload=1", "/push/shown"]);
+  expect(JSON.parse(h.cacheFor("claude0-transcripts").get("/saved-thread/s1")!)).toEqual({ build: "b7", body: { turns: [], rev: "r1" } });
+  expect(h.posted).toMatchObject([{ type: "thread", sessionId: "s1", body: thread }]);
+});
+
+test("a push shows while its thread still downloads, and with no way to reach the host", async () => {
+  for (const fetch of [hang, async () => Promise.reject(new TypeError("offline")), async () => new Response("", { status: 404 })]) {
+    const h = await loadWorker({ fetch });
+    void h.dispatch("push", push("s1"));
+    await Bun.sleep(5);
+    expect(h.shown).toHaveLength(1);
+    expect(h.cacheFor("claude0-transcripts").size).toBe(0);
+  }
+});
+
+test("a push about no session downloads nothing", async () => {
+  const asked: unknown[] = [];
+  const h = await loadWorker({ fetch: async (req) => (asked.push(req), new Response("{}")) });
+  await h.dispatch("push", push(""));
+  expect({ asked, shown: h.shown.length }).toEqual({ asked: ["/push/shown"], shown: 1 });
+});
+
 test("a malformed payload still shows something — iOS drops silent subscriptions", async () => {
   const h = await loadWorker();
   await h.dispatch("push", {
@@ -224,7 +259,6 @@ test("a tap stashes its session for the booting page, and reaches an open inbox 
 const BUILD = "b1";
 const SHELL = `claude0-shell-${BUILD}`;
 const get = (path: string, mode = "no-cors") => ({ method: "GET", url: `${ORIGIN}${path}`, mode });
-const hang = () => new Promise<Response>(() => {});
 const shellPaths = async () => {
   const [, list] = (await Bun.file(SW_PATH).text()).match(/const SHELL_PATHS = \[([\s\S]*?)\];/)!;
   return [...list!.matchAll(/"(\/[^"]*)"/g)].map((m) => m[1]!);
@@ -296,7 +330,7 @@ test("API paths are never intercepted", async () => {
   const h = await loadWorker({ fetch: hang });
   expect(await h.dispatchFetch(get("/sessions"))).toBeUndefined();
   expect(await h.dispatchFetch(get("/stream?device=d1"))).toBeUndefined();
-  expect(await h.dispatchFetch({ method: "POST", url: `${ORIGIN}/shell`, mode: "cors" })).toBeUndefined();
+  expect(await h.dispatchFetch({ method: "POST", url: `${ORIGIN}/push/subscribe`, mode: "cors" })).toBeUndefined();
   // Another origin's path of the same name.
   expect(await h.dispatchFetch({ method: "GET", url: "https://other.test/app.js", mode: "no-cors" })).toBeUndefined();
 });
@@ -336,7 +370,7 @@ test("the worker keeps an alert as long as the record of what was sent does", as
 
 // A classic worker can't import the server's STATIC map, so this test keeps the two in sync: a
 // path missing from SHELL_PATHS silently has no offline shell, and one the bridge no longer serves
-// fails the install's shell download, which leaves every phone on its old build.
+// fails the install's shell download, which leaves every device on its old build.
 test("SHELL_PATHS mirrors the server's STATIC allow-map, both ways", async () => {
   // "/" is covered by navigations, and the worker's own script never passes its fetch handler.
   const paths = (await staticPaths()).filter((p) => p !== "/" && p !== "/sw.js");

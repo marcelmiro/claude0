@@ -88,7 +88,7 @@ function indentUnit(lines) {
   return { unit, tabs };
 }
 
-/** Spaces per level on the phone. */
+/** Spaces per level. */
 const INDENT = 2;
 
 /**

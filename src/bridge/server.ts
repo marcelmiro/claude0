@@ -1,9 +1,9 @@
 /**
- * The phone's HTTP/SSE transport over `core/`. No Claude-wrapping logic belongs here: a route
+ * Portkey's HTTP/SSE transport over `core/`. No Claude-wrapping logic belongs here: a route
  * checks its request and calls `core/`.
  *
  * It binds loopback only and has no token: `request-guard.ts` is the access control (ADR 33).
- * `/decision`, `/message`, `/answer`, `/config`, `/dialog` and `/shell` are remote code execution
+ * `/decision`, `/message`, `/answer`, `/config` and `/dialog` are remote code execution
  * by design (`/config` is clamped to an allowlist).
  */
 
@@ -25,19 +25,20 @@ import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import { discoverSessions, readNamingExtras } from "../core/sessions";
 import { answerSessionQuestion, clarifySessionQuestion, decideSessionApproval } from "../core/answers";
-import { liveDialog, promptIsFor, answerDialog } from "../core/dialogs";
+import { liveDialog, switchTarget, promptIsFor, answerDialog } from "../core/dialogs";
 import { interruptSession } from "../core/interrupt";
 import { createSession, restoreState, restoreSession, forkSession } from "../core/launch-session";
 import { userEnqueueAfter, rememberQueuedSend, transcriptMark } from "../core/message-queue";
-import { readPaneStatusline, contextWindow, setSessionModelEffort, isModelArg, isEffortArg } from "../core/model-effort";
+import { readPaneStatusline, stepModelEffort, contextWindow, setSessionModelEffort, isModelArg, isEffortArg } from "../core/model-effort";
 import { pageOpenLine } from "../core/page-builds";
 import { resolveSessionPane } from "../core/pane-session";
-import { rewindSession } from "../core/rewind";
-import { sendMessage, clearPaneInput, macDraft } from "../core/send-message";
-import { getTranscript, transcriptRevAt, pendingScriptsFor } from "../core/session-transcript";
+import { isRewinding, rewindSession } from "../core/rewind";
+import { takeBack } from "../core/taken-back";
+import { sendMessage, clearPaneInput } from "../core/send-message";
+import { getTranscript, getTranscriptTail, transcriptRevAt, pendingScriptsFor } from "../core/session-transcript";
 import { pendingToolFields } from "../core/slim-turns";
 import { getSubagentTranscript, listSubagents } from "../core/subagents";
-import type { SendResult } from "../types";
+import type { SendReceipt, SendResult } from "../types";
 import { NATIVE_STATUS_DIR, nativeStatus, parkedJobSessions, refreshNativeStatuses, shownSessionId } from "../core/session-state";
 import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals } from "../core/background-tasks";
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";
@@ -68,7 +69,7 @@ import { scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan } from
 import { branchPullRequest, pullRequestInRepo, repoSlug } from "../core/pull-request";
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
-import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
+import { saveUploadedBytes, saveUploadedFile, uploadedFile } from "../core/uploads";
 import { pruneReports, readReport, reportImage } from "../core/report-images";
 import { exchanges } from "./public/exchanges.js";
 import { reportReply } from "./public/report-parts.js";
@@ -77,9 +78,18 @@ import { firstLine, repeatsNote } from "../shared/error-text.js";
 import { NET_TRACE_CAP } from "../shared/net-trace.js";
 import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
+import {
+  CONSUMERS_DIR,
+  isValidDeviceId,
+  getVapidPublicKey,
+  saveSubscription,
+  sendWebPush,
+  getSubscription,
+  pushesSentSince,
+  takeRecentPushes,
+} from "../core/web-push";
 import { deviceUsed } from "../core/last-device";
 import { IN_USE_MS } from "../shared/in-use-ms.js";
-import { CONSUMERS_DIR, isValidDeviceId, getVapidPublicKey, saveSubscription, getSubscription, takeRecentPushes } from "../core/web-push";
 import { watchEvents } from "../core/watch";
 import { EVENTS_DIR, compactionInFlight, pendingToolCall, sessionPendingToolCall } from "../core/hook-events";
 import { capturePane, killPane, listPanes } from "../core/tmux";
@@ -103,18 +113,22 @@ import {
   namingSource,
 } from "../core/names";
 import { buildSessionLabel, disambiguateByRepo, snippet } from "../core/session-label";
+import { attentionNow } from "../core/attention";
+import { classifyTransition } from "../core/notifications";
+import { liveScriptTasks } from "../core/script-wait";
 import { loadState, markRead, updateState } from "../core/state";
 import { InboxStore } from "../core/inbox-store";
 import { decideHandoff, pendingHandoff } from "../core/handoff";
-import { composeSessions, sessionGroups, isWakePreset, presetWakeAt, type InboxSession } from "../core/inbox-model";
+import { composeSessions, sessionGroups, isWakePreset, type InboxSession } from "../core/inbox-model";
+import { presetWakeAt } from "../shared/wake-abs";
 import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import { withDeadline } from "../core/deadline";
-import { isRecord } from "../core/parse";
+import { isRecord, str } from "../core/parse";
 import * as stream from "./stream";
 import { loadAllSessions } from "../core/search";
 import { buildSearch, type SessionSearch } from "../core/search-rank";
 import { fixtureData, fixtureSessions, fixtureTranscript } from "./fixtures";
-import { runShell, SHELL_HISTORY } from "../core/shell-run";
+import { readPr, sessionAsk } from "./focus";
 import { probe } from "../core/doctor";
 import { inOrder } from "./key-queue";
 import { bindHostHeader, guardRequest, parseTailscaleStatus, tailnetIdentity, type GuardVerdict } from "./request-guard";
@@ -144,6 +158,7 @@ import type {
   PendingApproval,
   PullRequestInfo,
   PushRecent,
+  PushShown,
   PushSubscribeRequest,
   PushSubscribed,
   PushVapidKey,
@@ -156,11 +171,6 @@ import type {
   SessionPrs,
   SessionRow,
   SessionsPayload,
-  ShellRefusal,
-  ShellRequest,
-  ShellRun,
-  ShellRunReply,
-  ShellScrollback,
   SlashCommand,
   BridgePosts,
   SessionRead,
@@ -188,11 +198,15 @@ const FIXTURES = !!process.env.CLAUDE0_BRIDGE_FIXTURES;
 const DEV = !!process.env.CLAUDE0_DEV;
 // A sandbox dev bridge runs with HOME in a throwaway directory (src/dev/sandbox.ts).
 const SANDBOX = DEV && !!process.env.CLAUDE0_SANDBOX;
-// Only the installed bridge takes push subscriptions, names sessions and runs maintenance.
+// Only the installed bridge names sessions and runs maintenance.
 const PRIMARY = !FIXTURES && !DEV;
 // Whether this bridge's claude0 state is its own. A live dev bridge shares the installed one's: it
-// writes no markers or panes/ files and never migrates the inbox, but its verbs act on real sessions.
+// writes no bridge-consumer marker or panes/ files and never migrates the inbox, but its verbs act on
+// real sessions.
 const OWNS_HOME = !FIXTURES && (!DEV || SANDBOX);
+// A live dev bridge: a prototype used for real work, on the installed one's state. The monitor pushes to
+// its devices as to any other, so it takes their subscriptions and says when they are watching.
+const LIVE = DEV && !SANDBOX && !FIXTURES;
 // Never call discoverSessions directly: a live dev bridge's discovery must not write panes/.
 const discover = (opts: Omit<NonNullable<Parameters<typeof discoverSessions>[0]>, "persistPanes"> = {}) =>
   discoverSessions({ ...opts, persistPanes: OWNS_HOME });
@@ -215,6 +229,7 @@ const STATIC: Record<string, string> = {
   "/trace.js": "trace.js",
   "/feedback.js": "feedback.js",
   "/session-format.js": "session-format.js",
+  "/row-moves.js": "row-moves.js",
   "/data.js": "data.js",
   "/push.js": "push.js",
   "/update.js": "update.js",
@@ -223,7 +238,9 @@ const STATIC: Record<string, string> = {
   "/clipboard.js": "clipboard.js",
   "/press.js": "press.js",
   "/images.js": "images.js",
-  "/swipe-back.js": "swipe-back.js",
+  "/pages.js": "pages.js",
+  "/keyboard.js": "keyboard.js",
+  "/next-page.js": "next-page.js",
   "/turn.js": "turn.js",
   "/exchanges.js": "exchanges.js",
   "/report.js": "report.js",
@@ -232,6 +249,7 @@ const STATIC: Record<string, string> = {
   "/lightbox.js": "lightbox.js",
   "/reading-position.js": "reading-position.js",
   "/search-jump.js": "search-jump.js",
+  "/reload.js": "reload.js",
   "/failed-sends.js": "failed-sends.js",
   "/waiting.js": "waiting.js",
   "/cards.js": "cards.js",
@@ -243,15 +261,29 @@ const STATIC: Record<string, string> = {
   "/dictation-take.js": "dictation-take.js",
   "/slash-menu.js": "slash-menu.js",
   "/composer-button.js": "composer-button.js",
+  "/links.js": "links.js",
+  "/lists.js": "lists.js",
   "/quick-answer.js": "quick-answer.js",
+  "/take-row.js": "take-row.js",
   "/composer.js": "composer.js",
   "/files.js": "files.js",
   "/sheets.js": "sheets.js",
   "/agents.js": "agents.js",
-  "/shell.js": "shell.js",
   "/history.js": "history.js",
   "/new-session.js": "new-session.js",
-  "/list.js": "list.js",
+  "/wide.js": "wide.js",
+  "/icons.js": "icons.js",
+  "/press-menu.js": "press-menu.js",
+  "/find.js": "find.js",
+  "/session-menu.js": "session-menu.js",
+  "/rows.js": "rows.js",
+  "/keys.js": "keys.js",
+  "/hold.js": "hold.js",
+  "/confirm-sends.js": "confirm-sends.js",
+  "/risks.js": "risks.js",
+  "/swipe-actions.js": "swipe-actions.js",
+  "/wide.css": "wide.css",
+  "/pr.js": "pr.js",
   "/outgoing.js": "outgoing.js",
   "/dock-banner.js": "dock-banner.js",
   "/detail.js": "detail.js",
@@ -271,7 +303,6 @@ const STATIC: Record<string, string> = {
   "/wait-state.js": "../../shared/wait-state.js",
   "/message-text.js": "../../shared/message-text.js",
   "/error-text.js": "../../shared/error-text.js",
-  "/shell-limit.js": "../../shared/shell-limit.js",
   "/manifest.json": "manifest.json",
   "/icon-512.png": "icon-512.png",
   "/apple-touch-icon.png": "apple-touch-icon.png",
@@ -489,21 +520,23 @@ async function staticResponse(rel: string): Promise<Response> {
       ? "text/javascript;charset=utf-8"
       : rel.endsWith(".json")
         ? "application/manifest+json;charset=utf-8"
-        : rel.endsWith(".png")
-          ? "image/png"
-          : "application/octet-stream";
+        : rel.endsWith(".css")
+          ? "text/css;charset=utf-8"
+          : rel.endsWith(".png")
+            ? "image/png"
+            : "application/octet-stream";
   // Mobile Safari serves an old bundle without no-cache.
   const cache = rel.startsWith("vendor/") ? "public, max-age=86400" : "no-cache";
   // The worker installs a shell only when every file carries its own build (sw.js install). No
   // framing: a framed app's own fetches are same-origin and Serve attaches the owner's identity, so
   // request-guard can't tell a page on another site steering it (ADR 33).
   const build = shellBuild();
-  const file = Bun.file(`${PUBLIC_DIR}/${DEV && rel === "sw.js" ? "sw-dev.js" : rel}`);
+  const file = Bun.file(`${PUBLIC_DIR}/${DEV && !LIVE && rel === "sw.js" ? "sw-dev.js" : rel}`);
   const body =
     rel === "index.html"
       ? stampPage(await file.text(), build)
       : rel === "sw.js"
-        ? (await file.text()).replaceAll("__BUILD__", build)
+        ? (await file.text()).replaceAll("__BUILD__", LIVE ? "" : build) // with no build it keeps no shell
         : file;
   return new Response(body, {
     headers: {
@@ -516,13 +549,112 @@ async function staticResponse(rel: string): Promise<Response> {
   });
 }
 
-function sendResult(r: SendResult): Response {
-  // Logged to see how often a Mac draft or stash blocks the phone, and how often a send leaves it
-  // in the box.
-  if (r.reason === "stash-occupied" || r.reason === "draft-present" || r.reason === "stash-cut-failed" || r.restashFailed) {
-    console.log(`mac-draft: ${r.restashFailed ? "restash-failed" : `refused ${r.reason}`}`);
+/** By the id the phone gave each message, for when its answer got lost on the way back. The newest last. */
+const receipts = new Map<string, Omit<SendReceipt, "upMs">>();
+const RECEIPTS_MAX = 200;
+async function withReceipt(req: Request, take: () => Promise<Response>): Promise<Response> {
+  const id = req.headers.get("x-send-id");
+  if (!id) return take();
+  const note = (r: Omit<SendReceipt, "upMs">) => {
+    receipts.delete(id);
+    receipts.set(id, r);
+    const oldest = receipts.size > RECEIPTS_MAX && receipts.keys().next();
+    if (oldest && !oldest.done) receipts.delete(oldest.value);
+  };
+  note({ state: "busy" });
+  try {
+    const res = await take();
+    const said: unknown = res.ok ? null : await res.clone().json();
+    const reason = isRecord(said) ? str(said.reason) : undefined;
+    note(res.ok ? { state: "sent" } : res.status < 500 ? { state: "refused", reason } : { state: "unsure" });
+    return res;
+  } catch (err) {
+    note({ state: "unsure" });
+    throw err;
   }
+}
+
+function sendResult(r: SendResult): Response {
   return json(r, r.ok ? 200 : 409);
+}
+
+/** A message for a session, resumed first when the phone asks for it. */
+async function takeMessage(id: string, req: Request): Promise<Response> {
+  if ((req.headers.get("content-type") || "").includes("multipart/form-data")) {
+    const form = await req.formData().catch((err: unknown) => {
+      traceCatch(err);
+      return null;
+    });
+    if (!form) return json({ ok: false, reason: "bad-form" } satisfies Refusal, 400);
+    // multipart/form-data rewrites every LF in a text field to CRLF, so a multi-line caption
+    // would land as a turn the client's optimistic bubble (LF) never matches.
+    const caption = form.get("text");
+    const text = typeof caption === "string" ? caption.replace(/\r\n/g, "\n") : "";
+    const files = form.getAll("image").filter((v): v is File => v instanceof File);
+    const docs = form.getAll("file").filter((v): v is File => v instanceof File);
+    if (!text.trim() && files.length === 0 && docs.length === 0) return json({ ok: false, reason: "empty" } satisfies Refusal, 400);
+    const saved = await saveUploadedImages(files);
+    if ("error" in saved) return json({ ok: false, reason: saved.error } satisfies Refusal, 400);
+    const docPaths: string[] = [];
+    for (const f of docs) docPaths.push(await saveUploadedFile(await f.arrayBuffer(), f.name));
+    pruneOldUploads();
+    const message = withFileRefs(text, docPaths);
+    const back = form.has("restore") ? await bringBack(id) : null;
+    if (back && !back.ok) return sendResult(back);
+    const r = await sendTracked(id, () => sendMessage(id, message, saved.paths), null);
+    return sendResult(r);
+  }
+  const body = await jsonBody<SessionVerbBodies["message"]>(req);
+  const text = body.text;
+  if (typeof text !== "string") return json({ ok: false, reason: "bad-text" } satisfies Refusal, 400);
+  const back = body.restore ? await bringBack(id) : null;
+  if (back && !back.ok) return sendResult(back);
+  const r = await sendTracked(id, () => sendMessage(id, text), text);
+  return sendResult(r);
+}
+
+const bringingBack = new Map<string, Promise<SendResult>>();
+/**
+ * Resumes a closed session in a new window; ok at once when it already runs. A second request waits
+ * for the first: two Claudes would write to one transcript.
+ */
+function bringBack(id: string): Promise<SendResult> {
+  let p = bringingBack.get(id);
+  if (!p) {
+    p = resumeClosed(id).finally(() => bringingBack.delete(id));
+    bringingBack.set(id, p);
+  }
+  return p;
+}
+
+async function resumeClosed(id: string): Promise<SendResult> {
+  // Not skipArchived: that drops the archived sessions the phone lists.
+  const look = async () => (await discover()).sessions.find((x) => x.id === id);
+  let s = await look();
+  // Listed as live with no pane: its Claude was closed a moment ago and is still going.
+  for (const until = Date.now() + 5000; s && s.status !== "archived"; s = await look()) {
+    if (await resolveSessionPane(id)) return { ok: true, sessionId: id }; // resumed at the desk before the tap
+    if (Date.now() > until) return { ok: false, reason: "no-pane" };
+    await Bun.sleep(300);
+  }
+  const paths = await sessionPaths(id, s);
+  if (!paths) return { ok: false, reason: "no-transcript" };
+  // A session whose worktree was deleted resumes in its base repo.
+  const effectivePath = await recoverWorktreeTranscript(id, paths.repoPath, paths.basePath);
+  const result = await restoreSession(id, effectivePath);
+  // Restoring clears the parked or archived fact (ADR 35), but only once the window exists, so a
+  // failed restore keeps the snooze or block.
+  const store = result.ok ? getInboxStore() : null;
+  if (store) {
+    try {
+      store.reopen(id, Date.now());
+    } catch (err) {
+      traceCatch(err);
+    }
+  }
+  historyCache = null; // the row's isActive/restorable just changed
+  kickSessionsPush(id);
+  return result;
 }
 
 /**
@@ -617,7 +749,7 @@ function projectSession(
     name: s.name,
     label: sessionLabel(s),
     pending: pendingKind,
-    // The monitor's ⚡: a finished turn or a block not yet seen on the Mac or the phone.
+    // The monitor's ⚡: a finished turn or a block not yet seen at the desk or in portkey.
     unread,
     // A turn end whose ⚡ the monitor holds while the session waits on its own script
     // (core/turn-hold.ts); reading it on the phone drops it.
@@ -639,18 +771,26 @@ function projectSession(
   };
 }
 
-/** Pane ids: those with the monitor's ⚡, those whose turn-end alert it holds, and since when. */
-async function attentionPanes(): Promise<{ unread: Set<string>; held: Set<string>; since: Map<string, number> }> {
+/** Pane ids: those that want their owner, those whose turn-end alert the monitor holds, and since when. */
+async function attentionPanes(sessions: Session[]): Promise<{ unread: Set<string>; held: Set<string>; since: Map<string, number> }> {
   const state = await loadState();
+  let probed: ReturnType<typeof liveScriptTasks> | undefined;
+  const scripts = () => (probed ??= liveScriptTasks(sessions.filter((s) => s.status === "ready").map((s) => s.id)));
   const unread = new Set<string>();
   const held = new Set<string>();
   const since = new Map<string, number>();
-  for (const [paneId, st] of Object.entries(state.sessions)) {
-    if (st.needsAttention) unread.add(paneId);
-    if (st.held) held.add(paneId);
-    const at = st.held?.since ?? st.lastTransition;
-    if (at !== undefined) since.set(paneId, at);
-  }
+  await Promise.all(
+    sessions.map(async ({ id, status, tmuxPane }) => {
+      if (!tmuxPane) return;
+      const { paneId } = tmuxPane;
+      const st = state.sessions[paneId];
+      const wants = await attentionNow(st, { id, paneId, status }, scripts);
+      if (wants !== null) unread.add(paneId);
+      if (st?.held) held.add(paneId);
+      const at = st?.held?.since ?? wants ?? st?.lastTransition;
+      if (at !== undefined) since.set(paneId, at);
+    }),
+  );
   return { unread, held, since };
 }
 
@@ -663,9 +803,14 @@ async function markSessionRead(sessionId: string): Promise<void> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return;
   let cleared = false;
-  updateState(({ sessions }) => (cleared = markRead(sessions[paneId])));
-  if (!cleared) return;
-  kickSessionsPush(sessionId);
+  // Read before the monitor's tick raised it, clearing nothing would leave that tick to alert about it.
+  for (const until = Date.now() + 5000; ; await Bun.sleep(200)) {
+    const state = updateState(({ sessions }) => (cleared = markRead(sessions[paneId])));
+    if (cleared) return kickSessionsPush(sessionId);
+    const seen = (state ?? (await loadState())).sessions[paneId];
+    const status = lastDiscovered?.find((s) => s.id === sessionId)?.status;
+    if (!seen || !status || classifyTransition(seen.status, status) === "none" || Date.now() > until) return;
+  }
 }
 
 // Reads the last discovery: repo membership changes on human timescales, so no sweep of its own.
@@ -788,6 +933,15 @@ async function projectSnapshotOnly(s: InboxSession, since: number): Promise<Sess
   };
 }
 
+let pushesLoggedAt = Date.now();
+/** Which returns to the app a notification came before: read with the wait-traces (docs/notifications.md § Preload). */
+function logSentPushes(): void {
+  for (const push of pushesSentSince(pushesLoggedAt)) {
+    console.log(`push-sent: ${JSON.stringify({ ...push, at: new Date(push.at).toISOString() })}`);
+    pushesLoggedAt = Math.max(pushesLoggedAt, push.at);
+  }
+}
+
 // A repo appearing or disappearing is a human-timescale event.
 const REPOS_TTL = 15_000;
 const cachedRepos = swrCache(REPOS_TTL, () => reposPayload());
@@ -826,10 +980,10 @@ function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>, servable
   };
 }
 
-// The changed-files list opens over the card without unmounting it, so every transcript revision
-// asks twice: 1s of freshness collapses that into one git sweep. An edit made elsewhere shows on
-// the fetch after. `/diff` shares it to resolve renames; a stale `orig` corrects itself on the next
-// fetch.
+// The changed-files list opens over a thread whose header asks for the branch's size too, so every
+// transcript revision asks twice: 1s of freshness collapses that into one git sweep. An edit made
+// elsewhere shows on the fetch after. `/diff` shares it to resolve renames; a stale `orig` corrects
+// itself on the next fetch.
 const CHANGES_TTL = 1000;
 const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(sessionId));
 
@@ -845,6 +999,11 @@ const prByNumber = swrCache(PR_TTL, (key) => {
   const i = key.lastIndexOf("#");
   return gh(pullRequestInRepo(key.slice(0, i), Number(key.slice(i + 1))));
 });
+const prRead = swrCache(
+  PR_TTL,
+  (key) => gh(readPr(key.slice(0, key.lastIndexOf("#")), Number(key.slice(key.lastIndexOf("#") + 1)))),
+  (v) => v !== null,
+);
 // A stale "no PR" is never served: it would hide the PR just opened, and one the transcript scan
 // can't see (`gh pr create | tail -1` keeps only gh's trailing hint) would stay missing until the
 // session next writes.
@@ -940,7 +1099,6 @@ function startSessionsRefresh(): Promise<SessionsPayload> {
     // exit, core/deadline.ts) must reject: the next request then starts a fresh one.
     sessionsRefreshing = withDeadline(computeSessionsPayload(), 30_000, "sessions compute")
       .then((value) => {
-        // pushSessions drops a payload that didn't change.
         stream.pushSessions(value, sessionsCache?.ts ?? Date.now());
         return value;
       })
@@ -966,7 +1124,7 @@ async function sessionsPayload(): Promise<SessionsPayload> {
 // archive and restore drop it.
 const HISTORY_PAGE = 50;
 const HISTORY_TTL_MS = 15_000;
-let historyCache: { ts: number; search: Promise<SessionSearch> } | null = null;
+let historyCache: { ts: number; search: Promise<SessionSearch>; loaded?: SessionSearch } | null = null;
 
 /**
  * Discovery's row, else (for a session older than discovery's 24h archived sweep) its History row;
@@ -978,16 +1136,24 @@ async function sessionPaths(id: string, s: Session | undefined): Promise<{ repoP
   return entry ? { repoPath: entry.projectPath, basePath: entry.baseRepoPath } : null;
 }
 
-/** A request arriving mid-load waits for the same load, unless something dropped the cache meanwhile. */
+/**
+ * A request arriving mid-load waits for the same load, unless something dropped the cache meanwhile. One
+ * that finds an old copy gets it at once, and the next gets the fresh one: reading every session again
+ * takes seconds.
+ */
 function historySearch(): Promise<SessionSearch> {
-  if (historyCache && Date.now() - historyCache.ts < HISTORY_TTL_MS) return historyCache.search;
-  const load = { ts: Date.now(), search: loadHistory() };
+  const old = historyCache;
+  if (old && Date.now() - old.ts < HISTORY_TTL_MS) return old.search;
+  const load: NonNullable<typeof historyCache> = { ts: Date.now(), search: loadHistory(), loaded: old?.loaded };
   historyCache = load;
-  load.search.catch((err: unknown) => {
-    traceCatch(err); // the request itself still fails; the next one loads again
-    if (historyCache === load) historyCache = null;
-  });
-  return load.search;
+  load.search.then(
+    (search) => (load.loaded = search),
+    (err: unknown) => {
+      traceCatch(err); // the request itself still fails; the next one loads again
+      if (historyCache === load) historyCache = null;
+    },
+  );
+  return old?.loaded ? Promise.resolve(old.loaded) : load.search;
 }
 
 async function loadHistory(): Promise<SessionSearch> {
@@ -1006,15 +1172,15 @@ export async function historyPayload(params: URLSearchParams, search: SessionSea
   const home = homedir();
   const roots = (await loadConfig()).repositories.roots.map((p) => p.replace(/^~/, home).replace(/\/+$/, ""));
 
-  // Before the repo filter, so the chips show every repo the query still matches.
+  // Before the repo filter, so its menu lists every repo the query still matches.
   const found = search.find(q);
   const matched = found.entries;
   const repoCounts = new Map<string, number>();
   for (const e of matched) repoCounts.set(e.repo, (repoCounts.get(e.repo) ?? 0) + 1);
 
-  // Chips are for your own repos: a direct child of a configured root, a root that is itself a repo
-  // (`~/.dotfiles`), or $HOME, where general sessions live. The temp clones Claude spawned get no
-  // chip; their rows still list.
+  // The menu is for your own repos: a direct child of a configured root, a root that is itself a repo
+  // (`~/.dotfiles`), or $HOME, where general sessions live. The temp clones Claude spawned aren't in
+  // it; their rows still list.
   const primary = new Set<string>();
   for (const e of matched) {
     const base = (e.baseRepoPath || "").replace(/\/+$/, "");
@@ -1060,8 +1226,9 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   const { sessions } = await discover({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
   lastDiscovered = sessions;
   const approvalIds = new Set(listPendingApprovals().map((a) => a.sessionId));
-  const { unread, held, since } = await attentionPanes();
   const tracked = sessions.filter((s) => s.id); // untracked panes (no id) are unaddressable
+  for (const s of tracked) if (s.status === "waiting" && isRewinding(s.id)) s.status = "idle";
+  const { unread, held, since } = await attentionPanes(tracked);
   // Parent session id → its live parked job's id. The job's hook state and scripts are recorded
   // under the job's id, while the phone lists the parent.
   const parkedJobs = await parkedJobSessions();
@@ -1071,7 +1238,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   );
   // A permission prompt has a pending-file only when the PreToolUse hook holds it for the phone;
   // any other shows only on the pane. Uses the same predicates as the conversation's cards
-  // (resolveApproval, resolveDialog), so a badge never promises a card that doesn't render.
+  // (resolveApproval, resolveDialog), so a row never promises a card that doesn't render.
   const dialogIds = new Set<string>();
   await Promise.all(
     tracked.map(async (s) => {
@@ -1079,7 +1246,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       const pt = pendingById.get(s.id) ?? null;
       if (pt?.name === "AskUserQuestion" && pt.question) return;
       const capture = await capturePane(s.tmuxPane.paneId);
-      if (isAttachedApproval(pt, capture)) approvalIds.add(s.id);
+      if (isAttachedApproval(s.id, pt, capture)) approvalIds.add(s.id);
       else if (resolveDialog(await nativeStatus(s.id), null, pt, capture)) dialogIds.add(s.id);
     }),
   );
@@ -1098,7 +1265,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       }),
   );
   // Sessions with a live Claude only: without one the task runner is gone, and a stale "pending"
-  // would badge a dead session forever. A parked job's scripts are recorded in the job's own
+  // would mark a dead session forever. A parked job's scripts are recorded in the job's own
   // transcript, so count both.
   const scriptCounts = new Map<string, number>();
   const leads = new Map<string, BackgroundLead>();
@@ -1132,7 +1299,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       pendingById.get(s.id) ?? null,
       approvalIds,
       dialogIds,
-      !!(s.tmuxPane && unread.has(s.tmuxPane.paneId)),
+      !!s.tmuxPane && unread.has(s.tmuxPane.paneId),
       !!(s.tmuxPane && held.has(s.tmuxPane.paneId)),
       s.tmuxPane && since.get(s.tmuxPane.paneId),
       restorableMap.get(s.id),
@@ -1200,6 +1367,12 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       // store unreadable this pass: serve the untagged rows, flagged stale
     }
   }
+  await Promise.all(
+    rows.map(async (r) => {
+      const ask = r.inbox && r.inbox.section !== "done" ? await sessionAsk(r.id) : null;
+      if (ask) r.ask = ask;
+    }),
+  );
   const payload = { sessions: rows, inboxStale };
   sessionsCache = { ts: now, value: payload };
   if (PRIMARY) maybeGenerateNames(tracked, nameCache);
@@ -1269,7 +1442,6 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
 // cli.ts): its mtime is the only on-disk sign that a phone is connected. A live dev bridge is not
 // the phone, so it never writes one.
 function touchMarker(path: string): void {
-  if (!OWNS_HOME) return;
   try {
     closeSync(openSync(path, "w")); // bumps the mtime
   } catch (err) {
@@ -1277,7 +1449,6 @@ function touchMarker(path: string): void {
   }
 }
 function clearMarker(path: string): void {
-  if (!OWNS_HOME) return;
   try {
     unlinkSync(path);
   } catch (err) {
@@ -1292,7 +1463,7 @@ function clearMarker(path: string): void {
 const usedAt = new Map<string, number>();
 /** Connected isn't enough: an app left open on a desk stays connected with nobody there. */
 function markDevice(deviceId: string): void {
-  if (!OWNS_HOME) return;
+  if (!OWNS_HOME && !LIVE) return;
   if (Date.now() - (usedAt.get(deviceId) ?? 0) >= IN_USE_MS) return clearDeviceConsumer(deviceId);
   try {
     mkdirSync(CONSUMERS_DIR, { recursive: true });
@@ -1302,7 +1473,7 @@ function markDevice(deviceId: string): void {
   touchMarker(`${CONSUMERS_DIR}/${deviceId}`);
 }
 function clearDeviceConsumer(deviceId: string): void {
-  clearMarker(`${CONSUMERS_DIR}/${deviceId}`);
+  if (OWNS_HOME || LIVE) clearMarker(`${CONSUMERS_DIR}/${deviceId}`);
 }
 
 /** Null when `e` isn't a reported error. */
@@ -1408,7 +1579,7 @@ function scheduleTranscriptPush(sessionId: string, delayMs = 0): void {
   txPushTimers.set(sessionId, { due, timer });
 }
 
-// One compose in flight per session: a long transcript's (~150–250ms on a 60MB JSONL) outlasts the
+// One compose in flight per session: a long transcript's first read outlasts the
 // push delays, and two overlapping ones could finish out of order and push an older thread over a
 // newer one. Value: whether a re-run was asked for.
 const txComposing = new Map<string, boolean>();
@@ -1476,33 +1647,28 @@ async function watchSubscription(deviceId: string, sessionId: string | null): Pr
   }
 }
 
-function streamResponse(deviceId?: string): Response {
+function streamResponse(deviceId?: string, takesRows = false): Response {
   let self: ReadableStreamDefaultController;
   const body = new ReadableStream({
     start(controller) {
       self = controller;
-      stream.addClient(controller, deviceId);
-      touchMarker(PATHS.bridgeConsumer);
+      stream.addClient(controller, deviceId, takesRows);
+      if (OWNS_HOME) touchMarker(PATHS.bridgeConsumer);
       controller.enqueue(new TextEncoder().encode(": connected\n\n"));
       // No transcript here: the client re-declares its subscription on every open, carrying the rev
       // it holds.
       const cached = FIXTURES ? fixtureSessions() : sessionsCache?.value;
       const cachedAt = sessionsCache?.ts ?? Date.now();
-      if (cached) stream.pushSessions(cached, cachedAt, controller);
-      // An old snapshot keeps this client's pill on "syncing" until a fresher computedAt reaches
-      // it, and the broadcast drops an unchanged recompute, so send it to this client directly.
-      const oldSnapshot = !!cached && Date.now() - cachedAt >= SESSIONS_MAX_STALE_MS;
+      // An old snapshot keeps this client's pill on "syncing" until a fresher computedAt reaches it.
+      const old = Date.now() - cachedAt >= SESSIONS_MAX_STALE_MS;
+      if (cached) stream.pushSessions(cached, cachedAt, { only: controller, old });
       if (!FIXTURES)
-        void startSessionsRefresh()
-          .then((value) => {
-            if (oldSnapshot) stream.pushSessions(value, sessionsCache?.ts ?? Date.now(), controller);
-          })
-          .catch((err: unknown) => {
-            traceCatch(err);
-          });
+        void startSessionsRefresh().catch((err: unknown) => {
+          traceCatch(err);
+        });
     },
     cancel() {
-      if (stream.removeClient(self) === 0) clearMarker(PATHS.bridgeConsumer);
+      if (stream.removeClient(self) === 0 && OWNS_HOME) clearMarker(PATHS.bridgeConsumer);
     },
   });
   return new Response(body, {
@@ -1525,7 +1691,7 @@ function resolveApproval(
   capture: string,
 ): ApprovalCard | null {
   let approval: PendingApproval | null = listPendingApprovals().find((a) => a.sessionId === txId) ?? null;
-  if (!approval && pane && pt && isAttachedApproval(pt, capture)) {
+  if (!approval && pane && pt && isAttachedApproval(txId, pt, capture)) {
     approval = {
       sessionId: id,
       ts: 0,
@@ -1545,15 +1711,17 @@ function resolveApproval(
  * A permission prompt on the pane asking about the pending tool call. Any other prompt (a
  * subagent's) goes to the dialog card.
  */
-function isAttachedApproval(pt: ReturnType<typeof pendingToolCall>, capture: string): boolean {
-  return !!pt && !(pt.name === "AskUserQuestion" && pt.question) && isPermissionPrompt(capture) && promptIsFor(capture, pt);
+function isAttachedApproval(txId: string, pt: ReturnType<typeof pendingToolCall>, capture: string): boolean {
+  if (!pt || (pt.name === "AskUserQuestion" && pt.question) || !isPermissionPrompt(capture)) return false;
+  return promptIsFor(capture, pt, () => loggedToolInput(txId, pt.toolUseId));
 }
 
 // A dialog covering the input box; null when a question or an approval explains the screen, since
 // those have their own cards.
 function resolveDialog(status: SessionStatus | null, approval: unknown, pt: ReturnType<typeof pendingToolCall>, capture: string) {
   if (approval || (pt?.name === "AskUserQuestion" && pt.question)) return null;
-  return liveDialog(status, capture);
+  const dialog = liveDialog(status, capture);
+  return dialog && { ...dialog, switchTo: switchTarget(dialog) };
 }
 
 // The transcript shows nothing of a compaction until it ends. Sent only while true: an omitted
@@ -1579,33 +1747,41 @@ async function liveState(
   const pt = pendingToolCall(txId);
   const approval = resolveApproval(txId, id, pt, pane, capture);
   // Only the pane shows the user's custom statusline and the auto/plan mode.
-  const statusline = pane ? await readPaneStatusline(pane, capture) : {};
+  const statusline = pane ? { ...stepModelEffort(txId), ...(await readPaneStatusline(pane, capture)) } : {};
   return {
     ...pendingToolFields(pt),
     pendingScripts: scripts?.length ? withScreenTotals(scripts, capture) : undefined,
     approval,
-    dialog: pane ? resolveDialog(await nativeStatus(id), approval, pt, capture) : null,
+    dialog: pane && !isRewinding(id) ? resolveDialog(await nativeStatus(id), approval, pt, capture) : null,
     ...statusline,
-    macDraft: pane ? await macDraft(txId, pane) : null,
     ...(await compactingField(txId)),
     autoCompactWindow: await autoCompactWindow(),
     contextWindow: contextWindow(txId, statusline.statusline),
   };
 }
 
-async function composeTranscriptPayload(id: string): Promise<TranscriptPayload> {
+/** `tail`: the newest turns will do, when all of them take a while to read. */
+async function composeTranscriptPayload(id: string, tail: number | null = null): Promise<TranscriptPayload> {
   const txId = await shownSessionId(id);
-  const [tx, pane] = await Promise.all([getTranscript(txId), resolveSessionPane(id)]);
+  const [tx, pane] = await Promise.all([
+    (async () => (tail && (await getTranscriptTail(txId, tail))) || getTranscript(txId))(),
+    resolveSessionPane(id),
+  ]);
   return { ...tx, ...(await liveState(id, txId, pane, tx.pendingScripts)) };
+}
+
+/** The `?tail=` of a request, or null for the whole thread. */
+export function tailAsked(url: URL): number | null {
+  const n = Number(url.searchParams.get("tail"));
+  return Number.isInteger(n) && n >= 1 && n <= 500 ? n : null;
 }
 
 /**
  * Trims to the last n turns for the first paint. The partial copy loses its `rev`: it must never
  * satisfy the `?rev=` short-circuit, or be held by the client as a full revision.
  */
-export function applyTail(payload: TranscriptPayload, tailParam: string | null): TranscriptPayload {
-  const n = Number(tailParam);
-  if (!tailParam || !Number.isInteger(n) || n < 1 || n > 500) return payload;
+export function applyTail(payload: TranscriptPayload, n: number | null): TranscriptPayload {
+  if (n === null) return payload;
   const turns = payload.turns;
   if (!Array.isArray(turns) || turns.length <= n) return payload;
   const { rev: _rev, ...rest } = payload;
@@ -1614,10 +1790,6 @@ export function applyTail(payload: TranscriptPayload, tailParam: string | null):
 
 // The second group is the image's `ref`: "<uuid>/<index>".
 const IMAGE_PATH = /^\/sessions\/([^/]+)\/image\/([^/]+\/\d+)$/;
-
-// Oldest first. Process memory only: a command can carry a credential.
-const shellRuns: ShellRun[] = [];
-let shellBusy = false; // one command at a time — the phone shows one pending bubble
 
 type Method = "GET" | "POST";
 type RouteCtx = { req: Request; url: URL };
@@ -1632,8 +1804,11 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
   "GET /stream": ({ url }) => {
     const d = url.searchParams.get("device");
     const device = isValidDeviceId(d) ? d : undefined;
-    if (device) console.log(pageOpenLine({ device, build: url.searchParams.get("build"), name: url.searchParams.get("name") }));
-    return streamResponse(device);
+    if (device)
+      console.log(
+        pageOpenLine({ device, build: url.searchParams.get("build"), name: url.searchParams.get("name") }, url.searchParams.get("push")),
+      );
+    return streamResponse(device, url.searchParams.has("rows"));
   },
   "GET /push/vapid-key": async () => {
     try {
@@ -1657,10 +1832,25 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     ) {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
+    const known = getSubscription(body.deviceId) !== null;
     saveSubscription(body.deviceId, {
       endpoint: sub.endpoint,
       keys: { p256dh: keys.p256dh, auth: keys.auth },
     });
+    // The first one shows on the device that it works, or by not coming that it doesn't.
+    if (!known) {
+      const hello = {
+        title: "Notifications are on",
+        body: "A session that needs you tells the device you used last, and your iPhone if you don't respond.",
+        sessionId: "",
+      };
+      const device = body.deviceId;
+      void sendWebPush(device, hello)
+        .then((sent) => console.log(`push-hello: ${JSON.stringify({ device, sent })}`))
+        .catch((err) => {
+          traceCatch(err);
+        });
+    }
     return json({ ok: true });
   },
   // pushManager.getSubscription() can't see a subscription pruned on the server (404/410/VAPID
@@ -1671,8 +1861,17 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
   },
   // Delete-on-read: one push, one tap attribution (shared/tap-target.js).
   "GET /push/recent": ({ url }) => {
+    logSentPushes(); // before they go
     const d = url.searchParams.get("device");
     return json({ pushes: isValidDeviceId(d) ? takeRecentPushes(d) : {} } satisfies PushRecent);
+  },
+  // A push its service took can still not show: the worker reports what is on the lock screen right after one, the page
+  // what is left there when it opens.
+  "POST /push/shown": async ({ req }) => {
+    const { session, shown, error } = await jsonBody<PushShown>(req);
+    const by = session === "" ? (deviceOf(req) ?? "?") : "worker";
+    console.log(`push-shown: ${JSON.stringify({ by, session, shown: Array.isArray(shown) ? shown.slice(0, 20) : null, error })}`);
+    return json({ ok: true });
   },
   // The sendBeacon target when the app is hidden. The client closes its EventSource first, so no
   // heartbeat re-touches the marker. The body is text/plain: sendBeacon can't set headers.
@@ -1691,26 +1890,21 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     }
     return json({ ok: true });
   },
+  "GET /send": ({ url }) =>
+    json({
+      ...(receipts.get(url.searchParams.get("id") ?? "") ?? { state: "unknown" }),
+      upMs: Math.round(process.uptime() * 1000),
+    } satisfies SendReceipt),
+  "GET /pr-read": async ({ url }) => {
+    const repo = url.searchParams.get("repo") ?? "";
+    const number = Number(url.searchParams.get("number"));
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !Number.isInteger(number) || number < 1)
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    const pr = await prRead(`${repo}#${number}`);
+    return json(pr, pr ? 200 : 502);
+  },
   "GET /repos": async () => json(await cachedRepos("")),
   "GET /history": async ({ url }) => json(await historyPayload(url.searchParams, await historySearch())),
-  // The log line never holds the command text: a pasted line can carry a credential.
-  "GET /shell": () => json({ runs: shellRuns } satisfies ShellScrollback, 200, { "cache-control": "no-store" }),
-  "POST /shell": async ({ req }) => {
-    const body = await jsonBody<ShellRequest>(req);
-    if (typeof body.command !== "string" || !body.command.trim())
-      return json({ ok: false, reason: "bad-args" } satisfies ShellRefusal, 400);
-    if (shellBusy) return json({ ok: false, reason: "busy" } satisfies ShellRefusal, 409);
-    shellBusy = true;
-    try {
-      const run = await runShell(body.command);
-      shellRuns.push(run);
-      if (shellRuns.length > SHELL_HISTORY) shellRuns.splice(0, shellRuns.length - SHELL_HISTORY);
-      console.error(`shell: exit ${run.exit ?? "killed"} in ${run.ms}ms`);
-      return json({ ok: true, run } satisfies ShellRunReply, 200, { "cache-control": "no-store" });
-    } finally {
-      shellBusy = false;
-    }
-  },
   "POST /sessions/new": async ({ req }) => {
     const body = await jsonBody<NewSessionRequest>(req);
     if (typeof body.path !== "string" || typeof body.name !== "string") {
@@ -1721,7 +1915,7 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     if (typeof sid !== "string" || !isValidSessionId(sid)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     return sendResult(await createSession(body.path, body.name, sid));
   },
-  // `sessionId: null` unsubscribes; `rev` is the revision the device holds (docs/sync.md).
+  // `sessionId: null` unsubscribes; `rev` and `marks` are what the device holds (docs/sync.md).
   "POST /stream/open": async ({ req }) => {
     const body = await jsonBody<StreamOpenRequest>(req);
     const sid = body.sessionId;
@@ -1732,7 +1926,11 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     }
     const deviceId = deviceOf(req);
     if (!deviceId) return json({ ok: false, reason: "no-device" } satisfies Refusal, 400);
-    stream.subscribe(deviceId, sid, typeof body.rev === "string" ? body.rev : null);
+    stream.subscribe(
+      deviceId,
+      sid,
+      typeof body.rev === "string" ? { rev: body.rev, marks: str(body.marks) ?? "", bulk: str(body.bulk) ?? "" } : null,
+    );
     void watchSubscription(deviceId, sid);
     if (sid) void pushTranscriptNow(sid);
     return json({ ok: true });
@@ -1744,7 +1942,7 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     const at = Date.now() - ago;
     usedAt.set(deviceId, Math.max(at, usedAt.get(deviceId) ?? 0));
     markDevice(deviceId);
-    if (PRIMARY) deviceUsed(deviceId, at, phone === true);
+    if (PRIMARY || LIVE) deviceUsed(deviceId, at, phone === true);
     return json({ ok: true } satisfies ActionReply);
   },
   // Dictation: ADR 37, docs/portkey.md § Dictation.
@@ -1831,17 +2029,6 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     );
     return json({ ok: true });
   },
-  // Temporary viewport diagnostics for the layout-clipping bug (the trail script in index.html).
-  "POST /viewport/trace": async ({ req }) => {
-    const text = (
-      await req.text().catch((err: unknown) => {
-        traceCatch(err);
-        return "";
-      })
-    ).slice(0, 8000);
-    console.error(`viewport-trace: ${JSON.stringify({ device: deviceOf(req), text })}`);
-    return json({ ok: true });
-  },
   "POST /dictation/outcome": async ({ req }) => {
     const b = await jsonBody<DictationOutcomeRequest>(req);
     const items: unknown[] = Array.isArray(b.dictations) ? b.dictations : [];
@@ -1873,6 +2060,16 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
 
 type SessionHandler = (id: string, ctx: RouteCtx) => Response | Promise<Response>;
 
+/** Once Claude has let go of the prompt, every device's thread ends before it. */
+async function andTakeBack(id: string, prompt: string, done: Promise<SendResult>): Promise<SendResult> {
+  const r = await done;
+  if (r.ok) {
+    takeBack(await shownSessionId(id), prompt);
+    kickSessionsPush(id);
+  }
+  return r;
+}
+
 /** The dispatcher decodes and checks the id. */
 const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, SessionHandler> = {
   "GET transcript": async (id, { url }) => {
@@ -1880,6 +2077,7 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     // can change without the session file changing (hook state, the pane, subagents' own files,
     // scripts) still ships fresh.
     const wantRev = url.searchParams.get("rev");
+    const bulk = url.searchParams.get("bulk") ?? "";
     if (wantRev) {
       const txId = await shownSessionId(id);
       const at = await transcriptRevAt(txId);
@@ -1887,20 +2085,24 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
         const [pane, subagents, pendingScripts] = await Promise.all([
           resolveSessionPane(id),
           listSubagents(at.paths),
-          pendingScriptsFor(at.paths, at.liveSince),
+          pendingScriptsFor(txId, at.paths, at.liveSince),
         ]);
         return json({
           unchanged: true,
           rev: at.rev,
-          subagents, // always present here ([] clears) — the client overwrites its copy
+          ...stream.withBulk({ subagents }, bulk.split("_")), // here even when there are none: [] clears
           ...(await liveState(id, txId, pane, pendingScripts)),
         } satisfies TranscriptUnchanged);
       }
     }
-    const payload = applyTail(await composeTranscriptPayload(id), url.searchParams.get("tail"));
-    // `delta` is the client's opt-in: a shell cached from before it would read an append as an
-    // empty thread. transcriptGetBody also remembers the rev, for the subscribe that follows.
-    return json(stream.transcriptGetBody(id, payload, url.searchParams.has("delta") ? wantRev : null));
+    const payload = applyTail(await composeTranscriptPayload(id, tailAsked(url)), tailAsked(url));
+    // The worker's, as a push arrives (sw.js): it saves the thread as a page of this build would.
+    if (url.searchParams.has("preload")) {
+      console.log(`push-preload: ${JSON.stringify({ session: id, turns: payload.turns?.length ?? 0 })}`);
+      return json(stream.transcriptGetBody(payload, null), 200, { "x-claude0-build": shellBuild() });
+    }
+    const marks = url.searchParams.get("marks");
+    return json(stream.transcriptGetBody(payload, wantRev && marks ? { rev: wantRev, marks, bulk } : null));
   },
   "GET skills": async (id) => {
     return json(await sessionSkills(id));
@@ -2009,45 +2211,13 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
   },
   "POST rewind": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["rewind"]>(req);
-    if (typeof body.upCount !== "number" || typeof body.text !== "string" || (body.mode !== "conversation" && body.mode !== "both")) {
+    const { upCount, at, text, mode } = body;
+    if (typeof upCount !== "number" || typeof at !== "string" || typeof text !== "string" || (mode !== "conversation" && mode !== "both")) {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
-    const { upCount, text, mode } = body;
-    const r = await inOrder(id, () => rewindSession(id, upCount, text, mode));
-    return sendResult(r);
+    return sendResult(await inOrder(id, () => andTakeBack(id, at, rewindSession(id, upCount, text, mode))));
   },
-  "POST message": async (id, { req }) => {
-    if ((req.headers.get("content-type") || "").includes("multipart/form-data")) {
-      const form = await req.formData().catch((err: unknown) => {
-        traceCatch(err);
-        return null;
-      });
-      if (!form) return json({ ok: false, reason: "bad-form" } satisfies Refusal, 400);
-      // multipart/form-data rewrites every LF in a text field to CRLF, so a multi-line caption
-      // would land as a turn the client's optimistic bubble (LF) never matches.
-      const caption = form.get("text");
-      const text = typeof caption === "string" ? caption.replace(/\r\n/g, "\n") : "";
-      const files = form.getAll("image").filter((v): v is File => v instanceof File);
-      const docs = form.getAll("file").filter((v): v is File => v instanceof File);
-      if (!text.trim() && files.length === 0 && docs.length === 0) return json({ ok: false, reason: "empty" } satisfies Refusal, 400);
-      const saved = await saveUploadedImages(files);
-      if ("error" in saved) return json({ ok: false, reason: saved.error } satisfies Refusal, 400);
-      const docPaths: string[] = [];
-      for (const f of docs) docPaths.push(await saveUploadedFile(await f.arrayBuffer(), f.name));
-      pruneOldUploads();
-      const message = withFileRefs(text, docPaths);
-      const used = form.get("usedDraft");
-      const r = await sendTracked(id, () => sendMessage(id, message, saved.paths, typeof used === "string" ? used : undefined), null);
-      // No text (images only) can't text-match: fall back to the turn's prompt_id anchor.
-      return sendResult(r);
-    }
-    const body = await jsonBody<SessionVerbBodies["message"]>(req);
-    const text = body.text;
-    if (typeof text !== "string") return json({ ok: false, reason: "bad-text" } satisfies Refusal, 400);
-    const used = typeof body.usedDraft === "string" ? body.usedDraft : undefined;
-    const r = await sendTracked(id, () => sendMessage(id, text, [], used), text);
-    return sendResult(r);
-  },
+  "POST message": (id, { req }) => withReceipt(req, () => takeMessage(id, req)),
   "POST answer": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["answer"]>(req);
     const sels: unknown[] | undefined = Array.isArray(body.selections) ? body.selections : undefined;
@@ -2087,8 +2257,8 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
   },
   "POST archive": async (id) => (await closeSession(id, { kind: "archive" })) ?? json({ ok: true } satisfies ActionReply),
   "POST snooze": async (id, { req }) => {
-    // The phone sends {preset}; an agent snoozing its own session (`snooze-self`) sends {until,
-    // prompt}: epoch ms or an ISO time, and the message the session resumes with.
+    // Portkey sends {preset}, and its Undo {until, prompt}, as does an agent snoozing its own session
+    // (`snooze-self`): epoch ms or an ISO time, and the message the session resumes with.
     const body = await jsonBody<SessionVerbBodies["snooze"]>(req);
     const now = Date.now();
     const wakeAt =
@@ -2130,32 +2300,6 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     kickSessionsPush(id);
     return json({ ok: true } satisfies ActionReply);
   },
-  // Answers once the session's prompt is live, so a send right after opening lands.
-  "POST restore": async (id) => {
-    // Not skipArchived: that drops the archived sessions the phone lists.
-    const { sessions } = await discover();
-    const s = sessions.find((x) => x.id === id);
-    // Already live: the Mac resumed it between the list's render and the tap.
-    if (s && s.status !== "archived") return json({ ok: true, sessionId: id } satisfies ActionReply);
-    const paths = await sessionPaths(id, s);
-    if (!paths) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-    // A session whose worktree was deleted resumes in its base repo.
-    const effectivePath = await recoverWorktreeTranscript(id, paths.repoPath, paths.basePath);
-    const result = await restoreSession(id, effectivePath);
-    // Restoring clears the parked or archived fact (ADR 35), but only once the window exists, so a
-    // failed restore keeps the snooze or block.
-    const store = result.ok ? getInboxStore() : null;
-    if (store) {
-      try {
-        store.reopen(id, Date.now());
-      } catch (err) {
-        traceCatch(err);
-      }
-    }
-    historyCache = null; // the row's isActive/restorable just changed
-    kickSessionsPush(id);
-    return sendResult(result);
-  },
   // Answers once the fork's prompt is live, so the phone can open straight into it.
   "POST fork": async (id) => {
     const { sessions } = await discover();
@@ -2174,9 +2318,11 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
   },
   // Called after a confirmed interrupt-revert: Claude parked the prompt back in the pane's input
   // and the composer restored it on the phone, so the pane's copy would flip later interrupts from
-  // revert to keep and pollute the draft guard (ADR 9). C-y brings it back at the Mac.
-  "POST clear-input": async (id) => {
-    return sendResult(await inOrder(id, () => clearPaneInput(id)));
+  // revert to keep and pollute the draft guard (ADR 9). C-y brings it back at the desk.
+  "POST clear-input": async (id, { req }) => {
+    const { at } = await jsonBody<SessionVerbBodies["clear-input"]>(req);
+    if (typeof at !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    return sendResult(await inOrder(id, () => andTakeBack(id, at, clearPaneInput(id))));
   },
   "POST config": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["config"]>(req);
@@ -2205,9 +2351,11 @@ const PATTERN_ROUTES: { method: "GET"; path: RegExp; handle: (parts: PathParts, 
     handle: async ([id, imageNumber], { url }) => {
       const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
       if (imageNumber) {
-        const image = await reportImage(id, Number(imageNumber));
+        const image = await reportImage(id, Number(imageNumber), url.searchParams.has("small"));
         if (!image) return json({ ok: false }, 404, headers);
-        return new Response(image.file, { headers: { ...headers, "content-type": image.type } });
+        // A saved image never changes; the phone keeps it as long as it can be here (`pruneReports`).
+        const kept = "private, max-age=7776000, immutable";
+        return new Response(image.body, { headers: { ...headers, "cache-control": kept, "content-type": image.type } });
       }
       const saved = await readReport(id);
       if (!saved) return json({ ok: false }, 404, headers);
@@ -2236,6 +2384,23 @@ const PATTERN_ROUTES: { method: "GET"; path: RegExp; handle: (parts: PathParts, 
       // A ref names one record's block, which Claude Code never rewrites — cache for good.
       return new Response(img.bytes, {
         headers: { "content-type": img.mediaType, "cache-control": "private, max-age=31536000, immutable" },
+      });
+    },
+  },
+  // A file sent before, back in the message box of the one being edited. Never a page: only the app's fetch reads it.
+  {
+    method: "GET",
+    path: /^\/uploads\/([^/]+\/[^/]+)$/,
+    handle: async ([path]) => {
+      const file = await uploadedFile(path);
+      if (!file) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+      return new Response(file, {
+        headers: {
+          "cache-control": "private, no-store",
+          "content-disposition": "attachment",
+          "content-type": "application/octet-stream",
+          "x-content-type-options": "nosniff",
+        },
       });
     },
   },
@@ -2296,25 +2461,18 @@ async function route(req: Request): Promise<Response> {
   if (FIXTURES) {
     const [fixtureId, noun] = (method === "GET" && pathParts(path, SESSION_PATH)) || [];
     if (fixtureId !== undefined && noun === "transcript")
-      return json(applyTail(fixtureTranscript(fixtureId), url.searchParams.get("tail")));
+      return json(applyTail(fixtureTranscript(fixtureId), tailAsked(url)), 200, { "x-claude0-build": shellBuild() });
     const fixture = fixtureData(method, path, url.searchParams);
     if (fixture !== undefined) return json(fixture);
     const shared =
       (method === "GET" && path === "/stream") ||
       (method === "POST" &&
-        [
-          "/stream/open",
-          "/device/use",
-          "/push/goodbye",
-          "/net/trace",
-          "/client/errors",
-          "/client/caught",
-          "/dictation/trace",
-          "/viewport/trace",
-        ].includes(path));
+        ["/stream/open", "/device/use", "/push/goodbye", "/net/trace", "/client/errors", "/client/caught", "/dictation/trace"].includes(
+          path,
+        ));
     if (!shared) return json({ ok: false, reason: "no-fixture" } satisfies Refusal, 404);
   }
-  if (!PRIMARY && path.startsWith("/push/") && path !== "/push/goodbye")
+  if (!PRIMARY && !LIVE && path.startsWith("/push/") && path !== "/push/goodbye")
     return json({ ok: false, reason: "push-disabled" } satisfies Refusal, 403);
 
   if (method !== "GET" && method !== "POST") return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
@@ -2479,12 +2637,13 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   if (!OWNS_HOME && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
   if (!FIXTURES) watchLiveState();
   setInterval(() => {
-    if (stream.clientCount() > 0) touchMarker(PATHS.bridgeConsumer);
+    if (PRIMARY || LIVE) logSentPushes();
+    if (stream.clientCount() > 0 && OWNS_HOME) touchMarker(PATHS.bridgeConsumer);
     for (const deviceId of stream.connectedDeviceIds()) markDevice(deviceId);
     // A named event, not a `:` comment, which JS can't see: the client measures stream silence by
     // it and rebuilds a zombie socket that still claims OPEN. Every 15s, since iOS drops an idle
     // background socket after ~30s.
-    stream.pushRaw(`event: ping\ndata: ${JSON.stringify({ trace: debugEnabled() } satisfies StreamPing)}\n\n`);
+    stream.pushRaw(`event: ping\ndata: ${JSON.stringify({ trace: debugEnabled(), build: shellBuild() } satisfies StreamPing)}\n\n`);
     // The goodbye beacon is the normal teardown; this catches a missed one.
     for (const deviceId of stream.staleSubscriptions(60_000)) {
       stream.subscribe(deviceId, null);
@@ -2512,11 +2671,13 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   bindHost = bindHostHeader(host, server.port!); // the bound port — CLAUDE0_BRIDGE_PORT may be 0
   console.error(`claude0 bridge listening on http://${host}:${server.port}${FIXTURES ? " (fixtures mode — canned data)" : ""}`);
 
-  // The phone's first request after a restart then hits the cache instead of a discovery sweep.
-  if (PRIMARY) {
-    void computeSessionsPayload().catch((err: unknown) => {
+  // The first list reads every live session's files: a page asking for it finds it done, or under way.
+  if (!FIXTURES) {
+    void startSessionsRefresh().catch((err: unknown) => {
       traceCatch(err);
     });
+  }
+  if (PRIMARY) {
     void pruneReports();
     setInterval(() => void pruneReports(), 86_400_000).unref();
   }

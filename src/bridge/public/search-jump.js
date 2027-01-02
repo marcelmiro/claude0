@@ -1,3 +1,5 @@
+import { isInterruptText } from "/message-text.js";
+
 // Finds, in the active branch, the passage a History row showed (docs/search.md § Opening a result).
 const compact = (/** @type {string} */ s) => s.replace(/\s+/g, " ").trim();
 
@@ -38,7 +40,7 @@ export function resolveSearchHit(turns, jump) {
   for (const [index, t] of turns.entries()) {
     if (t.command || t.bash || t.teammate || t.compactSummary || t.taskNotice) continue;
     for (const b of t.content) {
-      if (b.type !== "text" || (t.role === "user" && b.text.startsWith("[Request interrupted"))) continue;
+      if (b.type !== "text" || (t.role === "user" && isInterruptText(b.text))) continue;
       const match = passage(compact(b.text), target);
       if (match && (!best || match.score > best.score)) best = { ...target, index, score: match.score };
     }

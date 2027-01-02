@@ -1,5 +1,3 @@
-/** Must stay the first import: it redirects $HOME before `config` freezes `EVENTS_DIR`. */
-
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";

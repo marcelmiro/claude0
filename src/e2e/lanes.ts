@@ -1,4 +1,5 @@
 import { test } from "bun:test";
+import { runScenario } from "./scenario-end";
 
 /** `test.concurrent`, but only `count` run at once: the machine is shared, and a starved scenario times out. */
 export function lanes(count: number) {
@@ -10,7 +11,7 @@ export function lanes(count: number) {
       const before = lanes[lane]!;
       const { promise, resolve } = Promise.withResolvers<void>();
       lanes[lane] = promise;
-      await before.then(run).finally(resolve);
+      await before.then(() => runScenario(run)).finally(resolve);
     });
   };
 }

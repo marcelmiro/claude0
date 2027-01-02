@@ -19,6 +19,7 @@ import {
   getSubscription,
   removeSubscription,
   sendWebPush,
+  pushesSentSince,
   takeRecentPushes,
   isValidDeviceId,
 } from "./web-push";
@@ -149,6 +150,9 @@ test("sendWebPush posts an encrypted body to the device's endpoint, and records 
   expect(await sendWebPush("device-a", PAYLOAD)).toBe(true);
   expect(calls).toMatchObject([{ url: SUB.endpoint, headers: { "Content-Encoding": "aes128gcm", TTL: "86400", Urgency: "high" } }]);
   expect(calls[0]!.headers.Authorization).toStartWith("vapid t=");
+  const [sent] = pushesSentSince(0).filter((push) => push.device === "device-a");
+  expect(sent?.session).toBe("s1");
+  expect(pushesSentSince(sent!.at)).toEqual([]);
   expect(Object.keys(takeRecentPushes("device-a"))).toEqual(["s1"]);
   expect(await sendWebPush("no-subscription", PAYLOAD)).toBe(false);
   expect(calls.length).toBe(1);

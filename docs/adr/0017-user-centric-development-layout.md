@@ -1,7 +1,7 @@
 # 17. User-centric development layout and one Claude0 config
 
 Date: 2026-08-16
-Status: accepted; amended 2026-12-24 (the one-off migration script is removed), 2026-08-23 (any `$HOME` works), 2026-08-20 (legacy-config migration removed)
+Status: accepted; amended 2026-12-24 (the one-off migration script is removed), 2026-11-05 (claude0 no longer creates worktrees, so it writes no `.git/info/exclude`, ADR 34), 2026-08-23 (any `$HOME` works), 2026-08-20 (legacy-config migration removed)
 
 ## Context
 

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
-import { connectionState, offlineLabel, sendingLabel, QUIET_MS } from "/wait-state.js";
+import { connectionState, offlineLabel } from "/wait-state.js";
 import { html } from "./markup.js";
 import { connected } from "./state.js";
-import { linkDeadSince } from "./net.js";
+import { foregroundAt, linkDeadSince, linkRefused } from "./net.js";
 import { listConfirmedAt, listUnconfirmedSince, threadUnconfirmedSince } from "./data.js";
 import { streamLostAt } from "./stream.js";
 import { fmtElapsed, useTick } from "./turn.js";
@@ -17,6 +17,8 @@ export function ConnPill({ list }) {
     now,
     unconfirmedSince: list ? listUnconfirmedSince : threadUnconfirmedSince,
     deadSince: linkDeadSince.value,
+    refused: linkRefused.value,
+    returnedAt: foregroundAt,
     streamDownSince: connected.value ? 0 : streamLostAt,
   });
   if (!state) return null;
@@ -25,15 +27,8 @@ export function ConnPill({ list }) {
 }
 
 // Never says anything about the connection (ConnPill does), and waits 300ms so a fast load never
-// flashes it. The shape is what an opened session almost always shows: the tail of one assistant
-// reply taller than the screen. Line widths in %, paragraph by paragraph.
-const REPLY_TAIL = [
-  [91, 84, 88, 47],
-  [86, 92, 79, 90, 38],
-  [77, 89, 85, 56],
-  [92, 81, 64],
-  [88, 90, 33],
-];
+// flashes it. Lines where the end of a reply is about to be, fading out upwards. Widths in %.
+const REPLY_TAIL = [[62], [96, 90, 58], [93, 97, 84, 40], [88, 52]];
 export function ThreadSkeleton() {
   const [on, set] = useState(false);
   useEffect(() => {
@@ -42,27 +37,16 @@ export function ThreadSkeleton() {
   }, []);
   if (!on) return null;
   return html`<div class="thread-skeleton" role="status" aria-label="loading">
-    <div class="sk assistant">${[...REPLY_TAIL, ...REPLY_TAIL].map(
-      (para, p) => html`<p key=${p}>${para.map((w, l) => html`<span style=${`width:${w}%`} key=${l}></span>`)}</p>`,
-    )}</div>
+    ${REPLY_TAIL.map((para, p) => html`<p key=${p}>${para.map((w, l) => html`<span style=${`width:${w}%`} key=${l}></span>`)}</p>`)}
   </div>`;
 }
 
-/** @param {{ since?: number }} props */
-export function SendingTag({ since }) {
-  const [mounted] = useState(() => Date.now());
-  const t0 = since || mounted;
-  const [, bump] = useState(0);
-  const label = sendingLabel(Date.now() - t0);
-  useEffect(() => {
-    const id = setTimeout(() => bump((n) => n + 1), label ? 1000 : Math.max(0, t0 + QUIET_MS - Date.now()));
-    return () => clearTimeout(id);
-  });
-  return label ? html`<div class="queuedtag">${label}</div>` : null;
-}
+/** In Claude's queue: a message is read between two steps of its work, a command runs after it. Said from the start, so the bubble doesn't grow once it is confirmed. @param {{ command?: boolean, starting?: boolean }} props */
+export const QueuedTag = ({ command, starting }) =>
+  html`<div class="queuedtag held"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>${starting ? "Running" : command ? "Runs when Claude is done" : "Claude reads this next"}</div>`;
 
 /** @param {{ since: number }} props */
 export function RunningTag({ since }) {
   useTick(true);
-  return html`<div class="queuedtag"><span class="livedot">⦿</span> running · ${fmtElapsed(Math.max(0, Math.floor((Date.now() - since) / 1000)))}</div>`;
+  return html`<div class="queuedtag">Running · ${fmtElapsed(Math.max(0, Math.floor((Date.now() - since) / 1000)))}</div>`;
 }

@@ -19,7 +19,7 @@ interface Span {
   strike?: boolean;
 }
 
-export interface Line {
+interface Line {
   spans: Span[];
   /** Full-width background (the prompt band, a code block). */
   band?: string;
@@ -363,7 +363,10 @@ function teammateHead(m: NonNullable<SlimTurn["teammate"]>[number]): string {
   );
 }
 
-/** An answered question counts as conversation, not a tool call. */
+/**
+ * An answered question counts as conversation, not a tool call. A note between calls (`thinking`) draws nothing
+ * here, so it counts as one of them.
+ */
 function isToolOnly(t: SlimTurn): boolean {
   return (
     t.role === "assistant" &&
@@ -372,7 +375,7 @@ function isToolOnly(t: SlimTurn): boolean {
     !t.bash &&
     !t.teammate &&
     t.content.length > 0 &&
-    t.content.every((b) => b.type === "tool_use" && !b.qa?.length)
+    t.content.every((b) => b.type === "thinking" || (b.type === "tool_use" && !b.qa?.length))
   );
 }
 
@@ -447,7 +450,7 @@ export function renderTranscript(turns: SlimTurn[], o: RenderOpts): Doc {
     if (isToolOnly(turn)) {
       let j = i;
       while (j + 1 < turns.length && isToolOnly(turns[j + 1]!)) j++;
-      if (j - i >= 2) {
+      if (turns.slice(i, j + 1).filter((t) => t.content.some((b) => b.type === "tool_use")).length >= 3) {
         // A burst before the newest prompt is history already reported on, so it folds.
         const last = turns[j]!.at;
         const lastAt = last ? Date.parse(last) : NaN;

@@ -11,9 +11,9 @@ interface PageOpen {
 
 const TAG = "page-open:";
 
-/** The bridge's log line for one connect. */
-export function pageOpenLine({ device, build, name }: PageOpen): string {
-  return `${TAG} ${JSON.stringify({ device, build: build?.slice(0, 40), name: name?.slice(0, 40) })}`;
+/** The bridge's log line for one connect. `push`: the page's notification permission, for reading there. */
+export function pageOpenLine({ device, build, name }: PageOpen, push: string | null): string {
+  return `${TAG} ${JSON.stringify({ device, build: build?.slice(0, 40), name: name?.slice(0, 40), push: push?.slice(0, 40) })}`;
 }
 
 /** Each device's last connect in a `journalctl -o short-unix` log, newest first. `at` is epoch ms. */

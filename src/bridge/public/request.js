@@ -39,15 +39,16 @@ import { traceCatch } from "./trace.js";
  * @param {string} path
  * @param {unknown} body form data, or anything JSON can carry
  * @param {AbortSignal} [signal] default: net.js's 12s timeout
+ * @param {string} [sendId] what to ask the bridge about it by, should its answer get lost (confirm-sends.js)
  * @returns {Promise<PostResult<R>>}
  */
-async function send(path, body, signal) {
+async function send(path, body, signal, sendId) {
   try {
     // The browser supplies the multipart boundary for form data.
     const form = body instanceof FormData;
     const r = await fetch(path, {
       method: "POST",
-      headers: form ? undefined : { "content-type": "application/json" },
+      headers: { ...(!form && { "content-type": "application/json" }), ...(sendId && { "x-send-id": sendId }) },
       body: form ? body : JSON.stringify(body),
       signal,
     });
@@ -87,7 +88,8 @@ export const post = (path, body, { signal } = {}) => send(path, body, signal);
  * @param {string} id
  * @param {V} verb
  * @param {VerbBody<V>} body
- * @param {{ signal?: AbortSignal }} [opts]
+ * @param {{ signal?: AbortSignal, sendId?: string }} [opts]
  * @returns {Promise<PostResult<import("../../types").SessionVerbReply<V>>>}
  */
-export const postVerb = (id, verb, body, { signal } = {}) => send(`/sessions/${encodeURIComponent(id)}/${verb}`, body, signal);
+export const postVerb = (id, verb, body, { signal, sendId } = {}) =>
+  send(`/sessions/${encodeURIComponent(id)}/${verb}`, body, signal, sendId);

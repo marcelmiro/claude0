@@ -1,6 +1,7 @@
 /**
  * The three ways to read a JSONL file: whole (`jsonlLines`), onward from a byte offset
- * (`completeLines`) and from its end (`linesNewestFirst`).
+ * (`completeLines`, with a `Mark` to tell whether the file only grew) and from its end
+ * (`linesNewestFirst`).
  */
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import type { PendingQuestion } from "../types";
@@ -44,27 +45,48 @@ export async function* jsonlLines(path: string, start = 0, end?: number): AsyncG
   }
 }
 
+// Chunks of a cached file arrive in one go: without a pause, a large file holds up every request. One
+// turn for all readers, since the first list after a restart reads every live session's files at once.
+const TURN_MS = 10;
+let turnFrom = 0;
+let nextTurn: Promise<void> | null = null;
+async function shareTheThread(): Promise<void> {
+  while (performance.now() - turnFrom >= TURN_MS) {
+    nextTurn ??= new Promise((resolve) =>
+      setImmediate(() => {
+        nextTurn = null;
+        turnFrom = performance.now();
+        resolve();
+      }),
+    );
+    await nextTurn;
+  }
+}
+
 /**
  * Only lines whose newline is written, each with `end`, the byte offset after it: starting there
  * next time, a reader gets the whole of a record Claude was halfway through writing. Splits on
  * bytes, since a decoded string's length can't place an offset. Lines over `maxBytes` are
- * skipped without being decoded.
+ * skipped without being decoded. An image's base64 comes empty, since images are most of a large
+ * transcript; `images` keeps it.
  */
 export async function* completeLines(
   path: string,
-  { from = 0, to, maxBytes = Infinity }: { from?: number; to?: number; maxBytes?: number } = {},
+  { from = 0, to, maxBytes = Infinity, images = false }: { from?: number; to?: number; maxBytes?: number; images?: boolean } = {},
 ): AsyncGenerator<{ line: string; end: number }> {
   const decoder = new TextDecoder();
+  const decode = (line: Uint8Array) => decoder.decode(images ? line : withoutImages(line));
   let pieces: Uint8Array[] = []; // the unfinished line's earlier chunks, joined once at its newline
   let length = 0;
   let pos = from;
   for await (const chunk of Bun.file(path).slice(from, to).stream()) {
+    await shareTheThread();
     let start = 0;
     for (let nl = chunk.indexOf(10); nl !== -1; nl = chunk.indexOf(10, start)) {
       const rest = chunk.subarray(start, nl);
       const fits = length + rest.length <= maxBytes;
       start = nl + 1;
-      if (fits) yield { line: decoder.decode(pieces.length ? Buffer.concat([...pieces, rest]) : rest), end: pos + start };
+      if (fits) yield { line: decode(pieces.length ? Buffer.concat([...pieces, rest]) : rest), end: pos + start };
       pieces = [];
       length = 0;
     }
@@ -73,6 +95,61 @@ export async function* completeLines(
     else if (start < chunk.length) pieces.push(chunk.slice(start));
     pos += chunk.length;
   }
+}
+
+// An image's bytes in a block's `source` and in a Read's `toolUseResult`. Inside a string the quotes
+// would be escaped, so these are always real keys.
+const IMAGE_KEYS = ['"data":"', '"base64":"'].map((key) => Buffer.from(key));
+const IMAGE_MIN = 1024;
+
+function withoutImages(line: Uint8Array): Uint8Array {
+  if (line.length < IMAGE_MIN) return line;
+  const bytes = Buffer.from(line.buffer, line.byteOffset, line.byteLength);
+  const cuts: [from: number, to: number][] = [];
+  for (const key of IMAGE_KEYS) {
+    for (let at = bytes.indexOf(key); at !== -1; at = bytes.indexOf(key, at)) {
+      at += key.length;
+      const close = bytes.indexOf(34, at);
+      if (close === -1) break;
+      // An escaped quote: this `data` is some tool's text.
+      if (close - at >= IMAGE_MIN && bytes[close - 1] !== 92) cuts.push([at, close]);
+      at = close;
+    }
+  }
+  if (cuts.length === 0) return line;
+  const kept: Uint8Array[] = [];
+  let from = 0;
+  for (const [start, end] of cuts.sort((a, b) => a[0] - b[0])) {
+    kept.push(bytes.subarray(from, start));
+    from = end;
+  }
+  return Buffer.concat([...kept, bytes.subarray(from)]);
+}
+
+/** Where a reader of a growing file stopped: a line's end, and the bytes before it. */
+export interface Mark {
+  ino: number;
+  end: number;
+  tail: Uint8Array;
+}
+
+// Long enough to reach a record's own uuid and timestamp: the last fields repeat from one to the next.
+const MARK_TAIL = 1024;
+const tailBefore = (path: string, end: number) =>
+  Bun.file(path)
+    .slice(Math.max(0, end - MARK_TAIL), end)
+    .bytes();
+
+export async function markAt(path: string, ino: number, end: number): Promise<Mark> {
+  return { ino, end, tail: await tailBefore(path, end) };
+}
+
+/**
+ * True while everything before the mark is as it was read, so reading on from `end` misses nothing.
+ * Claude appends even for a rewind, but it can cut a record back out.
+ */
+export async function onlyGrew(path: string, mark: Mark, { ino, size }: { ino: number; size: number }): Promise<boolean> {
+  return ino === mark.ino && size >= mark.end && Bun.deepEquals(mark.tail, await tailBefore(path, mark.end));
 }
 
 const TAIL_WINDOW = 64 * 1024;

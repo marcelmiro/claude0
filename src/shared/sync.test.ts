@@ -16,7 +16,6 @@ const question: PendingQuestion = { question: "x", header: "", options: [], mult
 const rest = (rev?: string, fields: Partial<TranscriptPayload> = {}): Omit<TranscriptPayload, "turns"> => ({
   approval: null,
   dialog: null,
-  macDraft: null,
   ...(rev && { rev }),
   ...fields,
 });

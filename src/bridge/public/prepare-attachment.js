@@ -37,7 +37,7 @@ async function downscale(file) {
 export async function prepareAttachment(file) {
   const blob = file.type.startsWith("image/") ? await downscale(file) : file;
   if (blob === file && file.size > MAX_FILE_BYTES) {
-    flashError(`✗ ${file.name || "file"} is over 30MB`);
+    flashError(`${file.name || "file"} is over 30MB`);
     return null;
   }
   return { kind: blob === file ? "file" : "image", blob, name: file.name || "file" };

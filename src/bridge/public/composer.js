@@ -6,12 +6,13 @@ import {
   attachments,
   composerPrefill,
   dictationAvailable,
-  hiddenInterrupts,
+  isDesk,
   lightbox,
-  pendingSends,
+  sends,
   selectedId,
   skillPins,
-  threadAtEnd,
+  endInView,
+  takenBack,
   transcript,
 } from "./state.js";
 import { flashError, flashNotice } from "./feedback.js";
@@ -21,24 +22,29 @@ import { beginSend, sendInFlight, stageFiles, withoutUrls, withUrls } from "./fa
 import { useDictation } from "./dictation-take.js";
 import { useSlashMenu } from "./slash-menu.js";
 import { AnswerSwipe } from "./quick-answer.js";
+import { dashToBullet, returnInList } from "./lists.js";
 import { deliver, lastSends } from "./deliver.js";
-import { above, readDrafts, readMacUsed, sameDraftText, saveDraft, sentMacUsed, setMacUsed } from "./drafts.js";
+import { above, readDrafts, saveDraft } from "./drafts.js";
 import { prepareAttachment } from "./prepare-attachment.js";
 import { sessionTitle } from "./send-failures.js";
+import { liveComposer } from "./dictation.js";
 import { CB_ICONS, ComposerButton } from "./composer-button.js";
+import { TakeRow } from "./take-row.js";
 
 /**
  * @typedef {{ el: () => HTMLTextAreaElement | null, bash: () => boolean, changed: () => void }} ComposerBox
  *   the text field, for the parts that write to it; `changed` after every write to its value, which fires no input event
  */
 
-// Stays usable while Claude runs, since Claude queues the input. A pending question, approval or
-// dialog mounts PendingComposer instead.
+const OPENING_MS = 150; // the page is still sliding in: what shows by then came with it
+
+// Stays usable while Claude runs, since Claude queues the input. Not mounted under a pending question,
+// approval or dialog: a draft then shows in PendingComposer, and without one there is no box.
 /**
  * @param {{ disabled: boolean, status: import("../../types").SessionRow["status"] | undefined, retry: import("./send-failures.js").RetryRef,
- *   usualAnswer: string }} props `usualAnswer`: what a swipe may send now, or ""
+ *   usualAnswer: string, away: boolean }} props `usualAnswer`: what a swipe may send now, or "". `away`: parked or archived, so a message restores it
  */
-export function Composer({ disabled, status, retry, usualAnswer }) {
+export function Composer({ disabled, status, away, retry, usualAnswer }) {
   const ref = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   // The Return-twice submit runs a `send` bound when the textarea was last replaced, so `send` reads
   // the status through this ref.
@@ -47,22 +53,23 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
   const enterArmed = useRef(false); // a second plain Enter submits
   const enterShift = useRef(false); // e.shiftKey of the latest Enter keydown
   const shiftRun = useRef(false); // inside a Shift+Enter run: Enter never submits until another key is typed
+  const nextItem = useRef({ text: "", from: 0, at: 0 }); // the list item Return last began: the box's text then, and where its line starts and ends
   const enterBoundTo = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const pasteWasEmpty = useRef(false); // stamped before the paste lands
   const [hasText, setHasText] = useState(false);
-  const [, bumpMacUsed] = useState(0);
-  const macUsed = (selectedId.value && readMacUsed()[selectedId.value]) || sentMacUsed.get(selectedId.value) || "";
-  const stopArmed = useRef(false);
-  const disarmTimer = useRef(/** @type {number | undefined} */ (undefined));
   // Bash mode: a leading "!" leaves the text for a glyph in the field. `bashRef` mirrors the state for
   // the native listeners.
+  const [, forceRender] = useState(0);
+  const rerender = () => forceRender((n) => (n + 1) & 0xffff);
   const [bashMode, setBashMode] = useState(false);
   const bashRef = useRef(false);
   const fadeText = useRef(false);
-  const [, forceRender] = useState(0);
-  const rerender = () => forceRender((n) => (n + 1) & 0xffff);
   const sid = selectedId.value;
   const fresh = () => statusNow.current !== "running" && statusNow.current !== "waiting";
+  // The row is filed before its status says Claude is gone, and a message can be sent in between.
+  const awayNow = useRef(away);
+  awayNow.current = away;
+  const restore = () => awayNow.current || statusNow.current === "archived";
   /** @type {ComposerBox} */
   const box = {
     el: () => ref.current,
@@ -72,13 +79,19 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
       syncHasText();
     },
   };
-  const slash = useSlashMenu(sid, box, insertSkill);
+  const slash = useSlashMenu(sid, box);
   const dictation = useDictation(box);
   function grow() {
     const el = ref.current;
     if (!el) return;
+    // It is measured from one line up. Its row keeps its height meanwhile: the conversation over it would grow,
+    // lose its place at the end and stay off it.
+    const row = el.closest(".composer");
+    if (row instanceof HTMLElement) row.style.minHeight = `${row.offsetHeight}px`;
     el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 100) + "px"; // the CSS max-height
+    el.style.height = `${el.scrollHeight}px`; // CSS caps it
+    if (row instanceof HTMLElement) row.style.minHeight = "";
+    el.classList.toggle("fits", el.scrollHeight <= el.clientHeight + 1);
   }
   // Call this after EVERY change to el.value: assigning it fires no input event, and this also saves
   // the draft.
@@ -86,12 +99,6 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     const el = ref.current;
     setHasText(!!(el && el.value.trim()));
     if (el) saveDraft(selectedId.value, boxText());
-  }
-  /** @param {string} text */
-  function markMacUsed(text) {
-    sentMacUsed.delete(selectedId.value);
-    setMacUsed(selectedId.value, text);
-    bumpMacUsed((n) => n + 1);
   }
   // Restyles the same textarea and never swaps it: moving focus to a fresh autocorrect-off field made
   // iPadOS drop and re-raise the keyboard twice. iOS reads autocorrect only at focus, so that stays as
@@ -135,39 +142,22 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     grow();
     syncHasText();
   }
-  function disarmStop() {
-    clearTimeout(disarmTimer.current);
-    if (stopArmed.current) {
-      stopArmed.current = false;
-      rerender();
-    }
-  }
   // The overlay covers every incoming payload, so a snapshot computed before the interrupt can't bring
   // Stop back. `postVerb`, not action(), which would refetch at once: the real "ready" arrives ~1.5-3s
   // later.
   async function onStop() {
-    if (!stopArmed.current) {
-      stopArmed.current = true;
-      rerender();
-      clearTimeout(disarmTimer.current);
-      disarmTimer.current = setTimeout(disarmStop, 3000);
-      return;
-    }
-    clearTimeout(disarmTimer.current);
-    stopArmed.current = false;
     const id = selectedId.value;
-    if (!id) return;
+    if (!id || statusNow.current !== "running") return;
     // A queued message is about to run instead. Our copy of the queue lags, so the bridge's answer
     // below has the last word.
     const queued = (transcript.value?.queuedPending?.length ?? 0) > 0;
     if (!queued) setStatusOverlay(id, "ready");
-    // iOS raises the keyboard only for a focus inside the tap gesture, and the bridge's answer comes
-    // too late for that.
     const last = lastSends.get(id);
-    if (last && ref.current) ref.current.focus();
+    // Now, not once the bridge has answered: iOS raises the keyboard only for a focus inside the gesture.
+    if (last && ref.current) ref.current.focus({ preventScroll: true });
     const reply = await postVerb(id, "interrupt", {});
     if (!reply.ok) {
-      flashError(`✗ ${reply.reason}`);
+      flashError(`Couldn’t stop: ${reply.reason}`);
       clearStatusOverlay(id);
       return;
     }
@@ -176,22 +166,24 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     if (queued) setStatusOverlay(id, "ready");
     // A prompt someone typed at the Mac goes back into the Mac's box and stays there.
     if (stopped.outcome !== "reverted" || !last || sendKey(stopped.text) !== sendKey(last.text)) return;
-    hiddenInterrupts.value = [...hiddenInterrupts.value, { sessionId: id, at: stopped.at }];
-    pendingSends.value = pendingSends.value.filter((p) => p.text !== last.text);
+    takenBack.value = { sessionId: id, at: stopped.at };
+    sends.value = sends.value.filter((p) => p.sid !== id || p.text !== last.text);
     if (selectedId.value === id) {
       composerPrefill.value = { text: last.text, sessionId: id, keepDraft: true };
       flashNotice("interrupted — message returned to the input box");
     } else saveDraft(id, above(last.text, readDrafts()[id]?.text));
     // Clear the copy in the Mac pane's input box: left there, it makes Claude keep every later turn
     // stopped this early, and the next send takes it for a draft. Recoverable at the Mac with C-y.
-    void postVerb(id, "clear-input", {});
+    void postVerb(id, "clear-input", { at: stopped.at });
   }
   /** @param {InputEvent} [e] */
   async function onInput(e) {
+    const typed = ref.current;
+    const dash =
+      typed && !bashRef.current && e?.inputType === "insertText" && e.data === " " ? dashToBullet(typed.value, typed.selectionStart) : -1;
+    if (dash >= 0) typed?.setRangeText("•", dash, dash + 1, "preserve");
     grow();
     syncHasText();
-    if (macUsed && ref.current && !ref.current.value.trim()) markMacUsed("");
-    disarmStop();
     const el = ref.current;
     if (!el) return;
     // A "!" typed as the draft's first character, or pasted as the whole draft, enters bash mode;
@@ -245,6 +237,16 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     slash.close();
     setComposerText(withSkill(el.value, name), { focus: document.activeElement === el });
   }
+  /** As if "/" were typed at the front: the letters that follow narrow the list. */
+  function allSkills() {
+    const el = ref.current;
+    if (!el) return;
+    setComposerText(withSkill(el.value, "/").trimEnd());
+    el.focus({ preventScroll: true }); // before any await: iOS raises the keyboard only inside the gesture
+    el.setSelectionRange(1, 1);
+    el.scrollTop = 0;
+    void slash.match(el);
+  }
   function clearDraft() {
     const el = ref.current;
     if (!el) return;
@@ -252,14 +254,12 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
       text: bashRef.current ? "!" + el.value : el.value,
       items: attachments.value,
       dictated: dictation.takes.current,
-      macUsed,
     };
     let undone = false;
     attachments.value = [];
     dictation.takes.current = [];
     slash.close();
     setComposerText("");
-    if (macUsed) markMacUsed("");
     if (usualAnswer) el.blur(); // the answer is on offer only without the cursor
     flashNotice("Cleared", () => {
       undone = true;
@@ -267,7 +267,6 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
       attachments.value = [...saved.items, ...attachments.value];
       dictation.takes.current = saved.dictated;
       setComposerText(saved.text);
-      if (saved.macUsed) markMacUsed(saved.macUsed);
     });
     setTimeout(() => !undone && saved.items.forEach((a) => URL.revokeObjectURL(a.url)), 5500);
   }
@@ -285,21 +284,16 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     const el = ref.current;
     if (!el) return;
     // Trimmed so the optimistic bubble matches the transcript's trimmed command.
+    if (el.value === nextItem.current.text) el.value = el.value.slice(0, nextItem.current.from) + el.value.slice(nextItem.current.at);
     const text = bashRef.current ? "!" + el.value.trim() : el.value;
     const items = attachments.value;
     if ((bashRef.current ? !el.value.trim() : !text.trim()) && items.length === 0) return;
     const sid = selectedId.value;
     if (!sid) return;
-    // From storage, not `macUsed`: the Return-twice submit runs a `send` from an older render.
-    const usedDraft = readMacUsed()[sid];
     const dictated = dictation.takes.current;
     const after = newestTurnAt(transcript.value?.turns);
-    const message = { id: crypto.randomUUID(), sid, title: sessionTitle(sid), text, items: withoutUrls(items), usedDraft, dictated, after };
+    const message = { id: crypto.randomUUID(), sid, title: sessionTitle(sid), text, items: withoutUrls(items), dictated, after };
     if (!beginSend(message, selectedId.value)) return;
-    if (usedDraft) {
-      sentMacUsed.set(sid, usedDraft);
-      setMacUsed(sid, "");
-    }
     attachments.value = [];
     for (const item of items) URL.revokeObjectURL(item.url);
     dictation.takes.current = [];
@@ -307,13 +301,13 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     grow();
     syncHasText();
     slash.close(); // a programmatic clear fires no input event
-    el.blur(); // closes the soft keyboard
-    if (bashRef.current) exitBash({ focus: false });
-    void deliver(message, { fresh: fresh(), after });
+    if (!isDesk) el.blur(); // closes the soft keyboard
+    if (bashRef.current) exitBash({ focus: isDesk });
+    void deliver(message, { fresh: fresh(), restore: restore(), after });
   }
   useLayoutEffect(() => {
     retry.current = (message) => {
-      if (!disabled && sid === selectedId.value && beginSend(message, sid)) void deliver(message, { fresh: fresh() });
+      if (!disabled && sid === selectedId.value && beginSend(message, sid)) void deliver(message, { fresh: fresh(), restore: restore() });
     };
     return () => (retry.current = null);
   }, [sid, disabled]);
@@ -341,6 +335,20 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     fadeText.current = false;
     ref.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
   }, [bashMode]);
+  // Its width changes without a word typed: a dictation's row goes, the iPad's list opens, the phone turns. The text
+  // then wraps to other lines, and a box still marked `fits` would take no finger to scroll it.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const resized = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      grow();
+    });
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, [ref.current]);
   // Native `beforeinput` (insertLineBreak/insertParagraph) is the reliable Return signal across iOS
   // soft and hardware keyboards.
   //
@@ -356,8 +364,19 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     enterBoundTo.current = el;
     enterArmed.current = false;
     shiftRun.current = false;
+    const writeAt = (/** @type {string} */ text, /** @type {number} */ from, /** @type {number} */ to) => {
+      el.setRangeText(text, from, to, "end");
+      box.changed();
+      if (el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
+    };
     const onKeyDown = (/** @type {KeyboardEvent} */ e) => {
       if (slash.onKeyDown(e)) return;
+      if (e.key === "Enter" && isDesk && !e.shiftKey && !e.isComposing && !el.closest(".composerwrap")?.querySelector(".slash-menu")) {
+        e.preventDefault();
+        if (el.value.trim() === "" && !attachments.value.length) return;
+        if (sendInFlight(selectedId.value)) return flashNotice("Still sending the previous message");
+        return send();
+      }
       if (e.key === "Enter") enterShift.current = e.shiftKey;
       if (bashRef.current && e.key === "Backspace" && el.value === "") {
         e.preventDefault();
@@ -372,17 +391,31 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
         shiftRun.current = false;
         return;
       }
+      const caret = el.selectionStart;
+      const begun = nextItem.current;
+      // One Backspace takes back the whole number, and its line with it.
+      if (e.inputType === "deleteContentBackward" && el.value === begun.text && caret === begun.at && el.selectionEnd === caret) {
+        e.preventDefault();
+        writeAt("", begun.from + 1, caret);
+      }
       if (e.inputType !== "insertLineBreak" && e.inputType !== "insertParagraph") {
         shiftRun.current = false;
         enterArmed.current = false;
         return;
       }
-      if (enterShift.current || shiftRun.current) {
-        shiftRun.current = true;
+      const shift = enterShift.current || shiftRun.current;
+      if (shift) shiftRun.current = true;
+      // On a real keyboard a new line is Shift's: Return alone sends, or is about to.
+      const alone = !shift && document.documentElement.classList.contains("keys");
+      const item = alone || bashRef.current || caret !== el.selectionEnd ? null : returnInList(el.value, caret);
+      if (item) {
+        e.preventDefault();
+        writeAt(item.text, item.from, caret);
+        nextItem.current = item.text ? { text: el.value, from: item.from, at: el.selectionStart } : { text: "", from: 0, at: 0 };
+        enterArmed.current = !item.text && !shift; // the list is over: Return again sends, as after any line
+      } else if (shift) {
         enterArmed.current = false;
-        return;
-      }
-      if (enterArmed.current && el.value.trim() !== "") {
+      } else if (enterArmed.current && el.value.trim() !== "") {
         enterArmed.current = false;
         e.preventDefault();
         if (sendInFlight(selectedId.value)) return flashNotice("Still sending the previous message");
@@ -397,15 +430,9 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
   }); // no cleanup: a discarded node takes its listeners with it
   useEffect(() => {
     slash.close();
-    disarmStop();
     enterArmed.current = false; // else one Enter in the next session would send its draft
     shiftRun.current = false;
   }, [sid]);
-  useEffect(() => {
-    // A stale arm would make the next turn's first Stop tap fire.
-    if (status !== "running") disarmStop();
-  }, [status]);
-  useEffect(() => () => clearTimeout(disarmTimer.current), []);
   // On an in-place switch the outgoing text is already saved under its own session, so replace the box
   // wholesale: leftover text would be saved as the new session's draft. The prefill effect below must
   // run after this one, since its text goes over or above the draft.
@@ -424,51 +451,56 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
       // An empty prefill ("Chat about this") only focuses the box: writing it would wipe the draft.
       // keepDraft: a new message may have been started before a stopped one came back.
       if (p.text) setComposerText(p.keepDraft ? above(p.text, boxText()) : p.text, { focus: true });
-      el.focus();
+      el.focus({ preventScroll: true });
       if (!p.text) el.setSelectionRange(el.value.length, el.value.length);
     }
     composerPrefill.value = null;
   }, [composerPrefill.value]);
-  const macDraft = transcript.value && transcript.value.macDraft;
-  // The used marker lasts until the Mac box shows a different draft. No draft at all ends it only once
-  // a send carried it: before that, a dialog over the box or a failed capture reads as none for a
-  // refresh.
-  const macText = macDraft && macDraft.text;
-  useEffect(() => {
-    if (!macUsed) return;
-    const sid = selectedId.value;
-    if (macText ? sameDraftText(macText, macUsed) : sentMacUsed.get(sid) !== macUsed) return;
-    markMacUsed("");
-  }, [macText, macUsed]);
-  function useMacDraft() {
-    if (!macDraft) return;
-    setComposerText(above((macDraft.shell ? "!" : "") + macDraft.text, boxText()), { focus: true });
-    markMacUsed(macDraft.text);
-    if (ref.current) ref.current.focus();
-  }
-  // Only at the thread's end, where the question it answers is on screen: many of these approve a merge.
-  // Keyed by the newest turn, so a reply landing mid-swipe cancels it.
-  // The cursor can cost the swipe its moves. Kept current by focusin and focusout: as the iPad's hide key
-  // closes the keyboard, `blur` comes while the box is still the active element, and never again.
+  // Only at the thread's end, with the question it answers on screen: many of these approve a merge.
+  // Known by the newest turn, so a reply landing mid-swipe cancels it.
+  // With the cursor in the box it steps aside: the box must look ready to type in, and the cursor can cost the
+  // swipe its moves. With a keyboard a hint of it stays, for Tab.
+  // Kept current by focusin and focusout: as the iPad's hide key closes the keyboard, `blur` comes while
+  // the box is still the active element, and never again.
   const typing = !!ref.current && document.activeElement === ref.current;
-  const boxInUse = typing || hasText || bashMode || attachments.value.length > 0 || !!macDraft || dictation.face !== "idle";
-  const offered = threadAtEnd.value && !disabled && !boxInUse && !sendInFlight(sid) ? usualAnswer : "";
+  const boxInUse = hasText || bashMode || attachments.value.length > 0 || dictation.face !== "idle";
+  const offer = `${sid} ${newestTurnAt(transcript.value?.turns)}`;
+  const usable = !disabled && !boxInUse && !sendInFlight(sid) ? usualAnswer : "";
+  const onOffer = endInView.value === offer ? usable : "";
+  const offered = typing ? "" : onOffer; // what no longer is slides out, unless something takes its place
   function sendOffered() {
     const el = ref.current;
     if (!el || el.value.trim()) return;
     el.value = offered;
     send();
   }
+  /** Tab writes it in the box, to send with Enter or to change first. */
+  function fillOffered() {
+    if (!onOffer) return false;
+    setComposerText(onOffer);
+    ref.current?.focus({ preventScroll: true });
+    ref.current?.setSelectionRange(onOffer.length, onOffer.length);
+    return true;
+  }
+  const byKey = useRef({ tap: dictateTap, fill: fillOffered });
+  byKey.current = { tap: dictateTap, fill: fillOffered };
+  useEffect(() => {
+    liveComposer.tap = () => dictationAvailable.value && byKey.current.tap();
+    liveComposer.recording = dictation.recording;
+    liveComposer.fill = () => byKey.current.fill();
+    return () => void (liveComposer.tap = liveComposer.recording = liveComposer.fill = null);
+  }, []);
+  const [answerReady, setAnswerReady] = useState(false); // the swipe has gone far enough
+  const settled = useRef(/** @type {string | null} */ (null)); // the session whose page is as good as in place
+  useEffect(() => {
+    const t = setTimeout(() => (settled.current = sid), OPENING_MS);
+    return () => clearTimeout(t);
+  }, [sid]);
+  const taking = dictation.face === "rec" || dictation.face === "busy";
+  const drafted = hasText || attachments.value.length > 0;
   return html`
     <div class="composerwrap">
       ${slash.view()}
-      <${MacDraftRow}
-        key=${selectedId.value}
-        draft=${macDraft && !(macUsed && sameDraftText(macDraft.text, macUsed)) ? macDraft : null}
-        typed=${hasText}
-        bash=${bashMode}
-        onUse=${useMacDraft}
-      />
       ${
         attachments.value.length > 0 &&
         html`<div class="thumbs">
@@ -486,29 +518,15 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
         )}
       </div>`
       }
-      <div class="composer">
-        <${ComposerButton}
-          face=${dictation.face}
-          cleaning=${dictation.cleaning}
-          recLabel=${dictation.seconds == null ? "" : `${dictation.seconds}s`}
-          canDictate=${dictationAvailable.value}
-          disabled=${disabled}
-          canClear=${hasText || attachments.value.length > 0 || bashMode}
-          pins=${skillPins.value}
-          onDictate=${dictateTap}
-          onClear=${clearDraft}
-          onSkill=${insertSkill}
-          onAllSkills=${slash.openAll}
-          onFiles=${onFiles}
-        />
-        <!-- The pill's padding is the wrapper's, not the textarea's: a tap there still opens the field. -->
-        <div class=${`field${bashMode ? " bashfield" : ""}${offered ? " offering" : ""}`} onClick=${(/** @type {Event} */ e) => e.target === e.currentTarget && ref.current?.focus()}>
+      <div class=${`composer${taking ? " taking" : ""}${taking && hasText ? " over" : ""}`}>
+        <!-- The padding is the wrapper's, not the textarea's: a tap there still opens the field. -->
+        <div class=${`field${bashMode ? " bashfield" : ""}${offered ? " offering" : ""}`} onClick=${(/** @type {Event} */ e) => e.target === e.currentTarget && ref.current?.focus({ preventScroll: true })}>
           ${bashMode && html`<span class="bangglyph" onClick=${() => exitBash()} aria-label="Leave bash mode">!</span>`}
           <textarea
             ref=${ref}
             rows="1"
             aria-label="Message"
-            placeholder=${bashMode ? "command…" : offered || "Message…"}
+            placeholder=${bashMode ? "command…" : away ? "Message to restore…" : "Message…"}
             autocapitalize="none"
             disabled=${disabled}
             onFocusIn=${rerender}
@@ -516,19 +534,40 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
             onInput=${onInput}
             onPaste=${bashMode ? undefined : onPaste}
           ></textarea>
-          ${offered && html`<${AnswerSwipe} key=${newestTurnAt(transcript.value?.turns)} text=${offered} onSend=${sendOffered} onType=${() => ref.current?.focus()} />`}
+          ${
+            usable &&
+            html`<${AnswerSwipe}
+              key=${offer}
+              text=${usable}
+              on=${!!offered}
+              hint=${typing && !!onOffer}
+              opening=${settled.current !== sid}
+              onSend=${sendOffered}
+              onType=${() => ref.current?.focus({ preventScroll: true })}
+              onReady=${setAnswerReady}
+            />`
+          }
         </div>
-        ${
-          !hasText && attachments.value.length === 0 && status === "running" && !disabled
-            ? html`<button
-              class=${"stop" + (stopArmed.current ? " armed" : "")}
-              onClick=${onStop}
-              aria-label=${stopArmed.current ? "Confirm stop" : "Stop Claude"}
-            >
-              ■
-            </button>`
-            : html`<button class="send" disabled=${disabled || sendInFlight(sid) || !!offered} onClick=${send} aria-label="Send">↑</button>`
-        }
+        ${taking && html`<${TakeRow} live=${dictation.face === "rec"} seconds=${dictation.seconds} onDrop=${dictation.drop} />`}
+        <${ComposerButton}
+          face=${dictation.face}
+          cleaning=${dictation.cleaning}
+          drafted=${drafted}
+          sending=${sendInFlight(sid)}
+          answerReady=${answerReady}
+          canDictate=${dictationAvailable.value}
+          disabled=${disabled}
+          canClear=${drafted || bashMode}
+          canStop=${status === "running" && !disabled}
+          pins=${skillPins.value}
+          onSend=${() => (sendInFlight(sid) ? flashNotice("Still sending the previous message") : send())}
+          onDictate=${dictateTap}
+          onStop=${onStop}
+          onClear=${clearDraft}
+          onSkill=${insertSkill}
+          onAllSkills=${allSkills}
+          onFiles=${onFiles}
+        />
       </div>
     </div>
   `;
@@ -537,7 +576,7 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
 // The live editor stays unmounted while Claude waits, so no keyboard, paste, send or dictation handler
 // can bypass the question, approval or dialog.
 const PENDING = {
-  question: ["Question pending", "Answer the question or choose Chat about this."],
+  question: ["Question pending", "Answer the question, or choose to answer in your own words."],
   approval: ["Approval pending", "Choose Allow or Deny to continue."],
   dialog: ["Dialog pending", "Choose an option or Dismiss to continue."],
 };
@@ -548,10 +587,7 @@ export function PendingComposer({ kind }) {
   const mic = dictationAvailable.value;
   const [hint, reason] = PENDING[kind];
   return html`
-    <div class="composer paused">
-      <div class="cbwrap">
-        <button class="cbtn" aria-label=${mic ? "Dictate" : "Composer actions"} disabled>${mic ? CB_ICONS.mic : "＋"}</button>
-      </div>
+    <div class="composerwrap"><div class="composer paused">
       <div class="field" role="textbox" aria-label="Message" aria-disabled="true" aria-description=${reason}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
           <rect x="5" y="10.3" width="14" height="10.6" rx="2.6" />
@@ -559,39 +595,9 @@ export function PendingComposer({ kind }) {
         </svg>
         <span class=${draft ? "saved" : "hint"}>${draft || hint}</span>
       </div>
-      <button class="send" aria-label="Send" disabled>↑</button>
-    </div>
+      <div class="cbwrap">
+        <button class="cbtn" aria-label=${mic ? "Dictate" : "Composer actions"} disabled>${mic ? CB_ICONS.mic : "＋"}</button>
+      </div>
+    </div></div>
   `;
-}
-
-// "use" shows unless the bridge says a copy can't stand in for the draft (`macOnly`), or the merge
-// would mix prose with a shell command: then it waits for an empty composer. A stash alone gets a
-// notice, since the next send cuts it and its text isn't on screen.
-/** @param {{ draft: import("../../types").MacDraft | null, typed: boolean, bash: boolean, onUse: () => void }} props */
-function MacDraftRow({ draft, typed, bash, onUse }) {
-  const [open, setOpen] = useState(false);
-  if (!draft || (!draft.text && !draft.stashed)) return null;
-  if (!draft.text) {
-    return html`<div class="macdraft">
-      <span class="macdraft-tag">mac</span>
-      <div class="macdraft-text">draft stashed · your next send cuts it</div>
-    </div>`;
-  }
-  return html`<div class=${"macdraft" + (open ? " open" : "")} onClick=${() => setOpen(!open)}>
-    <span class="macdraft-tag">mac</span>
-    <div class="macdraft-text">${draft.shell ? html`<span class="macdraft-bang">!</span> ${draft.text}` : draft.text}</div>
-    ${
-      draft.macOnly
-        ? html`<span class="macdraft-why">Mac only</span>`
-        : !(typed && (draft.shell || bash)) &&
-          html`<button
-          class="macdraft-use"
-          onClick=${(/** @type {Event} */ e) => {
-            e.stopPropagation();
-            setOpen(false);
-            onUse();
-          }}
-        >use</button>`
-    }
-  </div>`;
 }

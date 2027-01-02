@@ -10,7 +10,6 @@ import {
   shellModeInput,
   stashPresent,
 } from "./input-box";
-import { parseMacDraft } from "./send-message";
 import { RULE, box, screen } from "../../test/helpers/claude-screen";
 import { fixture } from "../../test/helpers/fixture";
 
@@ -66,11 +65,9 @@ test("a box Claude scrolls: its rows in view count as part of a longer draft", (
   expect(inputBox(middle)).toEqual({ row: 1, rows: 2, above: 12, below: 13 });
   expect(inputBox(start)).toEqual({ row: 1, rows: 2, above: 0, below: 25 });
   for (const box of [end, middle, start]) expect(inputPending(box.join("\n"))).toBe(true);
-  // The phone can't "use" what it sees only part of.
-  expect(parseMacDraft(end.join("\n"))).toEqual({ text: "draft 60\n\ndraft 61", stashed: false, shell: false, macOnly: true });
+  expect(draftText(end.join("\n"))).toBe("draft 60\n\ndraft 61");
   expect(inputCursor(middle.join("\n").replace("draft 13", "draft 1\x1b[7m3\x1b[0m"))).toEqual({ row: 13, rows: 27 });
   const shell = [`─── ↑ 5 more ${RULE}`, "!\u00a0echo 5", "  echo 6", RULE, footer, SHELL_HINT].join("\n");
-  expect(parseMacDraft(shell)).toMatchObject({ shell: true, macOnly: true });
   expect(inputPending(shell)).toBe(false);
   // A send typed onto this would submit the hidden draft with it.
   expect(inputPending([`─── ↑ 7 more ${RULE}`, "", "", "", RULE, footer].join("\n"))).toBe(true);

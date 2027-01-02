@@ -68,7 +68,7 @@ const group = (name: string, at: number) => {
   return g;
 };
 
-/** A note's first sentence: what portkey's live row has to show. */
+/** In characters. */
 const firstSentence = (note: string) => (note.trim().split(/(?<=[.!?])\s/)[0] ?? "").length;
 
 type Exchange = ReturnType<typeof exchanges>[number];

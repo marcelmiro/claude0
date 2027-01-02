@@ -1,4 +1,3 @@
-// The `home` helper comes first: it puts PENDING_DIR, DECISIONS_DIR and EVENTS_DIR under a temp HOME.
 import "../../test/helpers/home";
 import { describe, test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";

@@ -162,7 +162,7 @@ export interface TmuxKeys {
 
 /**
  * "host" owns tmux, the sessions, the daemon, the bridge and the inbox; "client" is a terminal
- * attaching to a remote host; "local" (the default) is both on one machine.
+ * attaching to a remote host; "local" is both on one machine.
  */
 export type DeploymentRole = "local" | "host" | "client";
 
@@ -226,6 +226,8 @@ export interface HookEvent {
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
   context_window?: { context_window_size?: number }; // tool, Stop and SubagentStop events
+  model?: string; // the same events: the full id, "claude-opus-5-6"
+  effort?: { level?: string }; // the same events
   notification_type?: "permission_prompt" | "idle_prompt";
   prompt?: string; // UserPromptSubmit
   prompt_id?: string; // UserPromptSubmit: one per turn
@@ -295,6 +297,7 @@ export interface TranscriptRecord {
     role?: string;
     content?: RecordContent;
     usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+    stop_reason?: string | null;
   };
   // user records:
   /** The summary Claude writes after a compaction. */
@@ -515,6 +518,8 @@ export interface TranscriptTurn<Input = ToolInput> {
    * one's number onto the rest. Absent on older transcripts.
    */
   turnIndex?: number;
+  /** The words Claude ended its turn with (`stop_reason` "end_turn"). A Stop hook can still send it on. */
+  closing?: true;
 }
 
 type OptionalKeys<T> = {
@@ -600,6 +605,8 @@ export interface SessionTranscript {
   pendingScripts?: BackgroundTask[];
   /** Completed or stopped, newest first. */
   endedWorkflows?: BackgroundTask[];
+  /** The images of the reports its replies link to, by report id: a figure has its height from the first frame. */
+  reports?: Record<string, ReportImage[]>;
   /**
    * Sent while the session was mid-turn and not yet consumed. They are not turns yet, so without this
    * a second send in a row is invisible until Claude picks it up.
@@ -608,8 +615,8 @@ export interface SessionTranscript {
   /** The newest typed prompt (ISO): the boundary between subagents shown as fresh reports and older, collapsed ones. */
   lastPromptAt?: string;
   /**
-   * Opaque (`combinedRev`): changes on any JSONL write, a rewind's new branch included, and when the
-   * live process changes (a resume). The phone drops its optimistic rewind view once it differs.
+   * Opaque (`combinedRev`): changes on any JSONL write, a rewind's new branch included, when the
+   * live process changes (a resume) and when a message is taken back.
    */
   rev?: string;
 }
@@ -619,7 +626,7 @@ export interface SubagentSummary {
   agentId: string;
   agentType: string;
   description: string;
-  /** `stopped`: the user interrupted it, or (phone-side only) its session's process is gone. */
+  /** `stopped`: interrupted, dead on an API error, or (phone-side only) its session's process is gone. */
   status: "done" | "running" | "stopped";
   spawnDepth?: number;
   /** When a done or stopped agent's jsonl last grew (mtime, ISO). */
@@ -632,22 +639,16 @@ export interface ContextUsage {
   tokens: number; // input + cache_creation + cache_read of the last assistant turn; a newer compaction's postTokens
 }
 
-/** Scraped from the Claude pane. */
+/** Scraped from the Claude pane; the model and effort come from the hook log when it doesn't show them. */
 export interface PaneStatusline {
   statusline?: string; // the user's custom statusline text (tokens • branch • model (effort))
   mode?: string; // e.g. "⏵⏵ auto mode on", "⏸ plan mode on"
-  model?: string; // current model as an arg key (opus/sonnet/…), parsed from the statusline
-  effort?: string; // current reasoning effort (low/…/ultracode), when the statusline renders it
+  model?: string; // current model as an arg key (opus/sonnet/…), or an older Opus's full id
+  effort?: string; // current reasoning effort (low/…/ultracode)
 }
 
-/**
- * What the pane's input box holds: a draft's text ("" for none), Claude's stash, and whether the
- * text sits on a shell-mode prompt. `macOnly`: the phone can't send it and have prepareInput cut it.
- */
-export type MacDraft = { text: string; stashed: boolean; shell: boolean; macOnly: boolean };
-
-/** `cursor` is the selected option's index, -1 for none. `clipped`: its top is off the pane (a permission prompt taller than it). */
-export type PaneDialog = { text: string[]; options: string[]; cursor: number; clipped?: true };
+/** `cursor` is the selected option's index, -1 for none. `clipped`: its top is off the pane (a permission prompt taller than it). `switchTo`: the model it asks to switch to, set by the bridge for its card. */
+export type PaneDialog = { text: string[]; options: string[]; cursor: number; clipped?: true; switchTo?: string };
 
 export type BackgroundTaskKind = "script" | "agent" | "workflow";
 
@@ -690,8 +691,6 @@ export interface WorkflowProgress {
   /** Phase of the most recently started agent; absent for a script without phases. */
   phase?: string;
   done: number;
-  /** When an agent last finished (epoch ms), or the run's launch while none has. */
-  lastAt: number;
   /** Agents the script has asked for so far, read off Claude Code's screen (`screenTotal`); absent when the read fails. */
   total?: number;
 }
@@ -722,12 +721,16 @@ export interface InboxRowMeta {
   section: Section;
   /**
    * The age the row displays: effectiveSince, archivedAt for done rows, the park time for parked
-   * rows, the script handover for script-waiting running rows. The sidebar ages and sorts by the same
+   * rows, the script handover for script-waiting running rows. The sidebar ages by the same
    * anchors, so the two surfaces show the same number.
    */
   since: number;
+  /** When it went to Running, its place there (`InboxSession.runFrom`); kept through a question or an approval. */
+  runFrom?: number;
   /** Snoozed-and-not-yet-due rows only. */
   wakeAt?: number;
+  /** What a snoozed session is sent when it wakes, if it set one: an Undo has to give it back. */
+  wakePrompt?: string;
   /** Blocked rows only; may be empty. */
   note?: string;
   /** The ⏰ woke mark (`showsWokeMark`). */
@@ -767,6 +770,8 @@ export interface SessionRow {
   background?: BackgroundLead;
   /** Absent: the inbox store files it into no section, and it never renders on Home. */
   inbox?: InboxRowMeta;
+  /** In the row and not a request of its own: words that came after the rows pushed the ones below down. */
+  ask?: SessionAsk;
 }
 
 export type TierKey = "uncommitted" | "unpushed" | "pushed";
@@ -814,7 +819,6 @@ export type ApprovalCard = PendingApproval & { snooze?: { until: number; reason:
 export interface TranscriptPayload extends SessionTranscript, PaneStatusline {
   approval: ApprovalCard | null;
   dialog: PaneDialog | null;
-  macDraft: MacDraft | null;
   /** Shipped only while a compaction runs; omitted means cleared. */
   compacting?: true;
   compactingSince?: string;
@@ -824,9 +828,20 @@ export interface TranscriptPayload extends SessionTranscript, PaneStatusline {
   contextWindow?: number;
   /** A `?tail=` cut: the newest turns only, and no `rev`. */
   partial?: true;
+  /** What these turns are, for the client to send back when it asks again (`marksOf`, bridge/stream.ts). */
+  marks?: string;
+  bulk?: BulkHashes;
 }
 
-/** What can change without the transcript file changing. Both transcript answers carry it whole, and an omitted field means cleared. */
+/**
+ * The fields that are large on some sessions (160KB of agents, 9KB of report images) and seldom change, each
+ * with a hash the client sends back. In an append or an `unchanged` answer, one the client holds as it is
+ * comes as its hash alone. One with no hash is cleared.
+ */
+export type BulkField = "subagents" | "reports";
+export type BulkHashes = Partial<Record<BulkField, string>>;
+
+/** What can change without the transcript file changing. Every transcript answer carries it whole, and an omitted field means cleared. */
 export type TranscriptLive = PaneStatusline &
   Pick<
     TranscriptPayload,
@@ -836,7 +851,6 @@ export type TranscriptLive = PaneStatusline &
     | "pendingScripts"
     | "approval"
     | "dialog"
-    | "macDraft"
     | "compacting"
     | "compactingSince"
     | "autoCompactWindow"
@@ -844,16 +858,16 @@ export type TranscriptLive = PaneStatusline &
   >;
 
 /** A `?rev=` GET whose transcript hasn't changed: the live fields, to merge over the held copy. */
-export type TranscriptUnchanged = { unchanged: true; rev: string; subagents: SubagentSummary[] } & TranscriptLive;
+export type TranscriptUnchanged = { unchanged: true; rev: string; subagents?: SubagentSummary[]; bulk: BulkHashes } & TranscriptLive;
 
-/** The turns after `fromIndex` of the revision `baseRev`, which the client holds. */
+/** The turns from `fromIndex` on, over the revision `baseRev`, which the client holds. */
 interface TranscriptAppendCut {
   baseRev: string;
   fromIndex: number;
   newTurns: SlimTurn[];
 }
 
-/** A `?rev=…&delta=1` GET whose rev the bridge still remembers: the payload with its turns as an append. */
+/** A `?rev=…&marks=…` GET that still fits: the payload with its turns as an append. */
 export type TranscriptAppend = Omit<TranscriptPayload, "turns"> & { append: TranscriptAppendCut };
 
 export type TranscriptResponse = TranscriptPayload | TranscriptUnchanged | TranscriptAppend;
@@ -870,7 +884,7 @@ export interface ReportImages {
   images: ReportImage[];
 }
 
-/** `GET /reports/:id`. `prompt` and `reply` carry the link, and are absent once the transcript no longer holds them. */
+/** `GET /reports/:id`. `reply` carries the link and `prompt` is what it answers; both are absent once the transcript no longer holds them. */
 export interface ReportResponse extends ReportImages {
   origin: string;
   prompt?: string;
@@ -898,9 +912,16 @@ export type TranscriptEvent =
       payload: Omit<TranscriptPayload, "turns">;
     };
 
+/** What changed in the list since this connection's last `sessions` frame. `order` holds every id, and comes only when it isn't as it was. */
+export interface SessionsChange {
+  rows: SessionRow[];
+  order?: string[];
+  inboxStale: boolean;
+}
+
 /** One `data:` frame of the event stream: `seq` numbers the connection's frames, `computedAt` is when the body was computed. */
 export type StreamFrame = { seq: number; computedAt: number } & (
-  { type: "sessions"; payload: SessionsPayload } | ({ type: "transcript" } & TranscriptEvent)
+  { type: "sessions"; payload: SessionsPayload } | ({ type: "sessions" } & SessionsChange) | ({ type: "transcript" } & TranscriptEvent)
 );
 
 /** The request guard's 403 (`bridge/request-guard.ts`). */
@@ -931,18 +952,14 @@ type SendRefusalCode =
   | "no-transcript"
   | "resume-failed"
   | "shell-clear-failed"
-  | "draft-stash-failed"
   | "clear-failed"
   | "notification-clear-failed"
   | "agent-list-focused"
-  | "draft-present"
   | "draft-clear-failed"
-  | "stash-cut-failed"
   | "no-input-box"
   | "not-typed"
   | "no-dialog"
   | "stale-dialog"
-  | "stash-occupied"
   | "still-running";
 
 export type AnswerRefusalCode = "no-question" | "stale-question" | "bad-selection" | "no-pane" | "not-presented";
@@ -983,8 +1000,6 @@ export interface Refusal<R extends RefusalCode = RefusalCode> {
 
 export type GuardRefusal = Refusal<GuardRefusalCode>;
 
-export type ShellRefusal = Refusal<"busy" | AnyRouteRefusalCode>;
-
 /** A sentence portkey shows as it is, not a code (`decideHandoff`, core/handoff.ts). */
 export type HandoffRefusalText =
   | "This handoff is no longer pending."
@@ -999,12 +1014,10 @@ export type HandoffRefusalText =
 export interface ActionReply<R extends RefusalCode | HandoffRefusalText = RefusalCode | HandoffRefusalText> {
   ok: boolean;
   reason?: R;
-  /** The session to open: `/sessions/new`, `/fork`, `/restore`, an approved `/handoff`. */
+  /** The session to open: `/sessions/new`, `/fork`, an approved `/handoff`. */
   sessionId?: string;
   /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`). */
   queued?: boolean;
-  /** A held stash popped back into the box after the submit and couldn't be stashed again. */
-  restashFailed?: boolean;
   /** `/snooze`: the resolved wake. */
   wakeAt?: number;
   /** `/config`: Claude's verbatim confirmation line, and whether a dialog came up. */
@@ -1024,10 +1037,7 @@ export type EscapeOutcome = { outcome: "queued" | "kept" } | { outcome: "reverte
 export type InterruptReply = { ok: true; stopped: EscapeOutcome } | Refusal<"no-pane" | "still-running" | AnyRouteRefusalCode>;
 
 /** `reason` is set only on failure, which can come after some keys went in (`no-confirm`). */
-export type SendResult<R extends SendRefusalCode = SendRefusalCode> = Pick<
-  ActionReply<R>,
-  "ok" | "reason" | "sessionId" | "queued" | "restashFailed"
->;
+export type SendResult<R extends SendRefusalCode = SendRefusalCode> = Pick<ActionReply<R>, "ok" | "reason" | "sessionId" | "queued">;
 
 export type AnswerReply = ActionReply<AnswerRefusalCode | AnyRouteRefusalCode>;
 
@@ -1039,7 +1049,7 @@ export interface RepoEntry {
   path: string;
   branch: string;
   isWorktree: boolean;
-  /** Rank among recently used repos (0 = newest); absent for worktrees and unused repos. */
+  /** Rank among recently used repos (0 = most used); absent for worktrees and unused repos. */
   recent?: number;
   head?: string;
   committedAt?: number;
@@ -1097,29 +1107,17 @@ export interface PushSubscribed {
   subscribed: boolean;
 }
 
-/** Session id → when the bridge pushed it to this device (ms). Reading it deletes it. */
+/** What a device has on its lock screen: from the worker right after a push for `session`, from a page (`""`) as it opens. */
+export interface PushShown {
+  session: string;
+  /** Each notification's tag, `<session id>|<when shown>`. */
+  shown: string[];
+  error?: string;
+}
+
+/** Session id → when it was pushed to this device (ms). Reading it deletes it. */
 export interface PushRecent {
   pushes: Record<string, number>;
-}
-
-export interface ShellRun {
-  command: string;
-  exit: number | null; // null = killed (timeout or output cap)
-  stdout: string;
-  stderr: string;
-  ms: number;
-  truncated: boolean;
-  at: number; // epoch ms, when the run finished
-}
-
-/** Oldest first. */
-export interface ShellScrollback {
-  runs: ShellRun[];
-}
-
-export interface ShellRunReply {
-  ok: true;
-  run: ShellRun;
 }
 
 /** `git diff --name-status` letters: A(dded), M(odified), D(eleted), R(enamed), T(ype), and git's rarer C, U, X, B. */
@@ -1145,7 +1143,6 @@ export interface ChangedFile {
   add: number;
   del: number;
   binary: boolean;
-  untracked?: true; // not in git at all: on the default branch the phone card counts these apart
 }
 
 export interface ChangeTier {
@@ -1164,8 +1161,6 @@ export interface BranchChanges {
   base: string;
   files: ChangedFile[];
   tiers?: ChangeTier[];
-  pushed?: boolean;
-  unpushedCount?: number;
 }
 
 export type PullRequestInfo =
@@ -1183,8 +1178,6 @@ export type PullRequestInfo =
       url: string;
       /** GitHub's, when it has one: APPROVED / CHANGES_REQUESTED / … */
       reviewDecision?: string;
-      /** A check on the head commit failed (a cancelled run doesn't count: superseded runs cancel). */
-      failing: boolean;
       /** The merge-base diff GitHub shows, not the local worktree's. */
       add: number;
       del: number;
@@ -1197,13 +1190,36 @@ export interface SessionPr {
   title: string;
   url: string;
   state: "open" | "draft" | "merged" | "closed";
-  failing: boolean;
   changesRequested: boolean;
 }
 
-export interface SessionPrs {
-  /** The session's own repo (`owner/repo`), "" when unknown. */
+/** What a session's last reply wants: a question for the owner, finished, or neither. */
+export interface SessionAsk {
+  kind: "ask" | "done" | "note";
+  text: string;
+}
+
+/** What became of a message the phone got no answer about (`GET /send`). */
+export interface SendReceipt {
+  /** `unknown`: this bridge never got it. `unsure`: it broke off while working on it. */
+  state: "busy" | "sent" | "refused" | "unsure" | "unknown";
+  reason?: string;
+  /** How long the bridge has been up: an older message may have reached the one before it. */
+  upMs: number;
+}
+
+/** `GET /pr-read?repo=&number=`: how big a pull request is, and whether it conflicts. */
+export interface PrRead {
   repo: string;
+  number: number;
+  add: number;
+  del: number;
+  conflicts: boolean;
+  /** ISO time */
+  createdAt: string;
+}
+
+export interface SessionPrs {
   /** The measured checkout's branch state. */
   branch: PullRequestInfo;
   /** The measured checkout's PR first, then open/draft, then merged/closed, each newest first. */
@@ -1226,10 +1242,6 @@ export interface PushSubscribeRequest {
   subscription: { endpoint: string; keys?: { p256dh?: string; auth?: string } };
 }
 
-export interface ShellRequest {
-  command: string;
-}
-
 /** The phone mints `sessionId`, so a launch whose response was lost is still found by it. */
 export interface NewSessionRequest {
   path: string;
@@ -1241,20 +1253,22 @@ export interface NewSessionRequest {
 export interface StreamOpenRequest {
   sessionId: string | null;
   rev: string | null;
+  marks?: string;
+  bulk?: string;
 }
 
-/** How long ago, in ms, someone last touched, typed or scrolled on this device. */
+/** How long ago, in ms, someone last touched, typed, scrolled or moved the mouse on this device. */
 export interface DeviceUseRequest {
   ago: number;
   /** A phone goes where its owner does: an alert ignored elsewhere is passed on to it. */
   phone: boolean;
 }
 
-/** The phone's queued failures and timed waits (shared/net-trace.js), logged as they are; the bridge reads only `kind`. */
+/** The phone's queued failures and timed waits (shared/net-trace.js) and opened search results, logged as they are; the bridge reads only `kind`. */
 export type NetTraceRequest = Record<string, unknown>[];
 
 /** The screen on top (`screenOnTop`, bridge/public/state.js). */
-export type ClientScreen = "session" | "shell" | "new-session" | "history" | "home";
+export type ClientScreen = "session" | "new-session" | "history" | "home";
 
 /** Uncaught on the phone (bridge/public/crash.js). */
 export interface ClientError {
@@ -1277,9 +1291,11 @@ export interface ClientErrorRequest {
   errors: ClientError[];
 }
 
-/** `trace`: whether the host's debug.log exists, so the phone sends its caught errors. */
 export interface StreamPing {
+  /** Whether the host's debug.log exists, so the phone sends its caught errors. */
   trace: boolean;
+  /** What the bridge serves now (`shellBuild`), so a page left open learns of an update. */
+  build: string;
 }
 
 /** An error one of portkey's own catches swallowed on purpose (docs/portkey.md § Caught errors). */
@@ -1339,9 +1355,10 @@ export type DialogChoice = { option: number; label: string } | { dismiss: true }
 /** `text`: the dialog lines the card showed, so the bridge can refuse a tap from a stale card. */
 type DialogRequest = DialogChoice & { text?: string[] };
 
-/** Rewind to before the message `upCount` prompts up, whose text must match `text`. */
+/** Rewind to before the message `upCount` prompts up, whose text must match `text`. `at`: its record's timestamp. */
 export interface RewindRequest {
   upCount: number;
+  at: string;
   text: string;
   mode: "conversation" | "both";
 }
@@ -1349,7 +1366,8 @@ export interface RewindRequest {
 /** Without attachments: those go as multipart form data. */
 interface MessageRequest {
   text: string;
-  usedDraft?: string;
+  /** The page showed the session closed: resume it first. Without it a closed session refuses `no-pane`. */
+  restore?: boolean;
 }
 
 /** One entry per question: an option index, or sorted indices for a multi-select. */
@@ -1367,7 +1385,7 @@ interface ClarifyRequest {
 /** `WAKE_PRESETS` (core/inbox-model.ts) lists every one at runtime. */
 export type WakePreset = "1h" | "4h" | "tomorrow" | "3d" | "7d";
 
-/** The phone sends a `preset`; an agent snoozing itself sends `until` (epoch ms or ISO) and the `prompt` it resumes with. */
+/** The phone sends a `preset`, or on an Undo the `until` and `prompt` it had; an agent snoozing itself sends `until` (epoch ms or ISO) and the `prompt` it resumes with. */
 interface SnoozeRequest {
   preset?: WakePreset;
   until?: number | string;
@@ -1379,7 +1397,7 @@ interface BlockRequest {
 }
 
 /** `MODEL_ARGS` (core/model-effort.ts) lists every one at runtime. */
-export type ModelArg = "default" | "opus[1m]" | "fable" | "sonnet" | "haiku";
+export type ModelArg = "opus[1m]" | "fable" | "sonnet" | "haiku";
 /** `EFFORT_ARGS` (core/model-effort.ts) lists every one at runtime. */
 export type EffortArg = "low" | "medium" | "high" | "xhigh" | "max" | "ultracode";
 
@@ -1407,11 +1425,11 @@ export interface SessionVerbBodies {
   archive: NoArgs;
   unpark: NoArgs;
   unarchive: NoArgs;
-  restore: NoArgs;
   fork: NoArgs;
   interrupt: NoArgs;
   read: NoArgs;
-  "clear-input": NoArgs;
+  /** `at`: the record's timestamp of the prompt the Stop returned. */
+  "clear-input": { at: string };
 }
 
 export type SessionVerb = keyof SessionVerbBodies;
@@ -1426,13 +1444,13 @@ export type SessionVerbReply<V extends SessionVerb> = V extends "answer"
         ? InterruptReply
         : ActionReply;
 
-/** Every other POST portkey waits on: portkey's `post` and the bridge's `ROUTES` both take their paths from here. */
+/** Every other POST sent through portkey's `post`: it and the bridge's `ROUTES` both take their paths from here. */
 export interface BridgePosts {
   "/sessions/new": { body: NewSessionRequest; reply: ActionReply };
   "/stream/open": { body: StreamOpenRequest; reply: ActionReply };
   "/device/use": { body: DeviceUseRequest; reply: ActionReply };
   "/push/subscribe": { body: PushSubscribeRequest; reply: ActionReply };
-  "/shell": { body: ShellRequest; reply: ShellRunReply | ShellRefusal };
+  "/push/shown": { body: PushShown; reply: ActionReply };
   "/dictation/outcome": { body: DictationOutcomeRequest; reply: DictationOutcome | Refusal };
   "/dictation/forget": { body: DictationForgetRequest; reply: ActionReply };
   "/dictation/clean": { body: DictationCleanRequest; reply: DictationCleanup | Refusal };

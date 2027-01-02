@@ -5,7 +5,7 @@ Status: accepted
 
 ## Context
 
-The bridge's command-running routes (`/message`, `/shell`, `/decision`, …) were gated by
+The bridge's command-running routes (`/message`, `/decision`, …) were gated by
 a static token: pasted into each install, exchanged at `POST /auth` for a host-scoped
 `SameSite=Strict` cookie. Its real job was never "other tailnet devices" (the tailnet has
 one user) but hostile pages in that user's browsers. It also left a bearer secret that

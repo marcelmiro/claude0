@@ -1,11 +1,12 @@
-/** What was sent from the phone, or waits in Claude's queue, and isn't a turn in the thread yet. */
+/** What was sent from Portkey, or waits in Claude's queue, and isn't a turn in the thread yet. */
 import { isCompactCommand, landedSends, sendKey, withBangPrefix } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { html } from "./markup.js";
 import { lightbox, pendingImageSends, pendingSends, sendOrder, sentBangs } from "./state.js";
 import { bangKey, commandBody, isSlashCommand, sendLanded } from "./transcript.js";
+import { Attached } from "./images.js";
 import { lpProps, lpStartCopyOnly } from "./press.js";
-import { RunningTag, SendingTag } from "./waiting.js";
+import { QueuedTag, RunningTag } from "./waiting.js";
 
 const caption = (/** @type {string} */ text) => stripAttachmentPrefix(text).trim();
 const captionKey = (/** @type {string} */ text) => sendKey(caption(text));
@@ -39,6 +40,17 @@ export function outgoingSends(t, status, turns) {
     queued: queuedShown,
     texts: pendingSends.value.filter((p) => p !== compact && !hasLanded(bangKey(p.text), p.after)),
     images: imageSends,
+    /** The oldest the bridge hasn't confirmed. */
+    unconfirmed:
+      pendingSends.value.find(
+        (p) => p !== compact && !p.queued && !p.deliveredAt && p.ackMs == null && !hasLanded(bangKey(p.text), p.after),
+      ) ??
+      imageSends.find((e) => !queuedCaptions.has(captionKey(e.text))) ??
+      null,
+    /** When the exchange began that one of these opens; null while none does. */
+    opensAt:
+      [...pendingSends.value.filter((p) => p !== compact && !hasLanded(bangKey(p.text), p.after)), ...imageSends].find((p) => p.fresh)
+        ?.sentAt ?? null,
     /** A `/compact` on its way: the thread's compaction row stands for it. */
     compact,
     /** The attachment send with this text waits in Claude's queue. @param {string} text */
@@ -65,7 +77,7 @@ export function Outgoing({ sends }) {
             ...${lpProps(lpStartCopyOnly(text))}
           >
             <span class="glyph">!</span>${text.trim().slice(1)}
-            <div class="queuedtag">queued</div>
+            <${QueuedTag} command />
           </div>`
           : html`<div
             class="bubble user queued"
@@ -73,35 +85,27 @@ export function Outgoing({ sends }) {
             ...${lpProps(lpStartCopyOnly(text))}
           >
             ${isSlashCommand(text) ? commandBody(text) : text}
-            <div class="queuedtag">queued</div>
+            <${QueuedTag} />
           </div>`,
       })),
-      ...sends.texts.map(({ text, queued, deliveredAt, sentAt, ackMs }, i) => ({
+      ...sends.texts.map(({ text, queued, deliveredAt, ackMs, fresh }, i) => ({
         at: sendOrder.get(bangKey(text)) || Infinity,
         el:
           // `deliveredAt`: running. `ackMs`: the bridge confirmed the prompt reached the pane.
           text.trim().startsWith("!")
             ? html`<div
-              class=${`bang-cmd ${queued ? "queued" : deliveredAt ? "running" : "pending"}`}
+              class=${`bang-cmd ${deliveredAt && !queued ? "running" : queued || !fresh ? "queued" : "pending"}`}
               key=${`p${i}`}
               ...${lpProps(lpStartCopyOnly(text))}
             >
               <span class="glyph">!</span>${text.trim().slice(1)}
-              ${
-                queued
-                  ? html`<div class="queuedtag">queued</div>`
-                  : deliveredAt
-                    ? html`<${RunningTag} since=${deliveredAt} />`
-                    : html`<${SendingTag} since=${sentAt} />`
-              }
+              ${deliveredAt && !queued ? html`<${RunningTag} since=${deliveredAt} />` : html`<${QueuedTag} command starting=${fresh} />`}
             </div>`
             : html`<div
-              class=${`bubble user ${queued ? "queued" : deliveredAt || ackMs != null ? "" : "pending"}`}
+              class=${`bubble user ${queued || (!fresh && !deliveredAt) ? "queued" : deliveredAt || ackMs != null ? "" : "pending"}`}
               key=${`p${i}`}
               ...${lpProps(lpStartCopyOnly(text))}
-            >${isSlashCommand(text) ? commandBody(text) : text}${
-              queued ? html`<div class="queuedtag">queued</div>` : !deliveredAt && ackMs == null && html`<${SendingTag} since=${sentAt} />`
-            }</div>`,
+            >${isSlashCommand(text) ? commandBody(text) : text}${(queued || (!fresh && !deliveredAt)) && html`<${QueuedTag} />`}</div>`,
       })),
     ]
       .sort((x, y) => x.at - y.at)
@@ -110,15 +114,17 @@ export function Outgoing({ sends }) {
       // Laid out like the landed turn (Turn).
       (entry, i) => {
         const words = caption(entry.text);
-        const isQueued = sends.captionQueued(entry.text);
-        const tag = isQueued ? html`<div class="queuedtag">queued</div>` : html`<${SendingTag} />`;
+        const isQueued = sends.captionQueued(entry.text) || !entry.fresh;
+        const tag = isQueued && html`<${QueuedTag} />`;
         return html`<div class=${`turn ${isQueued ? "" : "sending"}`} key=${`pi${i}`}>
-          ${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = { src: u })} /></div>`)}
-          ${(entry.files || []).map((n) => html`<div class="imgmark" key=${n}>📎 ${n}</div>`)}
+          <${Attached}
+            images=${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = { src: u })} /></div>`)}
+            files=${entry.files || []}
+          />
           ${
             words
               ? html`<div class=${`bubble user ${isQueued ? "queued" : ""}`} ...${lpProps(lpStartCopyOnly(entry.text))}>${words}${tag}</div>`
-              : html`<div class=${isQueued ? "queued" : ""}>${tag}</div>`
+              : tag && html`<div class="queued">${tag}</div>`
           }
         </div>`;
       },

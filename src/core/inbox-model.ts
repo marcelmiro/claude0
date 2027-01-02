@@ -7,11 +7,11 @@ import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 import type { EditScan } from "./edit-dir";
 
 type Disposition =
-  | { kind: "snoozed"; until: number; at: number } // until: epoch ms
+  | { kind: "snoozed"; until: number; at: number; prompt?: string } // until: epoch ms; prompt: what it is sent then
   | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
 
 // Colors go by link order, so re-sorting the rows doesn't change them. Hues stay clear of the
-// status colors (peach waiting, mint running, red pending): a group mark must never read as a status.
+// status colors (peach, mint, red): a group mark must never read as a status.
 const groupColors = ["#91BFFF", "#ED9FE2", "#BBABFF", "#9DB2D1"];
 
 export function sessionGroups(
@@ -65,7 +65,7 @@ export interface InboxSession {
   since: number;
   disposition?: Disposition;
   archivedAt?: number;
-  /** The current turn is a wake prompt's run (`isWakePromptRun`) — set until the next run starts. */
+  /** A wake prompt's run (`isWakePromptRun`) brought it back, and the user hasn't replied since. */
   fromSnooze?: boolean;
   /** Only on rows backed by a live pane. */
   real?: { paneId: string; target: string; status: "running" | "waiting" | "ready" };
@@ -76,9 +76,14 @@ export interface InboxSession {
   script?: boolean;
   /** The monitor's attention flag (⚡). */
   unread?: boolean;
+  /** That flag before the monitor raised it (`attentionNow`). */
+  unreadAhead?: boolean;
   /** When the script wait began, only while it's live; a Running ⏳ row ages from it. */
   scriptSince?: number;
-  /** When the current run began — carried through a waiting stretch, so an approval resumes the run's age. */
+  /**
+   * When the session went to Running, which is its place there. Kept while it runs, whatever restarts its age, and
+   * through a question or an approval, so its answer takes the row back to where it stood.
+   */
   runFrom?: number;
   /**
    * PR of the checkout the session last edited in; no `number` = no PR. `branch` is set only
@@ -130,6 +135,7 @@ export function parseInboxSession(text: string): SnapshotRow | null {
     branch: str(v.branch),
     script: bool(v.script),
     unread: bool(v.unread),
+    unreadAhead: bool(v.unreadAhead),
     scriptSince: num(v.scriptSince),
     runFrom: num(v.runFrom),
     pr:
@@ -145,44 +151,12 @@ export function parseInboxSession(text: string): SnapshotRow | null {
   return row;
 }
 
-// Local, not UTC: with ISO dates a one-day `t` snooze pressed at 00:30 CEST (still yesterday in
-// UTC) wakes at 8AM the same morning.
-function localYMD(t: number): string {
-  const dt = new Date(t);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-}
-
-/** By calendar day, never 24h multiples: a clock-change day is 23 or 25 hours long. */
-function addDays(now: number, days: number): string {
-  const dt = new Date(now);
-  dt.setDate(dt.getDate() + days);
-  return localYMD(dt.getTime());
-}
-
-/**
- * `h` and `d` are exact offsets (1d = 24h from now); `t` is 8AM local, n calendar days on, so a
- * snooze for days ends in the morning. Built from calendar parts, not midnight + 8h, so a
- * clock change in between still gives 8AM.
- */
-export function wakeAt(now: number, n: number, unit: "h" | "d" | "t"): number {
-  if (unit === "h") return now + n * 3_600_000;
-  if (unit === "d") return now + n * 86_400_000;
-  const [y, m, d] = addDays(now, n).split("-").map(Number);
-  return new Date(y!, m! - 1, d, 8).getTime();
-}
-
 const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const satisfies readonly WakePreset[];
 // Not dead code: a WakePreset left out above fails to compile here.
 const _WAKE_PRESETS_COMPLETE: Exclude<WakePreset, (typeof WAKE_PRESETS)[number]> extends never ? true : false = true;
 
 export function isWakePreset(x: string): x is WakePreset {
   return WAKE_PRESETS.some((p) => p === x);
-}
-
-export function presetWakeAt(now: number, preset: WakePreset): number {
-  if (preset === "1h") return wakeAt(now, 1, "h");
-  if (preset === "4h") return wakeAt(now, 4, "h");
-  return wakeAt(now, preset === "tomorrow" ? 1 : preset === "3d" ? 3 : 7, "t");
 }
 
 export function snoozeSpan(snoozedAt: number, now: number): string {
@@ -201,7 +175,7 @@ export function wakeBanner(snoozedAt: number, now: number): string {
 
 /** A session's row once its pane is gone, its activity dropped with it: Enter then resumes the session instead of chasing the dead pane. */
 export function withoutPane(s: InboxSession): InboxSession {
-  return { ...s, real: undefined, script: undefined, scriptSince: undefined };
+  return { ...s, real: undefined, script: undefined, scriptSince: undefined, runFrom: undefined };
 }
 
 /** Null = History, off the sidebar. */
@@ -253,8 +227,8 @@ interface InboxSections {
 
 export function deriveSections(sessions: InboxSession[], now: number): InboxSections {
   const by = (sec: Section) => sessions.filter((s) => sectionOf(s, now) === sec);
-  // The anchor the row's age shows.
-  const runningSince = (s: InboxSession) => s.scriptSince ?? s.since;
+  // Not the age it shows: that restarts with a script wait or a prompt typed mid-run, and the row would move.
+  const runningSince = (s: InboxSession) => s.runFrom ?? s.since;
   return {
     needsYou: by("needs-you").sort((a, b) => effectiveSince(a, now) - effectiveSince(b, now)),
     running: by("running").sort((a, b) => runningSince(a) - runningSince(b)),
@@ -288,11 +262,15 @@ export function stripOverlay(s: InboxSession): SnapshotRow {
 
 /**
  * The snapshot's copy of the flag is one discovery tick behind, so the window name would drop
- * ⚡ seconds before the row did. Pane-less rows keep it: they have no pane to key on.
+ * ⚡ seconds before the row did. Only `unreadAhead` counts, and only while the monitor hasn't seen
+ * the row's status yet. Pane-less rows keep it: they have no pane to key on.
  */
-export function overlayAttention(sessions: InboxSession[], flags: Record<string, { needsAttention: boolean }>): void {
+export function overlayAttention(sessions: InboxSession[], flags: Record<string, { needsAttention: boolean; status: string }>): void {
   for (const s of sessions) {
-    if (s.real) s.unread = flags[s.real.paneId]?.needsAttention || undefined;
+    if (!s.real) continue;
+    const seen = flags[s.real.paneId];
+    const answered = s.real.status === "running" && !s.script; // a script's wait reads as running too
+    s.unread = (!!seen && ((seen.needsAttention && !answered) || (s.unreadAhead && seen.status !== s.real.status))) || undefined;
   }
 }
 
@@ -308,7 +286,7 @@ export function composeSessions(store: InboxStore): InboxSession[] {
     if (!s) continue;
     s.disposition =
       d.kind === "snoozed"
-        ? { kind: "snoozed", until: d.until, at: d.createdAt }
+        ? { kind: "snoozed", until: d.until, at: d.createdAt, ...(d.note && { prompt: d.note }) }
         : { kind: "blocked", note: d.note ?? "", at: d.createdAt };
   }
   for (const [id, at] of store.archivedAt()) {

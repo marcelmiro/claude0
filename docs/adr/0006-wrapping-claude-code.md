@@ -1,7 +1,7 @@
 # 6. Wrapping Claude Code: structured channels where they exist, guarded keystrokes where they don't
 
 Date: 2026-07-16 (survey) · re-verified against the code 2026-07-21
-Status: accepted; amended by ADR 8 (2026-07-22) and ADR 19 (2026-08-19); the usage denominator amended 2026-12-21 (hook input's `context_window`, below)
+Status: accepted; amended by ADR 8 (2026-07-22) and ADR 19 (2026-08-19); the usage denominator amended 2026-12-21 (hook input's `context_window`, below); amended 2026-12-24 (the sidebar's new sessions get a dictated id too), 2026-12-30 (the hook-else-keys guard is in one place, `onceAsked` in `core/answers.ts`)
 
 ## Context
 
@@ -64,11 +64,12 @@ gives up the interactive session, and that trade is refused.
   file carries only `kind`, `sessionId`, `status`, `pid`, `updatedAt` — no model, no effort,
   no window size. There is no structured per-session source for effort anywhere, so the
   scrape is irreducible. See [ADR 4](0004-model-effort-switcher-scope.md).
-- **Incremental byte-offset JSONL tailing.** Incompatible with the leaf→root branch
-  reconstruction in `core/transcript.ts` (`parseActiveBranch` walks `parentUuid` upward from
-  the last conversational record): a byte tail would leak turns from branches abandoned by a
-  rewind. The current size+mtime-cached full re-parse is correct and self-heals partial
-  writes.
+- **Showing a thread from a byte-offset tail as it stands.** The conversation is a tree:
+  `core/transcript.ts` (`branchReader`) walks `parentUuid` upward from the last conversational
+  record, and lines appended as they come would leak turns from branches abandoned by a rewind.
+  What is read incrementally is the records, never the branch: each read feeds the tree what the
+  file grew by and walks it again ([ADR 29](0029-transcripts-span-project-dirs.md)). The first look
+  at a long session (`getTranscriptTail`) walks the end of the file the same way.
 
 ### Deliberately kept as-is
 

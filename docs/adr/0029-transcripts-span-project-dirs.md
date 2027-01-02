@@ -1,7 +1,7 @@
 # 29. A session's transcript spans project dirs — readers stitch, never pick one file
 
 Date: 2026-09-01
-Status: accepted; amended 2026-11-18 (`rev` also carries the live process's start, `count:totalSize:maxMtime:liveSince` — see docs/pane-input.md § Interrupts), 2026-12-24 (restoring into the base repo joins the files)
+Status: accepted; amended 2026-11-18 (`rev` also carries the live process's start, `count:totalSize:maxMtime:liveSince` — see docs/pane-input.md § Interrupts), 2026-12-24 (restoring into the base repo joins the files), 2026-12-29 (a read carries on where the last one stopped), 2027-01-01 (`rev` also carries a message taken back, ADR 9)
 
 ## Context
 
@@ -27,8 +27,8 @@ the compaction vanished, even though it was in the same file, fully parseable.
 
 **Stitch, don't pick.** `resolveTranscriptPaths` (core/last-turn.ts) returns every file
 holding the session's records, mtime-ordered oldest→newest; `resolveTranscriptPath`
-stays the newest of those. The transcript read (`readActiveBranchCached`) streams all
-files into one line array — the uuid index then spans the seam and the walk crosses it.
+stays the newest of those. The transcript read (`readTranscript`) feeds all
+files to the same parsers — the uuid index then spans the seam and the walk crosses it.
 All four piggybacked parsers (branch, background tasks, queue replay, context usage) see
 the merged lines: only the newest file was ever appended to, so concatenation IS true
 write order, and the queue replay's delivery reconciliation keeps working across the
@@ -80,8 +80,19 @@ repo's (`recoverWorktreeTranscript`, core/recover.ts). When several files hold t
 are joined there, oldest first, without the lines a later file repeats, and removed only once
 the joined file is in place. Keeping just the newest would delete everything before the last move.
 
+## Reading on, not again
+
+A read keeps its parsers and feeds them only what the files grew by (`scanTranscript`), then walks
+the tree again from the newest leaf, so a rewind or a compaction still shortens the thread. It
+starts over when a file no longer continues what it read (`onlyGrew`: another inode, or other bytes
+before the mark) or when an older file changed. Re-reading everything on each change cost seconds of
+a blocked bridge and gigabytes on a session with many pasted images (487MB, 89% of it base64).
+
+What it keeps per record is its links and its slimmed turn. An image's bytes are never decoded
+(`completeLines`); the read notes where each record with an image is, and
+`readTranscriptImage` goes straight there.
+
 ## Costs accepted
 
-Frozen files are re-streamed whenever the live file changes (no per-file parse cache).
-Bounded by what one large live file already costs per change, and the invalidation
-cadence is unchanged — revisit only if bridge CPU shows it.
+A session's first read after a restart walks its whole files, in 10ms turns so that other requests
+pass. The 24 sessions read last keep their parsers (about 1MB each).

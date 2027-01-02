@@ -1,7 +1,7 @@
 # 39. Portkey threads read as reports; charts come from hinted tables
 
 Date: 2026-12-17
-Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps); amended 2026-12-21 (only the newest reply stays in view; the turns before it fold into one row); amended 2026-12-24 (the session text keeps only rules with a measured effect)
+Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps); amended 2026-12-21 (only the newest reply stays in view; the turns before it fold into one row); amended 2026-12-24 (the session text keeps only rules with a measured effect); amended 2026-12-29 (the Worked row stands over the newest reply, not under it); amended 2027-01-01 (a message sent mid-turn starts an exchange of its own; older reports fold to their first paragraph and closing line)
 
 ## Context
 
@@ -25,31 +25,35 @@ terminal's own screen beside each one (branch `prototype/report-view`):
 
 ## Decision
 
-- **An exchange is the unit.** A human prompt and everything until the next one. Claude
+- **An exchange is the unit.** A message from the user and everything until the next one, also one sent while
+  Claude works: what Claude wrote before it stands above it, so the thread keeps the order things were said in. Claude
   turns that background notices or peer messages start belong to it, not to exchanges of
   their own: a session that fans out work would otherwise read as a column of "Worked 8s"
   rows. Each turn's reply is the trailing run of its text-only assistant turns, rendered as
-  a document: full width, unboxed, with natively selectable text. Only the newest reply
-  stays in view: the turns before it fold into one row under the prompt, since stacked
-  replies left no telling where the latest one started, and the newest is the one that
-  carries the state (29% of exchanges held two or more replies, 14% five or more; 89% of
-  the earlier ones ended `Running:`). A question an earlier reply asked folds with it; the
-  newest reply is told to restate what's still open. An answered question, a `!` command, a
+  a document: full width, unboxed, with natively selectable text. Only the newest
+  stays in view, as it carries the state and is nearly always the one that matters. The turns
+  before it fold into one row, since stacked replies left no telling where the latest one
+  started. The cost: of 155 prompts with two or more replies, the longest was not the newest in
+  44, and is a tap away there. One being read as a newer comes stays. A question a
+  folded reply asked folds with it; the newest reply is told to restate what's still open. An answered question, a `!` command, a
   teammate report and a failed notice stay in view with the turn they belong to, because
-  they're conversation, not work.
-- **One footer row per exchange, under the newest reply.** It folds every turn's tool
-  calls, the notes between them and the routine notices: "Worked 1m · 7 steps". With
-  several replies no single row can sit in time order, so the footer is a total, where a
-  receipt goes. While a turn runs it is the live row, in the same place: the elapsed time,
-  the step count, the running turn's latest note and its call in flight; while it's
-  waiting on you, that note in full. While only background work the exchange started
-  remains, it reads "Waiting on N background tasks".
+  they're conversation, not work; what the user said never folds.
+- **Older reports fold** to their first paragraph and their `Needs you:`, `Running:` or `Done:` line, or, of several replies, to the
+  first paragraph of the one that answered the message; the newest stays
+  whole. Going back through a conversation means finding a place first, and whole reports put one message on a
+  screen. The cost: a tap to read one, and an opening line that misleads now and then (4 of 60 read).
+- **One row per exchange, over the newest reply.** It folds every turn's tool calls, the
+  notes between them and the routine notices: "Worked 1m · 7 steps". It is a total, and
+  stands where the live row stood: while a turn runs that is "Working", the elapsed time and
+  what Claude is running, with the running turn's latest note in full under it, where the
+  reply will land. The work, then the answer, as the thread reads everywhere else. While only
+  background work the exchange started remains, it reads "Waiting on N background tasks".
 - **Turns come from Claude Code's own turn numbers** (`turnPosition.turnIndex` on each
   record that starts one), not from counting notices: several notices delivered together
   start one turn. A compaction's number can't place it (Claude Code stamps the running
   turn's or the one before), so a `/compact` opens an exchange and an autocompaction stays
   inside the prompt's report.
-- **The footer's time and the live timer are active time**: each turn from its first
+- **The Worked row's time and the live timer are active time**: each turn from its first
   record to its last, minus waits on a question or a plan approval. The idle gaps between
   turns count for nothing.
 - **Charts come from hinted GFM tables.** Every Claude session in a tmux pane is told the
@@ -63,14 +67,14 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   rule with no measured effect is dropped (`scripts/reply-shape.ts`). Nested `claude -p`
   runs and claude0's own `claude -p` calls don't get it.
 - The terminal shows a `<!-- chart: … -->` line above a hinted table.
-- Opened, the footer reads as steps: each note leads the calls made after it, so the
+- Opened, the row reads as steps: each note leads the calls made after it, so the
   work reads by what Claude said it was doing, not as a column of identical chips (most
   Bash chips read "cd /home/…"; every Bash call carries a description, which labels it).
 - The tool calls are one tap away, not on screen. Following a run step by step on the
   phone now means opening the live row.
 - An exchange that ends on a tool call, or is interrupted, folds like the rest and has no
   document.
-- Opening the footer shows the work below the answer it led to, like a receipt.
+- Opening the row shows the work above the answer it led to, oldest first.
 - On a transcript older than Claude Code's turn numbers, a notice after Claude has spoken
   starts a turn, and a teammate delivery still opens an exchange of its own.
 - A permission prompt or a phone approval hold counts as work: Claude Code records no

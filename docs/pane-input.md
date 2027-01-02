@@ -10,18 +10,18 @@ Decisions: [ADR 6](adr/0006-wrapping-claude-code.md) (guarded keystrokes),
 [ADR 12](adr/0012-bang-commands.md) (shell mode),
 [ADR 31](adr/0031-dialogs-covering-the-input-box.md) (dialogs).
 
-## Pre-flight (`prepareInput`)
+## Pre-flight (`clearForInput`)
 
 `sendMessage`, `setSessionModelEffort` and `rewindSession` all run it before any key. The
 order matters — each step clears a widget that would swallow the next step's keys:
 
-| #   | Step                                                                      | Function                                                           | Refuses with                                                 |
-| --- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
-| 1   | A framed input box is on screen, no card over it (else ⇒ a dialog)        | `inputBox`                                                         | `no-input-box`                                               |
-| 2   | Hand focus back from the agent list / footer task item                    | `releaseAgentList` (`agentListFocused`, `footerFocused`)           | `agent-list-focused`                                         |
-| 3   | Dismiss background-task notification rows                                 | `clearNotificationRows`                                            | `notification-clear-failed`                                  |
-| 4   | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy) | `shellModeInput`                                                   | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
-| 5   | Classify the input, ghost text dropped                                    | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`, `stash-cut-failed`                         |
+| #   | Step                                                               | Function                                                 | Refuses with                               |
+| --- | ------------------------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------ |
+| 1   | A framed input box is on screen, no card over it (else ⇒ a dialog) | `inputBox`                                               | `no-input-box`                             |
+| 2   | Hand focus back from the agent list / footer task item             | `releaseAgentList` (`agentListFocused`, `footerFocused`) | `agent-list-focused`                       |
+| 3   | Dismiss background-task notification rows                          | `clearNotificationRows`                                  | `notification-clear-failed`                |
+| 4   | Cut what a shell prompt holds, then leave shell mode               | `shellModeInput`, `cutShellInput`                        | `draft-clear-failed`, `shell-clear-failed` |
+| 5   | Cut whatever else is in the box, ghost text ignored                | `flattenStyled`, `inputPending`, `killInput`             | `draft-clear-failed`                       |
 
 After the keys, `boxTookKeys` looks for them in the box before the Enter that submits them, and refuses with
 `not-typed` when they went elsewhere: a screen the pre-flight doesn't know, or a lone `?`, which opens
@@ -29,8 +29,7 @@ Claude's shortcuts.
 
 Claude scrolls a box taller than `height / 2 - 5` rows (15 in a 40-row pane) and counts the hidden rows
 on its rules, `─── ↑ 46 more ───` above and `─── ↓ 13 more ───` below; its first row in view then has no
-`❯` (2.1.358, full-screen, Claude's default). A capture holds only part of such a draft, so it is stashed
-whole like any other, the phone can't "use" it, and a leftover prompt is recognised by any part of it.
+`❯` (2.1.358, full-screen, Claude's default). A capture holds only part of such text.
 In Claude's old non-full-screen mode a box taller than the pane has no top rule on screen, and step 1
 refuses the send.
 
@@ -38,75 +37,33 @@ The bridge runs everything that types into one session's pane in the order it wa
 (`inOrder`, `bridge/key-queue.ts`), Stop included. And a pane is a session's only while its Claude
 runs there (`pickPane`): after an exit, Claude's last frame still shows an input box over the shell.
 
-Step 5 yields a `DraftAction`, which `buildSendPlan` turns into the first send step:
+Portkey is where prompts are written, so text left in Claude's own box is never kept for the desk: a send, a
+model switch and a rewind all cut it first, or it would be sent along with theirs. Ctrl+Y in that terminal
+brings the cut back.
 
-- `none` — empty input.
-- `discard` — cut with `killInput`, never restored; Ctrl+Y at the Mac recovers it. Three
-  cases: a leftover of an already-submitted prompt (Claude itself puts text back on
-  `/rewind` and on a pre-stream interrupt); for a message send, the draft portkey's "use"
-  copied (`usedDraft`) while the message still carries it; and a plain draft on top of a
-  held stash (below). A used shell draft is cut earlier, in step 4 — C-e C-u empties its
-  one-row `!` prompt, since `killInput` can't see shell mode — so step 5 then sees `none`.
-- `stash` — a real Mac-side draft, set aside with Claude's own Ctrl+S (`stashInput`), shell
-  drafts included. A failed stash aborts the send with `draft-stash-failed`; a pane that closes at a later step, with `no-pane`.
+A stash someone made there with Claude's own Ctrl+S is left alone, but Claude puts it back in the box on every
+submit. The next send cuts it from there like any other text. It matters once more: an image submit is retried
+when its Enter seems dropped, and a box refilled with the stash looks like that. A retry there would send the
+stash as a second message, so `clearForInput` reports it (`held`) and the `submit` step takes the marker going
+away as the submit taking.
 
-A phone send leaves the Mac's draft stashed, not in the box, for one send: the next message
-send that finds the box empty with a stash held pops it (Ctrl+S) and cuts it into the kill
-ring, whoever stashed it (`cutHeldStash`); C-y at the Mac recovers it, a shell draft without
-its `!`. A stash the cut can't take whole (`macOnly`) goes back with Ctrl+S and stays. Model
-switches and rewinds never cut it. Claude pops a held stash back
-into the box on every submit, so `sendMessage` and `setSessionModelEffort` stash it again
-right after (`restashAfterSubmit`; the model switch only once its confirmation is read, as
-the marker shares the toast's row). A held stash also changes the image submit's retry: the
-box refilling with the stash is the submit taking (`submit` step `held`), not a dropped
-Enter — a retry Enter there sent the Mac's draft as a second message.
-
-Ctrl+S never runs over a held stash: it destroys the older stash. So a draft on top of one
-is cut instead, when `killInput` can take it whole and it holds no paste or image
-placeholder; otherwise the send refuses with `stash-occupied`. A shell draft on top of one
-refuses too, unless it is the used copy (cut as above).
-
-Rewind is stricter than send: it discards a leftover but refuses a real draft with
-`draft-present`, and refuses `stash-occupied` even without one, because the rewound prompt
-overwrites the input and a completed `/rewind` loses the stash. The bridge logs every
-`stash-occupied`/`draft-present`/`stash-cut-failed` refusal and failed re-stash as a `mac-draft:` line.
+While the bridge works through Claude's `/rewind` picker, Claude reports that it waits on the user and the
+picker reads as a dialog. `isRewinding` (`core/rewind.ts`) keeps both off the phone.
 
 Claude Code 2.1.337, lab-verified 2026-12-06:
 
 - Ctrl+S on an empty box pops the stash back; on a shell draft it stashes it and leaves
   shell mode, and the pop returns it in shell mode.
-- After a submit, or an enqueue mid-turn, a held stash is back in the box within 150ms; a
-  queued message's later auto-submit doesn't pop a re-stashed draft.
-- Ctrl+S over a held stash destroys the older one: neither Ctrl+Y nor Meta+Y brings it back.
+- After a submit, or an enqueue mid-turn, a held stash is back in the box within 150ms.
 - The kill ring holds several cuts: Ctrl+Y pastes the newest, Meta+Y steps to older ones.
   Ctrl+_ undoes a cut. Ctrl+L, though bound to `chat:clearInput`, doesn't clear the input.
-- An unsent `[Pasted text #N]` exists only in the Claude process's memory; Ctrl+X Ctrl+E
-  writes the draft with pastes expanded to `/tmp/claude-host-<uid>/claude-prompt-*.md` for
-  `$VISUAL`/`$EDITOR`. `[Image #N]` stays a placeholder there.
-
-Portkey shows the draft before a send: every transcript payload (full and `unchanged`)
-carries `macDraft` — the box's real draft text, whether a stash is held, and whether the
-text sits on a shell-mode prompt — read from one styled capture with no keys sent
-(`macDraft`). It leaves out a message the bridge is mid-sending (`isOutgoingEcho`): a busy
-session's hook events push between the typed text and Claude clearing the box after Enter,
-and that capture would show the phone's own message as a Mac draft. It refreshes with the
-payload, not on each Mac-side keystroke. The composer renders it as one row
-(`MacDraftRow`; its docblock has when "use" shows); a stash alone shows a notice that the
-next send cuts it — over-warning for a stash `cutHeldStash` keeps, since its text isn't on screen. "use"
-marks the copied text (`claude0-mac-used`) and a send carries it as `usedDraft`, so
-`prepareInput` cuts the Mac's copy rather than stashing it. Whether the phone may copy a
-draft at all is the bridge's call (`MacDraft.macOnly`, "Mac only" on the row): the capture
-holds a paste or image only as its placeholder, a scrolled draft only in part and a shell draft
-only as its `!` row. The capture can't
-mark a wrapped row, so `draftText` tells a typed newline
-from a wrap by row width; its docblock has the rule.
 
 ## Where keys go wrong
 
 The hazards behind each pre-flight step — `Down` into the footer, notification rows
 eating keystrokes, the row-scoped `C-u`, the kill-ring chain, the cursor cell hidden while
-the terminal is unfocused — are in the docblocks of `releaseAgentList`, `NOTIFICATION_ROW`,
-`killInput` and `stashInput`, and the never-do rules in CLAUDE.md's "Sending keys to a
+the terminal is unfocused — are in the docblocks of `releaseAgentList`, `NOTIFICATION_ROW` and
+`killInput`, and the never-do rules in CLAUDE.md's "Sending keys to a
 Claude pane". Lab-verified on 2.1.263–2.1.285.
 
 Keys that don't help, so don't reach for them: Ctrl+End, Meta+>, Ctrl+Down, PageDown and
@@ -170,7 +127,25 @@ whether the input box was occupied:
 - `/rewind` lists every sent prompt, including several submitted together with no reply
   in between and back-to-back `!cmd` turns. It never lists a prompt followed only by an
   interrupt marker before the next prompt (`promptCheckpointIndices`, `transcript.js`).
-- On a revert of the message this phone sent last, the client prefills the composer, hides the
-  bare leaf by its timestamp (`hiddenInterrupts`, `state.js`), and calls
-  `POST /sessions/:id/clear-input` (`clearPaneInput` → `killInput`). A prompt typed at the Mac
-  stays in the Mac's box.
+- On a revert of the message this phone sent last, the client prefills the composer and calls
+  `POST /sessions/:id/clear-input` (`clearPaneInput` → `killInput`), which also takes the message
+  back (below). A prompt typed at the Mac stays in the Mac's box, and in the thread.
+
+## Messages taken back
+
+A rewind and a revert leave Claude without the prompt and the transcript with it: Claude writes
+nothing until the next prompt, which starts a branch from before it (2.1.358). Its `/rewind`
+picker leaves the prompt out at once, so the next rewind has to count without it.
+
+- The bridge writes the prompt's timestamp to `taken-back/<session id>.json` (`core/taken-back.ts`)
+  once the rewind or `clear-input` worked. `getTranscript` ends the thread before that prompt, and
+  the record is part of `rev`, so every device fetches the shorter thread.
+- It counts only for the Claude process that dropped the prompt (`liveProcessStartedAt`). Archived
+  before the next prompt, a session resumes from the file, and Claude has the prompt back (lab run,
+  2.1.358). After the next prompt the record matches nothing on the branch.
+- No hook reports the end of a tool an Escape stopped, so `pendingToolCall` ignores a call from
+  before the record. Without that the app shows the tool still running once its message is gone.
+- The page ends the thread before the bridge has done it (`takenBack`, `state.js`): driving the
+  picker takes a second or two.
+- A rewind made in Claude's own terminal leaves no trace, so the thread keeps the message until the
+  next prompt.

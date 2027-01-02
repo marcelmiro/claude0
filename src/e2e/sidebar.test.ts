@@ -3,11 +3,12 @@
  * keys and clicks go through an attached client (docs/testing.md). Every scenario has a desk of its own,
  * since the sidebar lists every session and there is one window on screen.
  */
-import { expect, setDefaultTimeout } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { startDesk, type Desk } from "./desk";
 import { lanes } from "./lanes";
+import { DEVICES, evaluate, launchChrome, navigate, stays, waitForSelector } from "./phone-browser";
 import { until } from "./sandbox";
 
 const THINK = "Think until I stop you.";
@@ -15,6 +16,10 @@ const THINK = "Think until I stop you.";
 const HINTS = /^ ↵ {2}[sbe ]+f {2}\?$/m;
 
 setDefaultTimeout(120_000); // the wait for a lane included
+
+let chrome: Awaited<ReturnType<typeof launchChrome>>;
+beforeAll(async () => void (chrome = await launchChrome()));
+afterAll(() => chrome.close());
 
 const inLane = lanes(4); // desks are heavy: a daemon, a bridge and two tmux servers each
 const scenario = (name: string, run: (desk: Desk) => Promise<void>) =>
@@ -433,4 +438,32 @@ scenario("a restarted daemon takes over the sidebars on screen, keys included", 
   await desk.selects("BRAVO");
   await desk.keys("Enter");
   await desk.at("BRAVO", "sidebar");
+});
+
+// Here because it takes both: the bridge sees a session start at once, and the daemon seconds later says where it stands.
+scenario("a session that starts running appears in the app's Running where it stays", async (desk) => {
+  const alpha = await desk.session("ALPHA");
+  const bravo = await desk.session("BRAVO");
+  await bravo.message(THINK);
+  await desk.lists("RUNNING", ["BRAVO"]);
+  const page = await chrome.phone(DEVICES.mac);
+  await navigate(page, `${desk.box.url}/`);
+  await waitForSelector(page, `.frow.running[data-id="${bravo.id}"]`);
+  await evaluate(
+    page,
+    `window.orders = []; new MutationObserver(() => {
+      const now = [...document.querySelectorAll(".frow.running")].map((r) => r.dataset.id).join();
+      if (now && now !== window.orders.at(-1)) window.orders.push(now);
+    }).observe(document.body, { childList: true, subtree: true, attributes: true })`,
+  );
+  await alpha.message(THINK);
+  await desk.lists("RUNNING", ["BRAVO", "ALPHA"]);
+  const daemonsWord = `import("/state.js").then((s) => s.sessions.value.find((r) => r.id === "${alpha.id}")?.inbox?.runFrom !== undefined)`;
+  await until("the app to have it from the daemon", async () => (await evaluate(page, daemonsWord)) === true);
+  const orders = async () =>
+    String(await evaluate(page, "window.orders.join(' then ')"))
+      .replaceAll(alpha.id, "ALPHA")
+      .replaceAll(bravo.id, "BRAVO");
+  await until("ALPHA to stay under BRAVO", () => stays(page, `window.orders.at(-1) === "${bravo.id},${alpha.id}"`, 500), orders);
+  expect(await orders()).not.toContain("ALPHA,BRAVO");
 });

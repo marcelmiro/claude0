@@ -77,6 +77,6 @@ would previously have hung or failed.
 
 - iOS status-bar blur handling (2026-09-19 → 29): [docs/portkey.md](../portkey.md).
 - Mid-session stalls from Tailscale direct-path failover, and the VM's relay-only knob
-  (2026-10-08): [deploy/README.md](../../deploy/README.md). A stall slower than the 3.5s
+  (2026-10-08): [docs/host.md](../host.md). A stall slower than the 3.5s
   network budget also serves the cached shell after a deploy; the fresh copy lands for
   the next launch.

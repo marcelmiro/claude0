@@ -1,7 +1,7 @@
 # 34. The sidebar is the only desk surface; the TUI is retired
 
 Date: 2026-11-05
-Status: accepted
+Status: accepted; amended 2026-12-30 (in the terminal: Portkey on a Mac is a desk surface too, with the same lists and a keyboard of its own, docs/portkey.md § A real keyboard)
 
 ## Context
 

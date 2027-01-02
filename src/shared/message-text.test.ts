@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { attachedFileNames, compactSummaryBody, safeUploadName, stripAttachmentPrefix, withFileRefs, withSkill } from "./message-text.js";
+import { attachedFiles, compactSummaryBody, safeUploadName, stripAttachmentPrefix, withFileRefs, withSkill } from "./message-text.js";
 
 const A = "/home/u/.config/claude0/uploads/1b2c/report.pdf";
 const B = "/home/u/.config/claude0/uploads/9f8e/notes.txt";
@@ -18,10 +18,13 @@ test("stripAttachmentPrefix: drops image markers and file refs, in either mix", 
   expect(stripAttachmentPrefix(`see [File: ${A}]`)).toBe(`see [File: ${A}]`);
 });
 
-test("attachedFileNames: the names of the leading file refs", () => {
-  expect(attachedFileNames(`[Image #1] [File: ${A}] [File: ${B}] hi`)).toEqual(["report.pdf", "notes.txt"]);
-  expect(attachedFileNames("no attachments")).toEqual([]);
-  expect(attachedFileNames("[Image #1] caption")).toEqual([]);
+test("attachedFiles: the leading file refs, by name and where they are among the uploads", () => {
+  expect(attachedFiles(`[Image #1] [File: ${A}] [File: ${B}] hi`)).toEqual([
+    { name: "report.pdf", path: A.split("/").slice(-2).join("/") },
+    { name: "notes.txt", path: B.split("/").slice(-2).join("/") },
+  ]);
+  expect(attachedFiles("no attachments")).toEqual([]);
+  expect(attachedFiles("[Image #1] caption")).toEqual([]);
 });
 
 test("withSkill: the skill goes in front, the draft becomes its arguments, a leading command is replaced", () => {
