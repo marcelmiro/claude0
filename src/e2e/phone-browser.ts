@@ -389,6 +389,13 @@ export const readFromTop = (cdp: CDP) =>
     ),
   );
 
+/** The browser's own reload, done once it has loaded: a question to the page before that is lost. */
+export async function refresh(cdp: CDP) {
+  const loaded = new Promise((done) => cdp.on("Page.loadEventFired", done));
+  await evaluate(cdp, "void setTimeout(() => location.reload(), 50)");
+  await loaded;
+}
+
 /** A finger down on the element's middle, moved sideways by `dx` px in steps, then lifted. `ms`: how long the page is told it took. */
 export async function swipe(cdp: CDP, selector: string, dx: number, ms = 500) {
   await until(`a finger to swipe ${selector}`, async () => {

@@ -18,6 +18,7 @@ import {
   navigate,
   pressChord,
   readFromTop,
+  refresh,
   slide,
   stays,
   swipe,
@@ -724,12 +725,7 @@ describe("the keyboard, on a Mac", () => {
         await navigate(cdp, `${box.url}/?s=${s.id}`);
         await waitForSelector(cdp, BOX);
       },
-      /** The browser's own reload, done once it has loaded. */
-      refresh: async () => {
-        const loaded = new Promise((done) => cdp.on("Page.loadEventFired", done));
-        await run("void setTimeout(() => location.reload(), 50)");
-        await loaded;
-      },
+      refresh: () => refresh(cdp),
       readFromTop: () => readFromTop(cdp),
       stays: (js: string, ms?: number) => stays(cdp, js, ms),
       hover: async (selector: string) => {

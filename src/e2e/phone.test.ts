@@ -16,6 +16,7 @@ import {
   pick,
   press,
   readFromTop,
+  refresh,
   slide,
   stays,
   swipe,
@@ -85,6 +86,7 @@ async function phone(path = "", answers?: Record<string, unknown>) {
     slide: (from: string, to: string) => slide(cdp, from, to),
     swipe: (selector: string, dx: number, ms?: number) => swipe(cdp, selector, dx, ms),
     keyboard: (up: boolean) => keyboard(cdp, up),
+    refresh: () => refresh(cdp),
     readFromTop: () => readFromTop(cdp),
     stays: (js: string, ms?: number) => stays(cdp, js, ms),
     /** What is typed in the message box. */
@@ -178,8 +180,7 @@ scenario("a reload with the files open, then a swipe back that stops short, leav
   await p.tap('[aria-label="Session actions"]');
   await p.tap(".pm-row", "Changed files");
   await p.sees('.page[data-page="files"]:not([inert])');
-  await p.run("void setTimeout(() => location.reload(), 50)");
-  await until("the page to load again", async () => (await p.run("performance.getEntriesByType('navigation')[0].type")) === "reload");
+  await p.refresh();
   await p.tap('.page[data-page="files"]:not([inert]) [aria-label="Back to session"]');
   const thread = '.page[data-page^="session"]:not([inert])';
   await p.sees(`${thread} .bubble`, "HERE");
