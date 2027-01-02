@@ -24,5 +24,7 @@ export async function runScenario(run: () => Promise<void>) {
   const mine: Cleanup[] = [];
   const [ran] = await Promise.allSettled([cleanups.run(mine, run)]);
   const cleaned = await Promise.allSettled(mine.map(inTime));
-  for (const end of [ran, ...cleaned]) if (end.status === "rejected") throw end.reason;
+  const failed = [ran, ...cleaned].filter((end) => end.status === "rejected");
+  for (const also of failed.slice(1)) console.error("and a cleanup failed:", also.reason);
+  if (failed[0]) throw failed[0].reason;
 }
