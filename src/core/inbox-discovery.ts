@@ -125,6 +125,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       runFrom: eff === "running" ? (p?.runFrom ?? since) : eff === "waiting" ? p?.runFrom : undefined,
       fromSnooze: p?.fromSnooze,
       unread: wants || undefined,
+      unreadAhead: (wants && !unread) || undefined,
       real: {
         paneId: s.tmuxPane.paneId,
         target: `${s.tmuxPane.sessionName}:${s.tmuxPane.windowIndex}`,
