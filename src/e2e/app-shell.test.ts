@@ -179,8 +179,11 @@ test("a notification's thread is on the phone before it is opened, whether the a
     const away = ".fgroup:not(.needs):not(.runs) .frow";
     await p.sees(away);
     const [first, second] = String(await p.run(`[...document.querySelectorAll("${away}")].map((r) => r.dataset.id).join()`)).split(",");
+    // Held, or Chrome may collect a promise nothing else has: "Promise was collected".
     const saved = (id = "") =>
-      p.run(`caches.open("claude0-transcripts").then((c) => c.match("/saved-thread/${id}")).then((r) => !!r?.headers.get("x-preloaded"))`);
+      p.run(
+        `window.held = caches.open("claude0-transcripts").then((c) => c.match("/saved-thread/${id}")).then((r) => !!r?.headers.get("x-preloaded"))`,
+      );
     const opensOffline = async (id = "") => {
       await host.down();
       await p.sees(away);
@@ -197,10 +200,10 @@ test("a notification's thread is on the phone before it is opened, whether the a
     await opensOffline(first);
     // In memory: with nothing saved, it can only be the copy handed over.
     await p.gone(OFFLINE);
-    await p.run(`import("/data.js").then((d) => d.back())`);
+    await p.run(`window.held = import("/data.js").then((d) => d.back())`);
     await p.push(second!);
     await until("the second thread to be saved", () => saved(second));
-    await p.run(`caches.delete("claude0-transcripts")`);
+    await p.run(`window.held = caches.delete("claude0-transcripts")`);
     await opensOffline(second);
   } finally {
     await host.stop();
