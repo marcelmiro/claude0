@@ -709,7 +709,8 @@
 
       /* 12px of padding leaves a 342px viewBox its own size on an iPhone. Wider, it grows by a fifth at most, so its text stays under the reply's size. */
       .drawing { margin: 16px 0 24px; padding: 12px; background: var(--surface); border-radius: 12px; }
-      .drawing img { display: block; width: 100%; max-width: 410px; height: auto; margin: 0 auto; cursor: zoom-in; }
+      .drawing img { display: block; width: 100%; max-width: 410px; height: auto; margin: 0 auto; }
+      .doc .drawing img { cursor: zoom-in; }
 
       .wfold-wrap { margin: 0 0 8px; }
       .wfold { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0; color: var(--dim-text); font: var(--meta); cursor: pointer; }
