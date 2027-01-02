@@ -80,6 +80,39 @@ test.each<[string, string, PaneDialog | null]>([
     },
   ],
   [
+    "a narrow pane, where the prompt's top is off the screen and an option wraps, inside a path too",
+    screen(
+      " Run shell command",
+      "╌".repeat(49),
+      " │ cd /home/dev/projects/api/.claude/worktrees/t",
+      " │ urn-words && bin/snooze-self --help",
+      "╌".repeat(49),
+      " Do you want to proceed?",
+      " ❯ 1. Yes",
+      "   2. Yes, and allow /home/dev/projects/api/.clau",
+      "      de/worktrees/turn-status-words access and",
+      "      bin/snooze-self --help commands",
+      "   3. No",
+      " ↑ 3 more lines",
+      " tab to amend · esc to cancel",
+    ),
+    {
+      text: [
+        "Run shell command",
+        "cd /home/dev/projects/api/.claude/worktrees/t",
+        "urn-words && bin/snooze-self --help",
+        "Do you want to proceed?",
+      ],
+      options: [
+        "Yes",
+        "Yes, and allow /home/dev/projects/api/.claude/worktrees/turn-status-words access and bin/snooze-self --help commands",
+        "No",
+      ],
+      cursor: 0,
+      clipped: true,
+    },
+  ],
+  [
     "a list without numbers",
     viewport("trust-gate"),
     {
