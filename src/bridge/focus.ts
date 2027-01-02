@@ -4,9 +4,10 @@
  */
 import { parseRecord } from "../core/claude-formats";
 import { traceCatch } from "../core/debug";
+import { humanInput } from "../core/human-input";
 import { linesNewestFirst } from "../core/jsonl-reader";
 import { isConversationalRecord, resolveTranscriptPath } from "../core/last-turn";
-import { isRecord, parseJson, str } from "../core/parse";
+import { has, isRecord, parseJson, str } from "../core/parse";
 import { oneLine, replyLine } from "../core/reply-line";
 import { handsBack } from "../core/turn-hold";
 import type { PrRead, SessionAsk, TranscriptRecord } from "../types";
@@ -37,9 +38,11 @@ export async function sessionAsk(id: string): Promise<SessionAsk | null> {
     if (hit?.mtime === mtimeMs) return hit.ask;
     let ask: SessionAsk | null = null;
     for (const line of linesNewestFirst(path)) {
-      const rec = line.includes('"assistant"') ? parseRecord(line) : null;
-      if (rec?.type === "assistant" && !rec.isSidechain && isConversationalRecord(rec)) ask = askIn(rec);
-      if (ask) break;
+      const rec = parseRecord(line);
+      if (!rec || rec.isSidechain) continue;
+      if (rec.type === "assistant" && isConversationalRecord(rec)) ask = askIn(rec);
+      const typed = humanInput(rec);
+      if (ask || (typed && typed.kind !== "command")) break; // what it asked before a prompt was answered
     }
     askCache.set(id, { mtime: mtimeMs, ask });
     return ask;
@@ -49,21 +52,19 @@ export async function sessionAsk(id: string): Promise<SessionAsk | null> {
   }
 }
 
-const num = (v: unknown) => (typeof v === "number" ? v : 0);
-
 /** Null when GitHub can't be asked. */
 export async function readPr(repo: string, number: number): Promise<PrRead | null> {
   try {
     const r = await Bun.$`gh pr view ${number} -R ${repo} --json additions,deletions,mergeable,createdAt`.nothrow().quiet();
     const pr = r.exitCode === 0 ? parseJson(r.stdout.toString()) : null;
-    if (!isRecord(pr)) return null;
+    if (!isRecord(pr) || !has(pr, "additions", "number") || !has(pr, "deletions", "number") || !has(pr, "createdAt", "string")) return null;
     return {
       repo,
       number,
-      add: num(pr.additions),
-      del: num(pr.deletions),
+      add: pr.additions,
+      del: pr.deletions,
       conflicts: pr.mergeable === "CONFLICTING",
-      createdAt: str(pr.createdAt) ?? "",
+      createdAt: pr.createdAt,
     };
   } catch (err) {
     traceCatch(err);
