@@ -49,3 +49,9 @@ test("the question a reply ends on is marked, however Claude wrote it", () => {
     expect(md(line)).toContain('<p class="needs">');
   expect(md("It needs you to merge.")).not.toContain('needs"');
 });
+
+test("raw HTML shows as its own text, a comment too; only the line that marks a chart is left out", () => {
+  expect(md("a <b onclick=x>b</b>")).toContain("&lt;b onclick=x&gt;");
+  expect(md("<!-- a note -->\nHere.")).toContain("&lt;!-- a note --&gt;");
+  expect(md("<!-- chart: timeline -->\n\nHere.")).not.toContain("chart");
+});
