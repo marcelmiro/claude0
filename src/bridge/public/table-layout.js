@@ -174,7 +174,7 @@ export function layoutTable({ head, rows }, avail, measure, box) {
  * @param {import("marked").Token} t
  * @returns {t is import("marked").Tokens.Table}
  */
-export const isTable = (t) => t.type === "table" && Array.isArray(t.header) && Array.isArray(t.align) && Array.isArray(t.rows);
+const isTable = (t) => t.type === "table" && Array.isArray(t.header) && Array.isArray(t.align) && Array.isArray(t.rows);
 
 /**
  * Renders top-level tables for the width `width()` returns (0 leaves them to marked). A table in
