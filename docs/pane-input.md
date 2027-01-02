@@ -45,7 +45,7 @@ A stash someone made there with Claude's own Ctrl+S is left alone, but Claude pu
 submit. The next send cuts it from there like any other text. It matters once more: an image submit is retried
 when its Enter seems dropped, and a box refilled with the stash looks like that. A retry there would send the
 stash as a second message, so `clearForInput` reports it (`held`) and the `submit` step takes the marker going
-away as the submit taking. An image submit still in the box after eight tries, about 4s, answers `not-typed`.
+away as the submit taking. An image submit still in the box after eight tries, about 5s, answers `not-typed`.
 
 While the bridge works through Claude's `/rewind` picker, Claude reports that it waits on the user and the
 picker reads as a dialog. `isRewinding` (`core/rewind.ts`) keeps both off the phone.

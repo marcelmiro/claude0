@@ -92,7 +92,7 @@ export async function runSendStep(paneId: string, step: SendStep): Promise<"not-
       for (let i = 0; i < 8; i++) {
         // Refused on a retry, the earlier Enter may have been the one that sent it.
         if (!(await sendKey(paneId, "Enter"))) return i === 0 ? "no-pane" : null;
-        await Bun.sleep(450);
+        await Bun.sleep(i === 7 ? 1500 : 450); // said "not sent" too soon, the last one is sent twice
         const styled = await capturePane(paneId, { escapes: true });
         if (step.held && !stashPresent(flattenStyled(styled, false))) return null;
         if (!inputPending(flattenStyled(styled, true))) return null;
