@@ -11,11 +11,11 @@ The product. Formerly named CSM ("Claude Session Manager", rebranded 2026-08) �
 _Avoid_: CSM, Claude Session Manager
 
 **Sidebar**:
-The inbox pane at the left of every tmux window — the desk surface. It also searches every session, starts new ones, and opens previews.
+The inbox pane at the left of every tmux window — the terminal's only desk surface. It also searches every session, starts new ones, and opens previews.
 _Avoid_: TUI (the retired full-screen app), panel
 
 **Portkey**:
-The web app for iPhone, iPad and Mac (installed PWA) served by the bridge. Portkey is the client surface; the _bridge_ is the HTTP server process behind it — a change can touch one without the other.
+The app for iPhone, iPad and Mac (an installed PWA) served by the bridge. Portkey is the client surface; the _bridge_ is the HTTP server process behind it — a change can touch one without the other.
 _Avoid_: mobile app, web app, phone UI, bridge (when the client is meant)
 
 **Dev bridge**:
