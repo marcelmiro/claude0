@@ -19,6 +19,7 @@ import {
   pressChord,
   readFromTop,
   slide,
+  stays,
   swipe,
   tap,
   type,
@@ -143,7 +144,10 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     };
     return it;
   }
-  const openOn = (s: ClaudeSession) => screen(`?s=${s.id}`);
+  async function openOn(s: ClaudeSession) {
+    await until("the list to have the session", async () => (await s.row()).id); // the app drops a link to one it doesn't know
+    return screen(`?s=${s.id}`);
+  }
   const word = (w: string) => `${w}${device.toUpperCase()}`;
 
   scenario("the list opens a session beside it, and a message sent there gets its answer", async () => {
@@ -272,6 +276,7 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
   scenario("a message sent with a file is edited and copied without its path, and the file comes back to the box", async () => {
     const s = await box.open();
     const p = await openOn(s);
+    await p.sees(BOX);
     await p.run(
       `(() => { const d = new DataTransfer(); d.items.add(new File(["kept"], "notes.txt", { type: "text/plain" })); const i = document.querySelector('.detail input[type="file"]'); i.files = d.files; i.dispatchEvent(new Event("change", { bubbles: true })); })()`,
     );
@@ -719,7 +724,14 @@ describe("the keyboard, on a Mac", () => {
         await navigate(cdp, `${box.url}/?s=${s.id}`);
         await waitForSelector(cdp, BOX);
       },
+      /** The browser's own reload, done once it has loaded. */
+      refresh: async () => {
+        const loaded = new Promise((done) => cdp.on("Page.loadEventFired", done));
+        await run("void setTimeout(() => location.reload(), 50)");
+        await loaded;
+      },
       readFromTop: () => readFromTop(cdp),
+      stays: (js: string, ms?: number) => stays(cdp, js, ms),
       hover: async (selector: string) => {
         const at = `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()`;
         const [x, y] = await Promise.all([run(`${at}.x + 8`), run(`${at}.y + 8`)]);
@@ -1259,23 +1271,36 @@ describe("the keyboard, on a Mac", () => {
       `(() => { const d = new DataTransfer(); d.items.add(new File(["kept"], "kept é.txt", { type: "text/plain" })); const i = document.querySelector('.detail input[type="file"]'); i.files = d.files; i.dispatchEvent(new Event("change", { bubbles: true })); })()`,
     );
     await p.sees(".thumbs .filename", "kept é.txt");
-    await Bun.sleep(300);
+    /** What a reload will find, which is saved a moment after the box shows it. */
+    const saved = (count: number) =>
+      p.is(
+        `${count} files saved`,
+        `caches.open("claude0-draft-files").then((c) => c.keys()).then((all) => all.filter((r) => r.url.includes("${s.id}")).length === ${count})`,
+      );
+    const pxFromEnd = async () => `${String(await p.run(from))}px from the end`;
+    await saved(1);
     await p.reload();
     await p.sees(REPLY, "Word499.");
     await p.sees(".thumbs .filename", "kept é.txt");
-    await Bun.sleep(600);
-    expect(Number(await p.run(from))).toBeLessThan(3);
-    await p.run(`document.querySelector(".detail .thread").scrollBy(0, -500)`);
-    await Bun.sleep(300);
-    const left = Number(await p.run(from));
+    await until("the thread to come back to its end", () => p.stays(`${from} < 3`, 600), pxFromEnd);
+    await until("the thread to stay where it is scrolled", async () => {
+      await p.run(
+        `(() => { const e = document.querySelector(".detail .thread"); e.scrollTop = e.scrollHeight - e.clientHeight - 500; })()`,
+      );
+      return p.stays(`Math.abs(${from} - 500) < 3`);
+    });
     await p.run(`document.querySelector(".thumbs .thumbx").click()`);
-    await Bun.sleep(400);
-    const at = Number(await p.run(from));
+    await p.is("the file gone", `!document.querySelector(".thumbs .thumb")`);
+    await saved(0);
+    let at = 0;
+    await until("the thread to settle without it", async () => {
+      at = Number(await p.run(from));
+      return p.stays(`${from} === ${at}`);
+    });
+    expect(at).toBeGreaterThan(300);
     await p.reload();
     await p.sees(REPLY, "Word300.");
-    await Bun.sleep(900);
-    expect(left).toBeGreaterThan(300);
-    expect(Math.abs(Number(await p.run(from)) - at)).toBeLessThan(80);
+    await until(`the thread to come back to ${at}px from its end`, () => p.stays(`Math.abs(${from} - ${at}) < 80`, 900), pxFromEnd);
     expect(await p.run(`document.querySelectorAll(".thumbs .thumb").length`)).toBe(0);
   });
 
@@ -1293,12 +1318,10 @@ describe("the keyboard, on a Mac", () => {
         await s.message(`Reply with exactly this line: ${Array.from({ length: 300 }, (_, i) => `${w}${i}.`).join(" ")}`);
         await until("the reply", async () => (await s.thread()).some((line) => line.startsWith(`assistant: ${w}0.`)));
       }
-      const again = async () => {
-        await Bun.sleep(300);
-        await p.run("void setTimeout(() => location.reload(), 50)");
-        await Bun.sleep(400);
+      const again = async (what: string, js: string) => {
+        await p.refresh();
         await p.sees(REPLY, "Third299.");
-        await Bun.sleep(900);
+        await until(`${what} again`, () => p.stays(js, 900));
       };
       await p.sees(REPLY, "Third299.");
       const folded = (words: string) => `[...document.querySelectorAll(".report.folded")].find((r) => r.textContent.includes("${words}"))`;
@@ -1311,37 +1334,35 @@ describe("the keyboard, on a Mac", () => {
       await p.sees(".wfold-wrap.open");
       await Bun.sleep(1100); // until then the opened row is held where it was
       /** Where the first reply ends on the screen. */
-      const at = `Math.round([...document.querySelectorAll(".detail .thread .doc")].find((d) => d.textContent.includes("First0.")).getBoundingClientRect().bottom)`;
-      await p.run(`(() => { const e = document.querySelector(".detail .thread"); e.scrollTop += ${at} - 300; })()`);
-      await Bun.sleep(300);
-      const left = Number(await p.run(at));
-      expect(Math.abs(left - 300)).toBeLessThan(5);
-      await again();
-      expect(Math.abs(Number(await p.run(at)) - left)).toBeLessThan(3);
+      const at = `Math.round([...document.querySelectorAll(".detail .thread .doc")].find((d) => d.textContent.includes("First0."))?.getBoundingClientRect().bottom)`;
+      await until("the thread to stay where it is scrolled", async () => {
+        await p.run(`(() => { const e = document.querySelector(".detail .thread"); e.scrollTop += ${at} - 300; })()`);
+        return p.stays(`Math.abs(${at} - 300) < 5`);
+      });
+      const where = `Math.abs(${at} - ${Number(await p.run(at))}) < 3`;
+      await again("the reply where it was", where);
       await p.sees(".wfold-wrap.open");
       await p.is("the same reports open", `document.querySelectorAll(".report.open").length === 2`);
 
       await p.press("Meta+g");
       await p.sees('.page[data-page="files"]');
-      await again();
-      await p.sees('.page[data-page="files"]:not([inert])');
+      await again("the files over it", `!!document.querySelector('.page[data-page="files"]:not([inert])')`);
       await p.press("Meta+g");
-      expect(Math.abs(Number(await p.run(at)) - left)).toBeLessThan(3);
+      await until("the reply where it was, under the files", () => p.stays(where));
 
       await p.press("Space");
       await p.is("the message box", IN_BOX);
-      await again();
-      await p.is("the message box again", IN_BOX);
+      await again("the message box", IN_BOX);
       await p.press("Meta+b");
       await p.is("the row", ON_ROW);
-      await again();
-      await p.is("the row again", ON_ROW);
+      await again("the row", ON_ROW);
 
       await p.press("Meta+k");
       await p.sees(".rail .fsearch input");
       await p.press('"Second3');
-      await again();
-      await p.is("the search again", `document.querySelector(".rail .fsearch input")?.value === "Second3"`);
+      const typed = `document.querySelector(".rail .fsearch input")?.value === "Second3"`;
+      await p.is("the words typed", typed);
+      await again("the search", typed);
     },
   );
 
@@ -1435,7 +1456,11 @@ describe("the keyboard, on a Mac", () => {
     const zoomed = (n: number) => p.is(`zoom ${n}`, `document.querySelector(".lightbox img").style.scale === "${n}"`);
     await p.run(`import("/state.js").then((s) => (s.lightbox.value = { src: "/icon-512.png" }))`);
     await p.sees(".lightbox img");
-    await Bun.sleep(300);
+    // Once it has its size, which fits it to the screen again.
+    await p.is(
+      "it drawn",
+      `document.querySelector(".lightbox img").decode().then(async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); return true; })`,
+    );
     await p.press("Meta+=");
     await zoomed(1.5);
     await p.press("0");
@@ -1533,16 +1558,15 @@ describe("the keyboard, on a Mac", () => {
         await Bun.sleep(300);
         return p.run(`Math.abs(${middle} - 300) < 2`);
       });
-      const top = await p.run(`${T}.scrollTop`);
+      const top = Number(await p.run(`${T}.scrollTop`));
       if (keys[0] === "k") await p.press("Escape", "Escape"); // the highlight, then the box
       await p.press(...keys);
-      await Bun.sleep(400);
-      expect(
-        await p.run(
-          `(() => { const r = document.querySelector("[data-cur]").getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; })()`,
-        ),
-      ).toBe(true);
-      expect(await p.run(`${T}.scrollTop`)).toBe(top);
+      const marked = `(() => { const r = document.querySelector("[data-cur]")?.getBoundingClientRect(); return !!r && r.bottom > 0 && r.top < innerHeight; })()`;
+      await until(
+        "the highlight on screen, and the thread where it was",
+        () => p.stays(`${marked} && ${T}.scrollTop === ${top}`, 400),
+        async () => `marked on screen: ${String(await p.run(marked))}; at ${String(await p.run(`${T}.scrollTop`))}, was ${top}`,
+      );
     }
   });
 

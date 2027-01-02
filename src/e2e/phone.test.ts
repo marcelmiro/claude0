@@ -17,6 +17,7 @@ import {
   press,
   readFromTop,
   slide,
+  stays,
   swipe,
   tap,
   type,
@@ -85,6 +86,7 @@ async function phone(path = "", answers?: Record<string, unknown>) {
     swipe: (selector: string, dx: number, ms?: number) => swipe(cdp, selector, dx, ms),
     keyboard: (up: boolean) => keyboard(cdp, up),
     readFromTop: () => readFromTop(cdp),
+    stays: (js: string, ms?: number) => stays(cdp, js, ms),
     /** What is typed in the message box. */
     typed: async () => String(await evaluate(cdp, `document.querySelector("${BOX}").value`)),
     typedIs: (want: string) => until(`the message box to hold "${want}"`, async () => (await it.typed()) === want, it.typed),
@@ -499,8 +501,12 @@ scenario("a sent message lands where it was drawn, and its reply stays put when 
   await p.tap(SEND);
   await p.tap(".btn-allow");
   await p.sees(".wfold", "1 step");
-  await Bun.sleep(300);
-  expect(await p.run("gaps")).toEqual({ sent: [32], line: [24], reply: [24] });
+  const want = JSON.stringify({ sent: [32], reply: [24], line: [24] });
+  await until(
+    `no gap but ${want}`,
+    () => p.stays(`JSON.stringify(gaps) === '${want}'`),
+    async () => JSON.stringify(await p.run("gaps")),
+  );
 });
 
 scenario("the Working row opens on its steps with the latest message last, and not at all without one", async () => {
@@ -524,6 +530,7 @@ scenario("the Working row opens on its steps with the latest message last, and n
       transcript.value = { ...t, turns: [...t.turns, { role: "user", at, content: [say("go")] }, ...${turns}.map((content) => ({ role: "assistant", at, content }))] };
       await drawn();
       const row = document.querySelector(".live-tap");
+      if (!row) return void ([transcript.value, sessions.value] = [t, all]); // a refresh came in the middle
       const [was, top] = [row.getBoundingClientRect().top, document.querySelector(".scroll.thread").scrollHeight];
       const closed = { row: text(".live-now"), docs: text(".ex:last-child .doc") };
       row.click();
@@ -800,8 +807,10 @@ scenario("an older report opens where it is tapped and folds from its end, and o
   const report2 = `[...document.querySelectorAll(".report")][1]`;
   const edge = (which: string) => `Math.round([...${report2}.querySelectorAll(".doc > p")].at(${which}).getBoundingClientRect().top)`;
   const scrollTo = async (line: string, y: number) => {
-    await p.run(`${T}.scrollTop += ${line} - ${y}`);
-    await Bun.sleep(300);
+    await until("the thread to stay where it is scrolled", async () => {
+      await p.run(`${T}.scrollTop += ${line} - ${y}`);
+      return p.stays(`Math.abs(${line} - ${y}) < 2`);
+    });
     return Number(await p.run(line));
   };
   const first = await scrollTo(edge("0"), 400);
@@ -1000,8 +1009,11 @@ scenario("the keyboard leaves a reply that fitted the screen at its end, though 
   await p.run(`document.querySelector("${BOX}").focus({ preventScroll: true })`);
   await p.keyboard(true);
   await p.sees("html.kbfit");
-  await Bun.sleep(100);
-  expect(await p.run(under)).toBe(0);
+  await until(
+    "the reply to stay at its end",
+    () => p.stays(`${under} === 0`),
+    async () => `${String(await p.run(under))}px under it`,
+  );
   await p.keyboard(false);
 });
 
@@ -1151,6 +1163,7 @@ scenario("on a desk a reply stays unread until something is done there, and on a
     ["POCKET", false],
   ] as const) {
     const s = await box.open();
+    await until("the list to have the session", async () => (await s.row()).id);
     const cdp = await chrome.phone(DEVICES.iphone);
     if (onDesk) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: desk });
     await navigate(cdp, `${box.url}/?s=${s.id}`);
@@ -1340,24 +1353,31 @@ scenario("a session left while reading its newest reply opens where it was left;
   const p = await openOn(s);
   await p.sees(REPLY, "A long report");
   await Bun.sleep(1200); // read, or it opens at the reply's start
-  const top = () => p.run(`Math.round(document.querySelector(".page:not([inert]) .scroll.thread").scrollTop)`);
-  const end = `(() => { const e = document.querySelector(".page:not([inert]) .scroll.thread"); return e.scrollHeight - e.clientHeight; })()`;
+  const T = `document.querySelector(".page:not([inert]) .scroll.thread")`;
+  const end = `(${T}?.scrollHeight - ${T}?.clientHeight)`;
+  const at = (px: string) => `Math.abs(${T}?.scrollTop - ${px}) < 3`;
   const leaveAt = async (px: string) => {
-    await p.run(`(document.querySelector(".page:not([inert]) .scroll.thread").scrollTop = ${px}, 0)`);
-    await Bun.sleep(300);
-    const at = await top();
+    await until("the thread to stay where it is scrolled", async () => {
+      await p.run(`(${T}.scrollTop = ${px}, 0)`);
+      return p.stays(at(px));
+    });
+    const left = String(await p.run(`${T}.scrollTop`));
     await p.tap('[aria-label="Back to sessions"]');
     await p.tap(".frow", "A long report");
     await p.sees(REPLY, "A long report");
-    await Bun.sleep(900);
-    return [at, await top()];
+    return left;
   };
-  const [left, back] = await leaveAt(`${end} - 500`);
-  expect(Math.abs(Number(back) - Number(left))).toBeLessThan(3);
-  const [, atEnd] = await leaveAt(end);
-  expect(Math.abs(Number(atEnd) - Number(await p.run(end)))).toBeLessThan(3);
+  const opensAt = (what: string, px: string) =>
+    until(
+      `it to open ${what}`,
+      () => p.stays(at(px), 900),
+      async () => `${String(await p.run(`${T}?.scrollTop`))} of ${String(await p.run(end))}, not ${px}`,
+    );
+  await opensAt("where it was left", await leaveAt(`(${end} - 500)`));
+  await leaveAt(end);
+  await opensAt("at its end", end);
   await leaveAt("0"); // the prompt above it
-  expect(Math.abs(Number(await top()) - Number(await p.run(end)))).toBeLessThan(3);
+  await opensAt("at its end again", end);
 });
 
 scenario("a draft waits in its own session, and outlives a reload", async () => {
