@@ -2,6 +2,7 @@
 import { TEST_HOME } from "../../test/helpers/home";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { NATIVE_STATUS_DIR } from "../core/session-state";
 import { takeBack } from "../core/taken-back";
 import { sessionAsk } from "./focus";
 
@@ -28,6 +29,7 @@ test("a row shows what the newest prompt was answered with, never what an older 
 test("a rewound reply asks nothing on its row", async () => {
   const dir = `${TEST_HOME}/.claude/projects/-x`;
   mkdirSync(dir, { recursive: true });
+  mkdirSync(NATIVE_STATUS_DIR, { recursive: true });
   const id = "22222222-2222-4333-8444-666666666666";
   const turn = (minute: number, prompt: string, ask: string) => [
     { type: "user", timestamp: `2026-01-01T00:0${minute}:00.000Z`, message: { role: "user", content: prompt } },
@@ -39,7 +41,15 @@ test("a rewound reply asks nothing on its row", async () => {
   ];
   const records = [...turn(1, "go", "Pick A or B"), ...turn(2, "and now", "Delete it?")];
   writeFileSync(`${dir}/${id}.jsonl`, records.map((r) => `${JSON.stringify(r)}\n`).join(""));
+  const claude = (startedAt: number) =>
+    writeFileSync(
+      `${NATIVE_STATUS_DIR}/focus.json`,
+      JSON.stringify({ kind: "interactive", sessionId: id, pid: process.pid, startedAt, updatedAt: startedAt }),
+    );
+  claude(Date.now() - 1000);
   expect((await sessionAsk(id))?.text).toBe("Delete it?");
   takeBack(id, "2026-01-01T00:02:00.000Z");
-  expect((await sessionAsk(id))?.text).toBe("Pick A or B");
+  expect(await sessionAsk(id)).toBeNull();
+  claude(Date.now() + 1000); // a resume has the reply back
+  expect((await sessionAsk(id))?.text).toBe("Delete it?");
 });
