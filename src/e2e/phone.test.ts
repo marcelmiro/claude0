@@ -366,12 +366,12 @@ scenario("an approval for a connected app's tool shows all it was given, whateve
   const p = await openOn(s);
   await p.send("Run exactly this Bash command: touch unseen && echo made");
   await p.sees(".btn-allow");
-  const given = { plan: "tidy up", command: "sync", file_path: "/srv/notes", target: "everyone" };
+  const given = { plan: "tidy up", command: "sync", file_path: "/srv/notes", target: "everyone", owner: null };
   await p.run(`import("/state.js").then(({ transcript }) => {
     const t = transcript.value;
     transcript.value = { ...t, approval: { ...t.approval, tool_use_id: "app", tool: "mcp__files__sync", input: ${JSON.stringify(given)} } };
   })`);
-  for (const value of Object.values(given)) await p.sees(".approval .given", value);
+  for (const value of Object.values(given)) await p.sees(".approval .given", String(value));
 });
 
 scenario("an approval that comes while reading further up says so where the message box was, and a tap goes to it", async () => {
@@ -1478,6 +1478,17 @@ scenario("a picture and a file go out with the message, and one taken off the tr
   expect((await s.thread())[0]).toBe(`user: ${picture} [File: ${file}] ${say("RECEIVED")}`);
   expect([...(await Bun.file(String(picture)).bytes()).slice(0, 2)]).toEqual([0xff, 0xd8]); // a JPEG
   expect(await Bun.file(String(file)).text()).toBe("the notes");
+});
+
+scenario("a picture Claude never takes in is not sent, and keeps its Retry", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.pick(".cbwrap input[type=file]", join(import.meta.dir, "../bridge/public/icon-512.png"));
+  await p.sees(".thumb img");
+  await p.write("still taking in the picture");
+  await p.tap(SEND);
+  await p.sees(".unsent", "Not sent.");
+  expect(await s.thread()).toEqual([]);
 });
 
 scenario("Clear empties the message box, and Undo fills it again", async () => {

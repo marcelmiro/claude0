@@ -228,12 +228,12 @@ export function ApprovalCard({ approval, onResize }) {
   const command = own && typeof input.command === "string" ? input.command : "";
   const path = own ? relPath(editedPath(input), transcript.value?.cwd) : "";
   const plan = own && typeof input.plan === "string" ? input.plan : "";
-  // Any other tool shows what it was given, whole: leaving some out would hide what a write sends. Text
+  // Any other tool shows what it was given, whole: leaving some out would hide what a write sends, and a null may clear a field. Text
   // stays as it is: a `message` is Slack's markdown, not ours.
   const args =
     command || path || plan || snooze
       ? []
-      : Object.entries(input).flatMap(([k, v]) => (v == null ? [] : [[k, typeof v === "string" ? v : JSON.stringify(v, null, 2)]]));
+      : Object.entries(input).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v, null, 2)]);
   const risks = typeof input.command === "string" ? risksOf(input.command) : [];
   const risky = risks.length > 0;
   const [said, setSaid] = useState(false);
