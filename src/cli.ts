@@ -1592,7 +1592,7 @@ export async function resurrect(action?: string): Promise<void> {
  * Holds an AskUserQuestion for the phone (`question-pretooluse.sh` runs it only when it may be held).
  * An answer goes back as `updatedInput.answers`, keyed by question text, with no native picker. "Chat
  * about this" denies the tool, so the agent yields the turn and waits for a typed message. The user
- * back at the Mac, or the end of the window, exits 0 neutral and the native picker shows: it has no
+ * at the desk, or the end of the window, exits 0 neutral and the native picker shows: it has no
  * timeout of its own (Claude Code 2.1.217, ADR 8), so it stays answerable from both surfaces.
  */
 export async function questionHook(): Promise<void> {
@@ -1641,7 +1641,7 @@ export async function questionHook(): Promise<void> {
       return null; // no decision yet, or a torn file
     }
   };
-  // The user is back at the Mac: stop holding, so the native picker renders in front of them.
+  // The user is at the desk: stop holding, so the native picker renders in front of them.
   // Throttled because atDeskFocus shells out to tmux; an ambiguous probe keeps holding.
   const paneId = process.env.TMUX_PANE ?? "";
   let lastFocusCheck = 0;

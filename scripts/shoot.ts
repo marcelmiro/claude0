@@ -198,7 +198,7 @@ async function steps(cdp: CDP, url: string, list: string[]) {
     else if (kind === "shot") {
       await capture(cdp, `${arg || "shot"}.png`);
       shots++;
-    } else throw new Error(`unknown step ${step} (tap hold type waitfor wait eval shot)`);
+    } else throw new Error(`unknown step ${step} (tap hold click rclick key type waitfor wait eval shot)`);
   }
   if (!shots) await capture(cdp, "shot.png");
 }

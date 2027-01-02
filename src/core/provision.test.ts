@@ -254,10 +254,11 @@ test("a dry run lists every step with its commands, then the sign-ins left to do
     expect.stringContaining(" claude "),
     expect.stringContaining("gh auth login"),
     expect.stringContaining("sudo tailscale up --ssh"),
+    expect.stringContaining("claude0 setup --role host"),
   ]);
   const signedIn = render(satisfied());
   expect(signedIn).not.toContain("[todo]");
-  expect(signedIn).toContain(":8473/ on the phone");
+  expect(signedIn).toContain(":8473/ on your iPhone, iPad and Mac");
 });
 
 test("systemd never gives up on a bridge that keeps crashing", async () => {

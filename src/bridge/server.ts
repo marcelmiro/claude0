@@ -1824,7 +1824,7 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
     if (!known) {
       const hello = {
         title: "Notifications are on",
-        body: "You hear here when a session you last wrote to from this device needs you.",
+        body: "A session that needs you tells the device you used last, and your iPhone if you don't respond.",
         sessionId: "",
       };
       const device = body.deviceId;

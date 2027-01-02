@@ -50,7 +50,7 @@ let streamDownAt = 0;
 export let streamLostAt = 0;
 
 // Open, and heard from within about one 15s ping. While it is, its pushes carry every transcript
-// change, so a fallback GET around a send would only re-download the thread.
+// change, so a fallback GET around a send would only bring the same again.
 export const streamLive = () => !!es && es.readyState === 1 && Date.now() - lastStreamActivity < 20_000;
 export let lastTranscriptPushAt = 0;
 
