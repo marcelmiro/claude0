@@ -1,7 +1,7 @@
 /** Uses a fixed-pitch fake measure in place of the browser's canvas metrics. */
 import { test, expect } from "bun:test";
 import { Marked, type Token, type Tokens } from "marked";
-import { layoutTable, runsOf, sizedTables } from "./table-layout.js";
+import { layoutTable, NUMBER, runsOf, sizedTables } from "./table-layout.js";
 
 const metrics = {
   measure: (_face: string, text: string, code: boolean) => [...text].length * (code ? 8 : 7),
@@ -94,4 +94,9 @@ test("a table with no rows, or in a list item or quote, whose box is narrower th
     expect(out, src).toContain("<table>");
     expect(out, src).not.toContain("sized");
   }
+});
+
+test("a column lines up as numbers only when each whole cell is one, never for hashes, prose or minutes", () => {
+  for (const t of ["4,699", "22k", "1.2M", "12%", "$3.50", "-3", "+0.5"]) expect(NUMBER.test(t), t).toBe(true);
+  for (const t of ["f4b1911", "ADR 34", "about 5", "", "2m", "14m", "3b", "1,23"]) expect(NUMBER.test(t), t).toBe(false);
 });

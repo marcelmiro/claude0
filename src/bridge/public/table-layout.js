@@ -333,7 +333,7 @@ function browserMetrics() {
 }
 
 // The whole cell must be the number, so hashes (f4b1911) and prose never count.
-const NUMBER = /^[+-]?[$€£]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*[kKMB]?\s*%?$/;
+export const NUMBER = /^[+-]?[$€£]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*[kKMB]?\s*%?$/;
 
 /** @param {Element | null} root */
 export function alignNumbers(root) {
