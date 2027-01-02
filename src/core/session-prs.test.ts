@@ -195,7 +195,7 @@ test("sessionPullRequests: the measured checkout's PR is pinned once the session
   };
   expect((await sessionPullRequests(scan, root, lookup)).prs.map((p) => p.number)).toEqual([77]);
   expect(scan.refs["acme/web#77"]).toBe(2);
-  // Cleaned up: the card measures the base checkout again, which has no PR.
+  // Cleaned up: the base checkout is measured again, which has no PR.
   rmSync(root, { recursive: true });
   const after = await sessionPullRequests(scan, `${dir}/web`, lookup);
   expect(after.prs.map((p) => `${p.number}:${p.state}`)).toEqual(["77:merged"]);
@@ -236,7 +236,7 @@ test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan 
     byNumber: async () => ({ state: "none" }),
   };
   const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
-  // The ref is real but gh couldn't resolve it, so the card can't say "all merged".
+  // The ref is real but gh couldn't resolve it: it may be open, so the session can't count as done.
   expect(await sessionPullRequests(scan, null, lookup)).toEqual({ branch: { state: "none" }, prs: [], complete: false });
   expect(await sessionPullRequests(null, null, lookup)).toEqual({ branch: { state: "none" }, prs: [], complete: true });
 });

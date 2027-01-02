@@ -1,4 +1,4 @@
-/** What was sent from the phone, or waits in Claude's queue, and isn't a turn in the thread yet. */
+/** What was sent from Portkey, or waits in Claude's queue, and isn't a turn in the thread yet. */
 import { isCompactCommand, landedSends, sendKey, withBangPrefix } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { html } from "./markup.js";

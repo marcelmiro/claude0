@@ -40,7 +40,7 @@ export interface DispositionFields {
   createdAt: number;
   /** The wake already reopened its pane: never spawn twice. */
   autoResumed: boolean;
-  /** The portkey device that set the snooze, where its wake push goes; null = set on the Mac. */
+  /** The portkey device that set the snooze: a Mac host then also pushes its wake (`wakePass`). Null = set at the terminal. */
   deviceId: string | null;
 }
 

@@ -192,7 +192,7 @@ function ToolChip({ b, at }) {
   </div>`;
 }
 
-// `stamp`: show when a peer message arrived. The newest reply's wake has no line of its own.
+// `stamp`: show when a peer message arrived: the rule above it (report.js `Woke`) gives no time.
 /** @param {{ turn: TranscriptTurn, upCount: number, canCode: boolean, stamp?: boolean, said?: string }} props `said`: its name for Find (find.js) */
 export function Turn({ turn, upCount, canCode, stamp = false, said }) {
   if (turn.compactSummary) return html`<${CompactRow} turn=${turn} />`;
@@ -208,7 +208,7 @@ export function Turn({ turn, upCount, canCode, stamp = false, said }) {
     return html`<${BashTurn} bash=${turn.bash} at=${turn.at} upCount=${upCount} canCode=${canCode} />`;
   }
 
-  // Another session's message, not typed by the human: never a user bubble, no long-press. An idle
+  // Another session's message, not typed by the human: never a user bubble, no menu. An idle
   // ping says nothing the owner can use.
   if (turn.teammate) {
     const reports = turn.teammate.filter((m) => !isIdlePing(m));
@@ -244,7 +244,7 @@ export function Turn({ turn, upCount, canCode, stamp = false, said }) {
       continue;
     }
     // Captions arrive prefixed with "[Image #N]" and "[File: <path>]": strip them for display only,
-    // long-press and rewind need the raw text.
+    // the menu and a rewind need the raw text.
     const shown = b.type === "text" ? (role === "user" ? stripAttachmentPrefix(b.text) : b.text) : "";
     if (b.type === "text" && shown && shown.trim()) {
       // User text stays literal: it's what you typed.

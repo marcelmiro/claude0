@@ -1,7 +1,7 @@
 # 38. Portkey's shell is cache-first, with explicit updates
 
 Date: 2026-12-06
-Status: accepted (reverses ADR 21's network-first shell; its fetch timeouts and resync burst stand)
+Status: accepted (reverses ADR 21's network-first shell; its fetch timeouts and resync burst stand); amended 2027-01-02 (the bridge's heartbeat names the build it serves too, so an app left on screen, and a page with no worker, get the banner)
 
 ## Context
 

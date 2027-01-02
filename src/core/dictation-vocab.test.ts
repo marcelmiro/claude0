@@ -27,7 +27,7 @@ test("classifyByShape keeps acronyms and identifiers, sends frequent plain words
   say("the plan is now", 30); // so the caps above were shouting, not acronyms
   say("run pr-triage then claude0", 20);
   say("ping customeros", 15);
-  say("ping CustomerOS", 5); // the capitalised spelling wins from a fifth of the uses
+  say("ping CustomerOS", 5); // the capitalised spelling wins from a quarter of the uses
   say("sync maestro", 20);
   say("rare zorblax", 3);
   const { kept, candidates } = classifyByShape(stats);

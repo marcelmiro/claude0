@@ -38,8 +38,8 @@ import { TakeRow } from "./take-row.js";
 
 const OPENING_MS = 150; // the page is still sliding in: what shows by then came with it
 
-// Stays usable while Claude runs, since Claude queues the input. A pending question, approval or
-// dialog mounts PendingComposer instead.
+// Stays usable while Claude runs, since Claude queues the input. Not mounted under a pending question,
+// approval or dialog: a draft then shows in PendingComposer, and without one there is no box.
 /**
  * @param {{ disabled: boolean, status: import("../../types").SessionRow["status"] | undefined, retry: import("./send-failures.js").RetryRef,
  *   usualAnswer: string, away: boolean }} props `usualAnswer`: what a swipe may send now, or "". `away`: parked or archived, so a message restores it

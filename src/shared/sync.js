@@ -11,7 +11,7 @@ import { stripAttachmentPrefix } from "./message-text.js";
 
 /**
  * `needsFetch`: the append doesn't fit the held copy, so the caller refetches. Every event carries
- * all the non-turn fields: an omitted one means cleared.
+ * all the non-turn fields, so an omitted one means cleared, but for a bulk one `bulk` names (`withHeldBulk`).
  *
  * @param {TranscriptPayload | null} held
  * @param {{ kind: "snapshot", payload: TranscriptPayload } | { kind: "append", payload: Omit<TranscriptPayload, "turns">, baseRev: string | null, fromIndex: number, newTurns: TranscriptTurn[] }} ev
@@ -102,8 +102,8 @@ export function overlayResolved(overlay, serverStatus, now, serverPending) {
 }
 
 /**
- * `status` is the bridge's live pane capture; `section` comes from the daemon's snapshot, a 3s tick
- * or more behind. The fresher one wins, for display only, and never for parked or done rows. A
+ * `status` is the bridge's live pane capture; `section` comes from the daemon's snapshot, which
+ * can be seconds behind. The fresher one wins, for display only, and never for parked or done rows. A
  * session waiting on its background script (`pendingScripts`) stays under Running though its turn
  * has ended.
  * @param {string} section

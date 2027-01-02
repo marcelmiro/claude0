@@ -89,7 +89,7 @@ function bgParts(t) {
 }
 
 /**
- * What the session has going in the background, counted for the pill and the thread's footer.
+ * What the session has going in the background, counted.
  * @param {import("../../types").TranscriptPayload | null} t
  */
 export function backgroundWork(t) {
@@ -99,7 +99,7 @@ export function backgroundWork(t) {
   const waits = scripts.filter((sc) => !sc.service).length;
   const services = scripts.length - waits;
   const active = running + workflows.length + scripts.length;
-  // What the thread's footer reads as "Waiting on background tasks".
+  // What the Worked row can say it is waiting on.
   const waitedOn = [
     ...[...workflows, ...scripts.filter((sc) => !sc.service)].map((sc) => ({
       id: sc.toolUseId,

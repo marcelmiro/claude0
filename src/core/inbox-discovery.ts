@@ -70,8 +70,8 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       arch.delete(s.id);
     }
     // The wait's start is carried past the cap too, so a released row can't re-hold on the next
-    // tick. An unread ⚡ files it under Needs You regardless: the monitor holds a waiting turn's ⚡
-    // unless that turn asked you something or its hold ran out (core/turn-hold.ts).
+    // tick. An unread ⚡ files it under Needs You regardless: it got past the monitor's turn-end
+    // hold (core/turn-hold.ts), so you are meant to see it.
     const scriptWait = s.status === "ready" ? scriptWaits.get(s.id) : undefined;
     const waitSince = scriptWait === "wait" ? (p?.scriptSince ?? (p ? now : s.lastTurnAt ? +s.lastTurnAt : now)) : undefined;
     const unread = state.sessions[s.tmuxPane.paneId]?.needsAttention === true;

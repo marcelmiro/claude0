@@ -133,8 +133,8 @@ export function toolUseResultObject(record: TranscriptRecord): Exclude<ToolUseRe
  * A message sent mid-turn waits in Claude Code's input queue. Consumed inside a tool loop, it never
  * becomes a `user` record: it lands on the active branch as a `queued_command` attachment, which
  * the next assistant record parents onto.
- * `commandMode` "prompt" is the human-typed kind. Don't test `origin.kind`: some of those records
- * have no `origin`.
+ * `commandMode` "prompt" is what a person typed or another session sent. Don't test `origin.kind`:
+ * some of those records have no `origin`.
  */
 export function isQueuedPromptAttachment(record: TranscriptRecord): boolean {
   return record.type === "attachment" && record.attachment?.type === "queued_command" && record.attachment.commandMode === "prompt";

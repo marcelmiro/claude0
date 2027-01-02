@@ -66,7 +66,7 @@ export function useSlashMenu(sid, box) {
     let to = from + token.length;
     if (el.value.slice(from, to) !== token) return; // the text was replaced under the menu
     if (el.value[to] === " ") to++; // the draft All skills put the "/" in front of
-    // These two open the native sheet instead of being sent as text.
+    // These two open the session menu's model page instead of being sent as text.
     const sheet = cmd.name === "model" || cmd.name === "effort";
     el.setRangeText(sheet ? "" : `/${cmd.name} `, from, to, "end"); // the trailing space closes Claude's own "/" menu in the pane
     box.changed();

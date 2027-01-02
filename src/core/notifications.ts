@@ -189,7 +189,7 @@ export function sendNativeNotification(
   });
 }
 
-/** Tiers 2 (window prefix) and 3 (macOS banner). Tier 4, the phone, is `dispatchAttentionPushes`, which retries every tick. */
+/** Tiers 2 (window prefix) and 3 (macOS banner). Tier 4, Web Push, is `dispatchAttentionPushes`, which retries every tick. */
 export async function dispatchNotifications(events: TransitionEvent[], config: NotificationConfig, nameCache?: NameCache): Promise<void> {
   for (const event of events) {
     if (event.classification === "none") continue;
@@ -297,7 +297,7 @@ export async function dispatchAttentionPushes(
 }
 
 /**
- * Approvals the PreToolUse hook is holding for the phone, once per hold: a second one right after Allow
+ * Approvals the PreToolUse hook is holding for Portkey, once per hold: a second one right after Allow
  * can fall between two ticks, where the status reads `waiting` throughout and no transition fires. The
  * sidecar is written only when the push service accepts, so a push that failed or was held back while the
  * device watched goes out on a later tick.

@@ -65,7 +65,7 @@ export const pickerLaunch = signal(/** @type {{ path: string, label: string, err
 export const launchNotice = signal(
   /** @type {{ label: string, repo: import("../../types").RepoEntry, sessionId?: string, error?: string } | null} */ (null),
 );
-// The long-pressed message.
+// The message whose menu is open.
 export const menuText = signal(
   /**
    * `can`: what else can be done with this one, before Copy; `note`: under them.
@@ -75,7 +75,7 @@ export const menuText = signal(
    */
   (null),
 );
-export const sessionMenu = signal(/** @type {SessionRow | null} */ (null)); // the session whose action sheet is open
+export const sessionMenu = signal(/** @type {SessionRow | null} */ (null)); // the session whose menu is open
 // Where that menu opens: at a page ("snooze", "block", "model", "prs", "" the first), and the row the keyboard stands on.
 export const menuStep = signal({ page: "", row: "" });
 /** @param {SessionRow | null | undefined} s @param {{ page?: string, row?: string }} [at] */

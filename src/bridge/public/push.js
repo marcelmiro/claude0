@@ -84,7 +84,7 @@ export async function initPush() {
   }
 }
 
-// iOS asks for permission only from a user gesture: the bell tap.
+// iOS asks for permission only from a user gesture.
 export async function enablePush() {
   try {
     const perm = await Notification.requestPermission();
@@ -182,8 +182,7 @@ export async function followNotificationTap() {
     traceCatch(err);
   }
   const id = stashed || tapped;
-  // An ops alert's sentinel, or a session that has since vanished, would open a detail view with
-  // no pane to send to.
+  // A session that has since vanished would open a detail view with no pane to send to.
   const known = id && sessions.value.some((s) => s.id === id);
   if (known && selectedId.value !== id) open(id, { tap: true });
   else if (known) markRead(id); // already open — still consume the ⚡ this tap answered

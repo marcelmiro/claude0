@@ -132,7 +132,7 @@ function moveBySection(dir) {
 }
 /** @param {Element | null | undefined} row */
 const sessionOf = (row) => (row instanceof HTMLElement && sessions.value.find((s) => s.id === row.dataset.id)) || null;
-/** What ⌘E, ⌘S and ⌘. act on: the row stood on, else the open session. */
+/** What ⌘E, ⌘S, ⌘U, ⌘Y and ⌘. act on: the row stood on, else the open session. */
 const target = () => (place === "list" && sessionOf(listRow())) || openSession();
 /** The row its menu opens on. @param {SessionRow | null} s */
 const firstOf = (s) => (s && canPutBack(s) ? "restore" : "archive");
@@ -210,7 +210,7 @@ function showList() {
 // --- the messages ------------------------------------------------------------------------
 const BLOCKS =
   ".report.folded, .bubble.user, .bubble.md, .himg, .report-figures figure, .bang-cmd, .qa-a, .tm-head, .wfold, .live-tap, .earlier-row, .step-head, .step-calls .tool, .compact-top, .decision, .handoff, .failed-send";
-/** What opens and closes, and the element that carries `.open`. */
+/** What opens and closes. `isOpen` finds the element that carries `.open`. */
 const FOLDS =
   ".report.folded, :is(.wfold, .live-tap):not(.still), .earlier-row, .step:not(.still) > .step-head, .step-calls:not(.only) .tool, .compact-top, .tm-head, .bang-cmd.more";
 const blocks = () =>

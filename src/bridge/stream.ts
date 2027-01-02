@@ -10,7 +10,7 @@
  *   sent only when the bridge doesn't know what the device holds. `kind:"append"` is `fromIndex` +
  *   `newTurns`: everything from the first turn that differs from the device's `baseRev` copy (a
  *   device holding another rev refetches). The non-turn fields ride every transcript event in
- *   `payload`: an omitted one means cleared.
+ *   `payload`: an omitted one means cleared, but for a bulk field whose hash `bulk` names (`withBulk`).
  */
 
 import type { BulkField, BulkHashes, SessionsPayload, StreamFrame, TranscriptAppend, TranscriptEvent, TranscriptPayload } from "../types";
@@ -250,7 +250,7 @@ export function deltaTurns(prevKeys: string[] | null, keys: string[]): { kind: "
 }
 
 /**
- * Each device gets its own delta; the non-turn fields ship whole either way (omitted = cleared).
+ * Each device gets its own delta; the non-turn fields but the bulk ones ship whole either way.
  * The first push builds on what the device said it holds, because on a long session the uncompressed
  * snapshot is ~1.4MB. Returns what went to each device.
  */

@@ -39,7 +39,7 @@ export function questionPickerVisible(capturedOutput: string): boolean {
 }
 
 // Claude's numbered Yes/No confirmation: Enter takes the pre-selected "Yes", Escape denies. With
-// the user at the desk or no phone watching, the PreToolUse hook doesn't hold the tool and writes
+// the user at the desk or Portkey open nowhere, the PreToolUse hook doesn't hold the tool and writes
 // no pending file, so only the pane shows that a decision is needed.
 const PERMISSION_PROMPT_PATTERNS = [
   /Do you want to /i,

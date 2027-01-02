@@ -1,7 +1,7 @@
 /**
- * Portkey in a headless Chrome that behaves as the owner's iPhone or iPad: the installed
- * home-screen app, its size, its touches and its text spacing. `bun run shoot` takes screenshots
- * with it and the phone tests drive it.
+ * Portkey in a headless Chrome that behaves as the owner's iPhone, iPad or Mac: the installed
+ * app, its size, its touches and its text spacing. `bun run shoot` takes screenshots
+ * with it and the browser tests beside it drive it.
  */
 
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -51,7 +51,7 @@ export const DEVICES = {
     ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
   },
 };
-/** The Mac's window made as narrow as a phone. */
+/** The Mac's window too narrow for the list beside the conversation, so laid out as on a phone. */
 export const NARROW_MAC = { ...DEVICES.mac, width: 760 };
 type Device = (typeof DEVICES)[keyof typeof DEVICES];
 
@@ -263,7 +263,7 @@ function find(selector: string, text: string): string {
 
 async function touchPoint(cdp: CDP, selector: string, text: string): Promise<{ x: number; y: number }> {
   await waitForSelector(cdp, selector, text);
-  // Screens and sheets slide in: a tap aimed mid-slide misses.
+  // Pages slide in and menus grow: a tap aimed on the way misses.
   const p = await evaluate(
     cdp,
     `(async () => {
@@ -311,8 +311,8 @@ async function touch(cdp: CDP, selector: string, text: string, release: "touchEn
 export const tap = (cdp: CDP, selector: string, text = "") => touch(cdp, selector, text, "touchEnd");
 
 // On the page's clock: a busy page may start its long-press timer late.
-// Cancel, not end: Chrome sends the release's click to whatever is under the finger by then (the
-// sheet's backdrop, which closes it), where iOS keeps it on the row.
+// Cancel, not end: Chrome sends the release's click to whatever is under the finger by then, where
+// iOS keeps it on the row.
 export const hold = (cdp: CDP, selector: string, text = "") =>
   touch(cdp, selector, text, "touchCancel", () => evaluate(cdp, "new Promise((done) => setTimeout(done, 600))"));
 

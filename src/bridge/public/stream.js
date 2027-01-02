@@ -192,7 +192,7 @@ export async function connect() {
   error.value = "";
   loadingAuth.value = true;
   try {
-    void refreshRepos(); // History chips rank by Recent before the picker is ever opened
+    void refreshRepos(); // search ranks its repos by Recent before the picker is ever opened
     await refreshSessions();
     if (authed.value) {
       connectStream();

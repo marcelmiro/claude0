@@ -162,7 +162,7 @@ export interface TmuxKeys {
 
 /**
  * "host" owns tmux, the sessions, the daemon, the bridge and the inbox; "client" is a terminal
- * attaching to a remote host; "local" (the default) is both on one machine.
+ * attaching to a remote host; "local" is both on one machine.
  */
 export type DeploymentRole = "local" | "host" | "client";
 
@@ -613,8 +613,8 @@ export interface SessionTranscript {
   /** The newest typed prompt (ISO): the boundary between subagents shown as fresh reports and older, collapsed ones. */
   lastPromptAt?: string;
   /**
-   * Opaque (`combinedRev`): changes on any JSONL write, a rewind's new branch included, and when the
-   * live process changes (a resume). The phone drops its optimistic rewind view once it differs.
+   * Opaque (`combinedRev`): changes on any JSONL write, a rewind's new branch included, when the
+   * live process changes (a resume) and when a message is taken back.
    */
   rev?: string;
 }
@@ -624,7 +624,7 @@ export interface SubagentSummary {
   agentId: string;
   agentType: string;
   description: string;
-  /** `stopped`: the user interrupted it, or (phone-side only) its session's process is gone. */
+  /** `stopped`: interrupted, dead on an API error, or (phone-side only) its session's process is gone. */
   status: "done" | "running" | "stopped";
   spawnDepth?: number;
   /** When a done or stopped agent's jsonl last grew (mtime, ISO). */
@@ -719,7 +719,7 @@ export interface InboxRowMeta {
   section: Section;
   /**
    * The age the row displays: effectiveSince, archivedAt for done rows, the park time for parked
-   * rows, the script handover for script-waiting running rows. The sidebar ages and sorts by the same
+   * rows, the script handover for script-waiting running rows. The sidebar ages by the same
    * anchors, so the two surfaces show the same number.
    */
   since: number;
@@ -839,7 +839,7 @@ export interface TranscriptPayload extends SessionTranscript, PaneStatusline {
 export type BulkField = "subagents" | "reports";
 export type BulkHashes = Partial<Record<BulkField, string>>;
 
-/** What can change without the transcript file changing. Both transcript answers carry it whole, and an omitted field means cleared. */
+/** What can change without the transcript file changing. Every transcript answer carries it whole, and an omitted field means cleared. */
 export type TranscriptLive = PaneStatusline &
   Pick<
     TranscriptPayload,
@@ -858,7 +858,7 @@ export type TranscriptLive = PaneStatusline &
 /** A `?rev=` GET whose transcript hasn't changed: the live fields, to merge over the held copy. */
 export type TranscriptUnchanged = { unchanged: true; rev: string; subagents?: SubagentSummary[]; bulk: BulkHashes } & TranscriptLive;
 
-/** The turns after `fromIndex` of the revision `baseRev`, which the client holds. */
+/** The turns from `fromIndex` on, over the revision `baseRev`, which the client holds. */
 interface TranscriptAppendCut {
   baseRev: string;
   fromIndex: number;
@@ -882,7 +882,7 @@ export interface ReportImages {
   images: ReportImage[];
 }
 
-/** `GET /reports/:id`. `prompt` and `reply` carry the link, and are absent once the transcript no longer holds them. */
+/** `GET /reports/:id`. `reply` carries the link and `prompt` is what it answers; both are absent once the transcript no longer holds them. */
 export interface ReportResponse extends ReportImages {
   origin: string;
   prompt?: string;
@@ -1047,7 +1047,7 @@ export interface RepoEntry {
   path: string;
   branch: string;
   isWorktree: boolean;
-  /** Rank among recently used repos (0 = newest); absent for worktrees and unused repos. */
+  /** Rank among recently used repos (0 = most used); absent for worktrees and unused repos. */
   recent?: number;
   head?: string;
   committedAt?: number;
@@ -1113,7 +1113,7 @@ export interface PushShown {
   error?: string;
 }
 
-/** Session id → when the bridge pushed it to this device (ms). Reading it deletes it. */
+/** Session id → when it was pushed to this device (ms). Reading it deletes it. */
 export interface PushRecent {
   pushes: Record<string, number>;
 }
@@ -1255,14 +1255,14 @@ export interface StreamOpenRequest {
   bulk?: string;
 }
 
-/** How long ago, in ms, someone last touched, typed or scrolled on this device. */
+/** How long ago, in ms, someone last touched, typed, scrolled or moved the mouse on this device. */
 export interface DeviceUseRequest {
   ago: number;
   /** A phone goes where its owner does: an alert ignored elsewhere is passed on to it. */
   phone: boolean;
 }
 
-/** The phone's queued failures and timed waits (shared/net-trace.js), logged as they are; the bridge reads only `kind`. */
+/** The phone's queued failures and timed waits (shared/net-trace.js) and opened search results, logged as they are; the bridge reads only `kind`. */
 export type NetTraceRequest = Record<string, unknown>[];
 
 /** The screen on top (`screenOnTop`, bridge/public/state.js). */
@@ -1383,7 +1383,7 @@ interface ClarifyRequest {
 /** `WAKE_PRESETS` (core/inbox-model.ts) lists every one at runtime. */
 export type WakePreset = "1h" | "4h" | "tomorrow" | "3d" | "7d";
 
-/** The phone sends a `preset`; an agent snoozing itself sends `until` (epoch ms or ISO) and the `prompt` it resumes with. */
+/** The phone sends a `preset`, or on an Undo the `until` and `prompt` it had; an agent snoozing itself sends `until` (epoch ms or ISO) and the `prompt` it resumes with. */
 interface SnoozeRequest {
   preset?: WakePreset;
   until?: number | string;
@@ -1442,7 +1442,7 @@ export type SessionVerbReply<V extends SessionVerb> = V extends "answer"
         ? InterruptReply
         : ActionReply;
 
-/** Every other POST portkey waits on: portkey's `post` and the bridge's `ROUTES` both take their paths from here. */
+/** Every other POST sent through portkey's `post`: it and the bridge's `ROUTES` both take their paths from here. */
 export interface BridgePosts {
   "/sessions/new": { body: NewSessionRequest; reply: ActionReply };
   "/stream/open": { body: StreamOpenRequest; reply: ActionReply };

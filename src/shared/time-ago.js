@@ -2,7 +2,7 @@
  * Relative and clock times. Plain ESM typed by JSDoc: the browser loads it unbuilt.
  *
  * Values round to the nearest displayed unit: flooring would show 1h59m as "1h". The compact form
- * is at most 4 characters, to fit the sidebar's fixed time column.
+ * is at most 4 characters: the sidebar's rows are narrow.
  */
 
 const MIN = 60;

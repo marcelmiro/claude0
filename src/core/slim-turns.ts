@@ -36,8 +36,7 @@ const TOOL_ARG_FIELDS = [
 const _TOOL_ARG_FIELDS_COMPLETE: Exclude<ToolArgField, (typeof TOOL_ARG_FIELDS)[number]> extends never ? true : false = true;
 // Same kind: a raw turn must not pass as a SlimTurn, or unslimmed input could ship to the phone.
 const _RAW_TURN_IS_NOT_SLIM: TranscriptTurn extends SlimTurn ? false : true = true;
-// The chip shows a path whole, and a cut one would lose the filename: worktree paths in a monorepo
-// do reach the cap.
+// A cut path would lose the filename: worktree paths in a monorepo do reach the cap.
 const UNCAPPED_FIELDS: ReadonlySet<string> = new Set(["file_path", "notebook_path"]);
 const RESULT_HEAD_CAP = 120;
 // Claude Code logs most of what Claude says between calls as a `thinking` block of a few hundred characters

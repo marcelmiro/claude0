@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Portkey screenshots as the owner's iPhone or iPad draws them (docs/portkey-design-loop.md
+ * Portkey screenshots as the owner's iPhone, iPad or Mac draws them (docs/portkey-design-loop.md
  * § Screenshots).
  *
  *   bun run shoot [--device D] [--out DIR] [--keep]
@@ -10,7 +10,9 @@
  *       one state of a running portkey (`c0 dev up`'s Local URL).
  *       Steps run in order:
  *         tap:SEL         a touch tap on the element's center (scrolled into view first)
- *         hold:SEL        a long-press (touch held 600ms), e.g. a session row's action sheet
+ *         hold:SEL        a long-press (touch held 600ms), e.g. a session row's menu
+ *         click:SEL       a mouse click; rclick:SEL for the right button
+ *         key:CHORD       a key press: j, Escape, Meta+KeyK; key:"TEXT types it key by key
  *         type:SEL:TEXT   sets an input's value as a keystroke would
  *         waitfor:SEL     wait:MS
  *         eval:JS         prints the expression's JSON result (promises are awaited)
@@ -19,8 +21,8 @@
  *   bun run shoot setup   install Apple's SF Pro and SF Mono for this user and alias the system
  *                         font names to them (Linux; idempotent; needs curl, 7z, cpio)
  *
- * --device: iphone (default) | ipad (landscape) | ipad-portrait. --out: default a new directory
- * per run under $TMPDIR, printed at the end, so parallel runs never overwrite each other.
+ * --device: iphone (default) | ipad (landscape) | ipad-portrait | mac. --out: default a new
+ * directory per run under $TMPDIR, printed at the end, so parallel runs never overwrite each other.
  * Requires Chrome or Chromium on PATH (or set CHROME=/path/to/chrome).
  */
 
@@ -158,7 +160,6 @@ async function standardScreens(cdp: CDP, base: string) {
   await tap(cdp, '[aria-label="New session"]');
   await shoot(cdp, "newsession.png", ".screen.newsession");
 
-  // The first fixture session is waiting on a question, so this shot shows the question card.
   await home(cdp, base);
   await tap(cdp, ".frow");
   await shoot(cdp, "detail.png", ".screen.detail", 900);
@@ -171,7 +172,7 @@ async function standardScreens(cdp: CDP, base: string) {
   await shoot(cdp, "history.png", ".fhead", 600);
 
   await type(cdp, ".fsearch input", "resurrect");
-  await shoot(cdp, "history-search.png", ".hl", 800); // 250ms debounce + fetch
+  await shoot(cdp, "history-search.png", ".hl", 800); // 100ms debounce + fetch
 }
 
 async function steps(cdp: CDP, url: string, list: string[]) {

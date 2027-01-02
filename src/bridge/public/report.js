@@ -82,7 +82,7 @@ function markPassage(root, hit) {
 /** @param {Markup} body @param {Hit} hit @param {string} kind */
 function withMatch(body, hit, kind) {
   if (!hit || "found" in hit) return body;
-  // Turn replaces the note's HTML when a table reflows. Re-run the marking ref with it.
+  // A table that reflows replaces the note's HTML. Re-run the marking ref with it.
   if (kind === "note") void bubbleWidth.value;
   return html`<div class=${`search-target ${kind}`} key=${hit.index} ref=${(/** @type {Element | null} */ el) => markPassage(el, hit)}>
     <div class="search-label">
@@ -700,8 +700,6 @@ export function Thread({
         if (lastStamp !== undefined) prevAt = lastStamp;
         const pi = ex.prompt ? ex.prompt.i : -1;
         const promptHit = searchHit?.index === pi;
-        // While the copy is a tail slice, offer no rewind: the floor it would set is an
-        // absolute index, wrong the moment the full branch replaces the slice.
         const prompt =
           ex.prompt &&
           withMatch(

@@ -1,6 +1,6 @@
 /**
  * Approval IPC, the consumer side of the blocking PreToolUse hook. With the user away from the desk
- * and a phone watching, `pretooluse.sh` writes `pending/<sessionId>.json` and polls
+ * and Portkey open on a device, `pretooluse.sh` writes `pending/<sessionId>.json` and polls
  * `decisions/<sessionId>.json`. Otherwise it exits neutral and the prompt shows in the pane, so only
  * held calls appear in `listPendingApprovals`.
  */
@@ -60,7 +60,7 @@ function parsePendingHold(text: string): PendingHold | null {
 
 /**
  * How long `questionHook` holds an AskUserQuestion. Much longer than approvals, because the hold
- * releases early the moment the user is back at the Mac, and expiry just drops the question to the
+ * releases early the moment the user is back at the desk, and expiry just drops the question to the
  * native picker.
  */
 export const QUESTION_HOLD_MS = 14_400_000;
@@ -275,7 +275,7 @@ export function decideQuestion(sessionId: string, toolUseId: string, answers: Re
 }
 
 /**
- * The phone's "Chat about this": the question-hook turns it into a `permissionDecision:"deny"`. False
+ * Portkey's "Answer in your own words": the question-hook turns it into a `permissionDecision:"deny"`. False
  * when no live hook holds it: the caller drives the picker's own "Chat about this" row.
  */
 export function declineQuestion(sessionId: string, toolUseId: string): boolean {

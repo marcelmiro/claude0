@@ -1,7 +1,7 @@
 # 1. Portkey's changed-files view is a glance surface, not a review surface
 
 Date: 2026-07-20
-Status: accepted; amended 2026-08-24 (no thread file preview, chips open no diff), 2026-12-30 (no thread card: the header says the branch's size, a page the files)
+Status: accepted; amended 2026-08-24 (no thread file preview, chips open no diff), 2026-12-30 (no thread card: the header says the branch's size, a page the files, without the baseline they are measured against, see ADR 2)
 
 How the change set is computed, served and rendered: [docs/changed-files.md](../changed-files.md).
 

@@ -96,9 +96,9 @@ export async function decideSessionApproval(
 }
 
 /**
- * An ATTACHED session has no decision file: the PreToolUse hook exits neutral so the desk prompt
- * shows at once. Allow presses Enter ("Yes" is pre-selected), deny Escape, and only while the
- * prompt is up: otherwise the key would land in the composer.
+ * No hook holds this one, so nothing would read a decision file: the PreToolUse hook exited neutral
+ * and Claude's own prompt is in the pane. Allow presses Enter ("Yes" is pre-selected), deny Escape,
+ * and only while the prompt is up: otherwise the key would land in the composer.
  */
 async function decideAttachedApproval(
   sessionId: string,

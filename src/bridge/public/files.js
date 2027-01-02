@@ -57,7 +57,7 @@ function fileLine(f) {
     </span>`;
 }
 
-/** What the open session's branch changes, kept up with the thread. The component using it is keyed by session. */
+/** What the open session's branch changes, kept up with the thread. The component using it is keyed by session, or closed by opening another. */
 function useChanges() {
   const sid = selectedId.value;
   const rev = transcript.value && transcript.value.rev;

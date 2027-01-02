@@ -230,7 +230,7 @@ function pushPayload(v) {
  */
 const OPEN_LAG_MS = 10_000;
 
-/** What iOS says it shows right after a push: only the device can tell (docs/notifications.md § Delivery). @param {PushShown} shown */
+/** What iOS says it shows right after a push: only the device can tell (docs/notifications.md § Delivery and the service worker). @param {PushShown} shown */
 async function reportShown(shown) {
   try {
     await fetch("/push/shown", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(shown) });

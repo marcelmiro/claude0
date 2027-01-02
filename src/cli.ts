@@ -1920,7 +1920,7 @@ export async function sidebarCtl(cmd: string | undefined, paneId: string | undef
 
 /**
  * For headless automation (a systemd OnFailure, a staleness timer). Goes to ALL subscribed devices,
- * unlike session pushes: an ops failure has no device that drove it.
+ * where a session's alert goes only to the one used last.
  */
 export async function notify(message: string): Promise<void> {
   if (!message.trim()) {

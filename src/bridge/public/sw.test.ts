@@ -370,7 +370,7 @@ test("the worker keeps an alert as long as the record of what was sent does", as
 
 // A classic worker can't import the server's STATIC map, so this test keeps the two in sync: a
 // path missing from SHELL_PATHS silently has no offline shell, and one the bridge no longer serves
-// fails the install's shell download, which leaves every phone on its old build.
+// fails the install's shell download, which leaves every device on its old build.
 test("SHELL_PATHS mirrors the server's STATIC allow-map, both ways", async () => {
   // "/" is covered by navigations, and the worker's own script never passes its fetch handler.
   const paths = (await staticPaths()).filter((p) => p !== "/" && p !== "/sw.js");

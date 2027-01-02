@@ -54,7 +54,7 @@ export function wakeAt(now, n, unit) {
   return new Date(from.getFullYear(), from.getMonth(), from.getDate() + n, 8).getTime();
 }
 
-/** The phone files a snooze under this until the host, whose clock decides, has answered. @param {number} now @param {import("../types").WakePreset} preset */
+/** Portkey files a snooze under this until the host, whose clock decides, has answered. @param {number} now @param {import("../types").WakePreset} preset */
 export function presetWakeAt(now, preset) {
   if (preset === "1h") return wakeAt(now, 1, "h");
   if (preset === "4h") return wakeAt(now, 4, "h");

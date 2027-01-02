@@ -1,5 +1,5 @@
 /**
- * The phone's HTTP/SSE transport over `core/`. No Claude-wrapping logic belongs here: a route
+ * Portkey's HTTP/SSE transport over `core/`. No Claude-wrapping logic belongs here: a route
  * checks its request and calls `core/`.
  *
  * It binds loopback only and has no token: `request-guard.ts` is the access control (ADR 33).
@@ -195,10 +195,11 @@ const FIXTURES = !!process.env.CLAUDE0_BRIDGE_FIXTURES;
 const DEV = !!process.env.CLAUDE0_DEV;
 // A sandbox dev bridge runs with HOME in a throwaway directory (src/dev/sandbox.ts).
 const SANDBOX = DEV && !!process.env.CLAUDE0_SANDBOX;
-// Only the installed bridge takes push subscriptions, names sessions and runs maintenance.
+// Only the installed bridge names sessions and runs maintenance.
 const PRIMARY = !FIXTURES && !DEV;
 // Whether this bridge's claude0 state is its own. A live dev bridge shares the installed one's: it
-// writes no markers or panes/ files and never migrates the inbox, but its verbs act on real sessions.
+// writes no bridge-consumer marker or panes/ files and never migrates the inbox, but its verbs act on
+// real sessions.
 const OWNS_HOME = !FIXTURES && (!DEV || SANDBOX);
 // A live dev bridge: a prototype used for real work, on the installed one's state. The monitor pushes to
 // its devices as to any other, so it takes their subscriptions and says when they are watching.
@@ -598,7 +599,6 @@ async function takeMessage(id: string, req: Request): Promise<Response> {
     const back = form.has("restore") ? await bringBack(id) : null;
     if (back && !back.ok) return sendResult(back);
     const r = await sendTracked(id, () => sendMessage(id, message, saved.paths), null);
-    // No text (images only) can't text-match: fall back to the turn's prompt_id anchor.
     return sendResult(r);
   }
   const body = await jsonBody<SessionVerbBodies["message"]>(req);
@@ -630,7 +630,7 @@ async function resumeClosed(id: string): Promise<SendResult> {
   let s = await look();
   // Listed as live with no pane: its Claude was closed a moment ago and is still going.
   for (const until = Date.now() + 5000; s && s.status !== "archived"; s = await look()) {
-    if (await resolveSessionPane(id)) return { ok: true, sessionId: id }; // the Mac resumed it before the tap
+    if (await resolveSessionPane(id)) return { ok: true, sessionId: id }; // resumed at the desk before the tap
     if (Date.now() > until) return { ok: false, reason: "no-pane" };
     await Bun.sleep(300);
   }
@@ -746,7 +746,7 @@ function projectSession(
     name: s.name,
     label: sessionLabel(s),
     pending: pendingKind,
-    // The monitor's ⚡: a finished turn or a block not yet seen on the Mac or the phone.
+    // The monitor's ⚡: a finished turn or a block not yet seen at the desk or in portkey.
     unread,
     // A turn end whose ⚡ the monitor holds while the session waits on its own script
     // (core/turn-hold.ts); reading it on the phone drops it.
@@ -964,10 +964,10 @@ function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>, servable
   };
 }
 
-// The changed-files list opens over the card without unmounting it, so every transcript revision
-// asks twice: 1s of freshness collapses that into one git sweep. An edit made elsewhere shows on
-// the fetch after. `/diff` shares it to resolve renames; a stale `orig` corrects itself on the next
-// fetch.
+// The changed-files list opens over a thread whose header asks for the branch's size too, so every
+// transcript revision asks twice: 1s of freshness collapses that into one git sweep. An edit made
+// elsewhere shows on the fetch after. `/diff` shares it to resolve renames; a stale `orig` corrects
+// itself on the next fetch.
 const CHANGES_TTL = 1000;
 const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(sessionId));
 
@@ -1156,15 +1156,15 @@ export async function historyPayload(params: URLSearchParams, search: SessionSea
   const home = homedir();
   const roots = (await loadConfig()).repositories.roots.map((p) => p.replace(/^~/, home).replace(/\/+$/, ""));
 
-  // Before the repo filter, so the chips show every repo the query still matches.
+  // Before the repo filter, so its menu lists every repo the query still matches.
   const found = search.find(q);
   const matched = found.entries;
   const repoCounts = new Map<string, number>();
   for (const e of matched) repoCounts.set(e.repo, (repoCounts.get(e.repo) ?? 0) + 1);
 
-  // Chips are for your own repos: a direct child of a configured root, a root that is itself a repo
-  // (`~/.dotfiles`), or $HOME, where general sessions live. The temp clones Claude spawned get no
-  // chip; their rows still list.
+  // The menu is for your own repos: a direct child of a configured root, a root that is itself a repo
+  // (`~/.dotfiles`), or $HOME, where general sessions live. The temp clones Claude spawned aren't in
+  // it; their rows still list.
   const primary = new Set<string>();
   for (const e of matched) {
     const base = (e.baseRepoPath || "").replace(/\/+$/, "");
@@ -1222,7 +1222,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   );
   // A permission prompt has a pending-file only when the PreToolUse hook holds it for the phone;
   // any other shows only on the pane. Uses the same predicates as the conversation's cards
-  // (resolveApproval, resolveDialog), so a badge never promises a card that doesn't render.
+  // (resolveApproval, resolveDialog), so a row never promises a card that doesn't render.
   const dialogIds = new Set<string>();
   await Promise.all(
     tracked.map(async (s) => {
@@ -1249,7 +1249,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       }),
   );
   // Sessions with a live Claude only: without one the task runner is gone, and a stale "pending"
-  // would badge a dead session forever. A parked job's scripts are recorded in the job's own
+  // would mark a dead session forever. A parked job's scripts are recorded in the job's own
   // transcript, so count both.
   const scriptCounts = new Map<string, number>();
   const leads = new Map<string, BackgroundLead>();
@@ -2239,8 +2239,8 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
   },
   "POST archive": async (id) => (await closeSession(id, { kind: "archive" })) ?? json({ ok: true } satisfies ActionReply),
   "POST snooze": async (id, { req }) => {
-    // The phone sends {preset}; an agent snoozing its own session (`snooze-self`) sends {until,
-    // prompt}: epoch ms or an ISO time, and the message the session resumes with.
+    // Portkey sends {preset}, and its Undo {until, prompt}, as does an agent snoozing its own session
+    // (`snooze-self`): epoch ms or an ISO time, and the message the session resumes with.
     const body = await jsonBody<SessionVerbBodies["snooze"]>(req);
     const now = Date.now();
     const wakeAt =
@@ -2300,7 +2300,7 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
   },
   // Called after a confirmed interrupt-revert: Claude parked the prompt back in the pane's input
   // and the composer restored it on the phone, so the pane's copy would flip later interrupts from
-  // revert to keep and pollute the draft guard (ADR 9). C-y brings it back at the Mac.
+  // revert to keep and pollute the draft guard (ADR 9). C-y brings it back at the desk.
   "POST clear-input": async (id, { req }) => {
     const { at } = await jsonBody<SessionVerbBodies["clear-input"]>(req);
     if (typeof at !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);

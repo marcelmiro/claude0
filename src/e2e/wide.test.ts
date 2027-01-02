@@ -104,7 +104,7 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
             await cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
       },
       holdDown: (selector: string, holding = "") => (mac ? click(cdp, selector, "left", holding, 700) : hold(cdp, selector, holding)),
-      /** From the message box's button to a row of its menu. */
+      /** One press, from a button to a row of its menu. */
       pull: (from: string, to: string) => (mac ? drag : slide)(cdp, from, to),
       sees: (selector: string, holding?: string) => waitForSelector(cdp, selector, holding),
       gone: (selector: string, holding = "") =>
@@ -648,7 +648,6 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     expect(await s.thread()).toEqual([`user: ${say("HELD")}`, "assistant: HELD"]);
   });
 
-  // Alone: another session's hook events would refresh this page too.
   // Alone: fourteen threads are fetched ahead, and the other tests' sessions would take the places.
   test("a session that has just answered is here before it is opened", async () => {
     const [s, other] = await Promise.all([box.open(), box.open()]);
@@ -673,6 +672,7 @@ describe.each(["ipad", "mac"] as const)("%s", (device) => {
     await p.sees(REPLY, word("AHEAD"));
   });
 
+  // Alone: another session's hook events would refresh this page too.
   test("a finished turn leaves Running at once, with no daemon to say so", async () => {
     const s = await box.open();
     const p = await openOn(s);

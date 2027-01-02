@@ -1,7 +1,7 @@
 # 24. Web Push replaces ntfy — pushes route to the device that drove the turn
 
 Date: 2026-07-22
-Status: accepted; amended 2026-10-01 (tier 4 retries off the attention set); amended 2026-12-07 (opening the thread on another device hands it the push); amended 2026-12-30 (a push carries a line of session text); routing and the Mac takeover superseded by ADR 40 (2026-12-30)
+Status: accepted; amended 2026-10-01 (tier 4 retries off the attention set); amended 2026-12-07 (opening the thread on another device hands it the push); amended 2026-12-30 (a push carries a line of session text); routing, the iOS-only scope and the Mac takeover superseded by ADR 40 (2026-12-30)
 
 How attribution, suppression, delivery and the service worker work is in
 [docs/notifications.md](../notifications.md).

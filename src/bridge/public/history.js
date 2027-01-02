@@ -225,8 +225,7 @@ export function History() {
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) void loadMore();
   };
 
-  // Search results stay flat: relevance order isn't chronological. The counts are of loaded rows, so
-  // they grow as you scroll.
+  // Search results stay flat: relevance order isn't chronological.
   /** @type {{ label: string, rows: HistoryRow[] }[]} */
   const groups = [];
   if (!q) {

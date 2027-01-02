@@ -34,7 +34,7 @@ test("a report is the exchange's newest reply and opens at its start", () => {
   });
   const thread = { ...viewport, querySelectorAll: () => [older, doc] };
   expect(reportBounds(el(thread))).toEqual({ report: "reply", start: 1017 });
-  // An open step's note in the Worked row below is a document too, never the report.
+  // An open step's note in the Worked row is a document too, never the report.
   const stepNote = node({ ...box(1500), offsetHeight: 900, closest: (s: string) => (s.includes(".wfold-body") ? {} : null) });
   expect(reportBounds(el({ ...thread, querySelectorAll: () => [older, doc, stepNote] }))).toEqual(reportBounds(el(thread)));
   expect(reportBounds(el({ ...viewport, querySelectorAll: () => [] }))).toBeNull();

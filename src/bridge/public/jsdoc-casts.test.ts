@@ -1,5 +1,5 @@
 /**
- * Portkey's JS has only two kinds of JSDoc cast: a literal start value, which supplies a generic
+ * Besides `const`, Portkey's JS has only two kinds of JSDoc cast: a literal start value, which supplies a generic
  * argument JS has no syntax for (`useRef(… (null))`), and the one trusted read of a bridge body
  * (`bridgeBody`, bridge-json.js). Anything else reads a value as a type nothing checked: narrow
  * or parse it instead (docs/portkey.md § Typed bridge responses).

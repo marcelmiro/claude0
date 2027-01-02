@@ -391,7 +391,7 @@ export function setStatusOverlay(sid, status, ms = 10000, unblock = false) {
 
 // Answering or deciding proves you saw the block, so it reads the session now. `markRead`'s 2s grace
 // guards a completion racing an open, and no turn can complete while the unblocked tool starts. 4s,
-// not 10s: a chained next approval keeps `pending` set, and the overlay would hide its red dot until
+// not 10s: a chained next approval keeps `pending` set, and the overlay would hide it in the list until
 // expiry.
 /** @param {string} sid */
 export function setUnblockOverlay(sid) {
@@ -485,7 +485,7 @@ export function paintSavedSessions() {
     /** @type {SessionRow[] | null} */
     const saved = savedBody(localStorage.getItem("claude0-sessions"));
     if (Array.isArray(saved) && saved.length) {
-      // Set before the list: effects on it (the unread prefetch) must see it unconfirmed.
+      // Set before the list: effects on it (the prefetch) must see it unconfirmed.
       listUnconfirmedSince = Math.round(performance.timeOrigin);
       rawSessions = saved; // overlays re-derive from it
       sessions.value = saved;
@@ -1140,7 +1140,7 @@ export function closeSubagent() {
   subTranscript.value = null;
 }
 
-// Clears the unread glow after 2s (READ_DWELL_MS in core/viewing.ts matches it), here and on the
+// Clears the unread mark after 2s (READ_DWELL_MS in core/viewing.ts matches it), here and on the
 // bridge, which clears the Mac's ⚡.
 //
 // The delay closes a race: the monitor sets ⚡ once, on the running→ready transition, so if Claude
@@ -1187,7 +1187,7 @@ export function markRead(id) {
         if (selectedId.value === id && document.visibilityState === "visible") markRead(id);
         return;
       }
-      // In the raw list too: overlays re-derive from it and would bring the glow back.
+      // In the raw list too: overlays re-derive from it and would bring the mark back.
       if (rawSessions) rawSessions = rawSessions.map((x) => (x.id === id ? { ...x, unread: false, held: false } : x));
       sessions.value = sessions.value.map((x) => (x.id === id ? { ...x, unread: false, held: false } : x));
       void postVerb(id, "read", {});
