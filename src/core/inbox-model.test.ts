@@ -101,7 +101,9 @@ test("the order within each section", () => {
       sess({ id: "old approval", since: NOW - 2 * H, reason: "approval" }),
       sess({ id: "oldest", since: NOW - D }),
       sess({ id: "run", since: NOW - 2 * M, real: RUNNING }),
-      sess({ id: "run with an older script", since: NOW - M, real: RUNNING, script: true, scriptSince: NOW - H }),
+      // By when it went to Running, whatever has restarted its age.
+      sess({ id: "ran first, waits on a script", since: NOW - H, runFrom: NOW - H, real: RUNNING, script: true, scriptSince: NOW }),
+      sess({ id: "ran first, got a prompt", since: NOW - M, runFrom: NOW - 2 * H, real: RUNNING }),
       // By park time, not by the activity `since`, reversed here.
       sess({ id: "blocked first", since: NOW - D, disposition: blocked(NOW - 3 * D) }),
       sess({ id: "blocked last", since: NOW - 3 * D, disposition: blocked(NOW - D) }),
@@ -120,7 +122,7 @@ test("the order within each section", () => {
     done: ids(sections.done),
   }).toEqual({
     needsYou: ["oldest", "old approval", "woken", "young question"],
-    running: ["run with an older script", "run"],
+    running: ["ran first, got a prompt", "ran first, waits on a script", "run"],
     parked: ["wakes soon", "wakes late", "blocked last", "blocked first"],
     done: ["just done", "done earlier"],
   });

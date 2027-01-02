@@ -116,6 +116,17 @@ test("private report images survive source removal, never expose paths and expir
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await res.bytes()).toEqual(original);
     expect((await get(path + "/3")).status).toBe(404);
+
+    // As the thread draws it: no wider than it asks for, and never larger than the original.
+    const wide = `${PATHS.dir}/${sid}-wide.png`;
+    await Bun.write(wide, await new Bun.Image(original).resize(2800, 1400).png().bytes());
+    const drawn = "/reports/" + (await saveReport(sid, base, [wide])).id + "/1";
+    const small = await get(drawn + "?small");
+    expect(small.headers.get("content-type")).toBe("image/webp");
+    const bytes = await small.bytes();
+    expect(await new Bun.Image(bytes).metadata()).toMatchObject({ width: 1400, height: 700 });
+    expect(bytes.length).toBeLessThan((await (await get(drawn)).bytes()).length);
+    rmSync(wide);
     expect((await get(path + "/report.json")).status).toBe(404);
     for (const bad of ["/reports/..%2F..%2Fconfig.json", path.slice(0, -1), path + "x/1"]) {
       expect((await get(bad)).status).toBe(404);

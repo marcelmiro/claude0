@@ -14,7 +14,11 @@ docblocks carry the implementation detail. Decisions:
 - **Sections** (`sectionOf` → `deriveSections`, `core/inbox-model.ts`). Every
   non-running, non-parked, non-archived live session is Needs You. Observed status
   edges are written as `transition` events, for history only. A due snooze also lands in Needs You.
-- **Sort.** Needs You: oldest-ignored first, one band, shared by every surface. Parked:
+- **Sort.** Needs You: oldest-ignored first, one band, shared by every surface. Running: a
+  session joins at the bottom and keeps its place (`runFrom`) while it runs, though a script
+  wait or a prompt typed mid-run restarts its age; after a question or an approval it goes back to
+  that place. Portkey knows a status seconds before the daemon files the row, so it gives the row its
+  coming section, age and place itself (`withSections`, `session-format.js`). Parked:
   snoozed before blocked; snoozed by soonest wake, blocked by least time blocked. The two
   stay separate groups because a future wake time and a past block start share no sort key.
 - **Ages are time-in-state, stamped by observation.** A transition the poller witnesses

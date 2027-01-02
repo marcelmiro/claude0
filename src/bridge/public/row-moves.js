@@ -1,6 +1,6 @@
 // What archiving, parking and restoring do to a row, before the bridge has said so. Pure; data.js holds
 // the moves under way.
-import { HOME_SECTIONS, homeSection } from "./session-format.js";
+import { HOME_SECTIONS, homeSection, placeOf } from "./session-format.js";
 
 /**
  * @typedef {import("../../types").SessionRow} SessionRow
@@ -21,7 +21,7 @@ function moved(row, { inbox, closes, ask }) {
 /** Whether `a` comes before `b` in their section, as in `deriveSections` (core/inbox-model.ts). @param {InboxRowMeta} a @param {InboxRowMeta} b */
 function before(a, b) {
   if (a.section === "done") return a.since > b.since;
-  if (a.section !== "parked") return a.since < b.since;
+  if (a.section !== "parked") return placeOf(a) < placeOf(b);
   if (a.wakeAt && b.wakeAt) return a.wakeAt < b.wakeAt;
   return a.wakeAt ? true : b.wakeAt ? false : a.since > b.since;
 }

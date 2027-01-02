@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "./markup.js";
 import { isDesk, lightbox } from "./state.js";
 
@@ -58,8 +58,16 @@ export function FigureCaption({ number, caption }) {
 }
 
 /** @param {NonNullable<typeof lightbox.value>} props */
-function Preview({ src, figure }) {
+function Preview({ src, small, figure }) {
   const [closing, setClosing] = useState(false);
+  const [sharp, setSharp] = useState(!small);
+  useEffect(() => {
+    if (sharp) return;
+    const full = new Image();
+    full.onload = () => setSharp(true);
+    full.src = src;
+    return () => void (full.onload = null);
+  }, []);
   const image = useRef(/** @type {HTMLImageElement | null} */ (null));
   const view = useRef(fit);
   const last = useRef(/** @type {Fingers | null} */ (null));
@@ -77,7 +85,10 @@ function Preview({ src, figure }) {
   useLayoutEffect(() => {
     const img = image.current;
     if (!img) return;
+    let drawn = img.offsetWidth;
     const observer = new ResizeObserver(() => {
+      if (Math.abs(img.offsetWidth - drawn) <= 1) return; // the sharp one came, to within a pixel
+      drawn = img.offsetWidth;
       last.current = null;
       paint(fit);
     });
@@ -204,7 +215,7 @@ function Preview({ src, figure }) {
       if (closing && e.target === e.currentTarget) lightbox.value = null;
     }}
   >
-    <img ref=${image} onPointerDown=${drag} onPointerMove=${drag} src=${src} alt=${figure?.caption || "image"} />
+    <img ref=${image} onPointerDown=${drag} onPointerMove=${drag} src=${sharp ? src : undefined} srcset=${sharp ? undefined : small} alt=${figure?.caption || "image"} />
     ${figure && html`<${FigureCaption} ...${figure}/>`}
     <button class="lightbox-x" aria-label="Close" onClick=${(/** @type {Event} */ e) => {
       e.stopPropagation();

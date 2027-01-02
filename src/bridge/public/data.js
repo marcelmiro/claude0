@@ -57,7 +57,7 @@ import {
 import { bridgeBody, bridgeJson, saveBody, savedBody } from "./bridge-json.js";
 import { post, postVerb } from "./request.js";
 import { moveLanded, withMove } from "./row-moves.js";
-import { activityAt, attentionSessions, homeSection, isAway, upNext } from "./session-format.js";
+import { activityAt, attentionSessions, homeSection, isAway, upNext, withSections } from "./session-format.js";
 import { dropToast } from "./feedback.js";
 import { md } from "./markup.js";
 import { traceCatch } from "./trace.js";
@@ -300,8 +300,10 @@ const MOVE_LANDS_MS = 8000;
 /** @type {SessionRow[] | null} */
 let rawSessions = null; // the server's last list, before overlays
 
+/** @type {Map<string, { section: string, at: number }>} */
+const sectionsSeen = new Map();
 function overlaidSessions() {
-  const rows = withStatuses(rawSessions || []);
+  const rows = withSections(withStatuses(rawSessions || []), sectionsSeen, Date.now());
   if (rowMoves.size === 0) return rows;
   let out = rows;
   for (const [id, { move, was, from, until }] of rowMoves) {

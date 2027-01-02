@@ -78,7 +78,10 @@ export interface InboxSession {
   unread?: boolean;
   /** When the script wait began, only while it's live; a Running ⏳ row ages from it. */
   scriptSince?: number;
-  /** When the current run began — carried through a waiting stretch, so an approval resumes the run's age. */
+  /**
+   * When the session went to Running, which is its place there. Kept while it runs, whatever restarts its age, and
+   * through a question or an approval, so its answer takes the row back to where it stood.
+   */
   runFrom?: number;
   /**
    * PR of the checkout the session last edited in; no `number` = no PR. `branch` is set only
@@ -169,7 +172,7 @@ export function wakeBanner(snoozedAt: number, now: number): string {
 
 /** A session's row once its pane is gone, its activity dropped with it: Enter then resumes the session instead of chasing the dead pane. */
 export function withoutPane(s: InboxSession): InboxSession {
-  return { ...s, real: undefined, script: undefined, scriptSince: undefined };
+  return { ...s, real: undefined, script: undefined, scriptSince: undefined, runFrom: undefined };
 }
 
 /** Null = History, off the sidebar. */
@@ -221,8 +224,8 @@ interface InboxSections {
 
 export function deriveSections(sessions: InboxSession[], now: number): InboxSections {
   const by = (sec: Section) => sessions.filter((s) => sectionOf(s, now) === sec);
-  // The anchor the row's age shows.
-  const runningSince = (s: InboxSession) => s.scriptSince ?? s.since;
+  // Not the age it shows: that restarts with a script wait or a prompt typed mid-run, and the row would move.
+  const runningSince = (s: InboxSession) => s.runFrom ?? s.since;
   return {
     needsYou: by("needs-you").sort((a, b) => effectiveSince(a, now) - effectiveSince(b, now)),
     running: by("running").sort((a, b) => runningSince(a) - runningSince(b)),

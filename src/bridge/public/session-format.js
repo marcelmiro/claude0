@@ -35,10 +35,38 @@ export function homeSection(s) {
 /** Parked or archived: out of the way until it is restored or written to. @param {SessionRow} s */
 export const isAway = (s) => ["parked", "done"].includes(homeSection(s) ?? (s.status === "archived" ? "done" : ""));
 
-// Each section keeps the server's order (needs-you: oldest ignored first).
+/** A live row's place in its section, as in `deriveSections` (core/inbox-model.ts). @param {import("../../types").InboxRowMeta} inbox */
+export const placeOf = ({ section, since, runFrom }) => (section === "running" ? (runFrom ?? since) : since);
+
+// Needs you and Running go by `placeOf`, since a row can get there before the server's list has it there (`withSections`).
+// The others keep the server's order.
 /** @param {SessionRow[]} all */
 export function homeRows(all) {
-  return HOME_SECTIONS.flatMap((key) => all.filter((s) => homeSection(s) === key));
+  return HOME_SECTIONS.flatMap((key) => {
+    const rows = all.filter((s) => homeSection(s) === key);
+    if (key !== "needs-you" && key !== "running") return rows;
+    return rows.sort((a, b) => (a.inbox && b.inbox ? placeOf(a.inbox) - placeOf(b.inbox) : 0));
+  });
+}
+
+/**
+ * The daemon is seconds behind on a row's section, and its age and place come with the section: a row whose status has
+ * moved it gets those it will have, so it goes straight to where it will stay.
+ * @param {SessionRow[]} rows
+ * @param {Map<string, { section: string, at: number }>} seen which rows, and since when: kept between calls
+ * @param {number} now
+ */
+export function withSections(rows, seen, now) {
+  return rows.map((s) => {
+    const section = homeSection(s);
+    if (!s.inbox || s.inbox.section === section || (section !== "running" && section !== "needs-you")) {
+      seen.delete(s.id);
+      return s;
+    }
+    let moved = seen.get(s.id);
+    if (moved?.section !== section) seen.set(s.id, (moved = { section, at: now }));
+    return { ...s, inbox: { ...s.inbox, section, since: (section === "running" && s.inbox.runFrom) || moved.at } };
+  });
 }
 
 /** `c0 next`'s order (`nextTier`, src/cli.ts): what blocks Claude, then its questions, then what it finished unread. @param {SessionRow} s */
@@ -58,7 +86,7 @@ export function nextAttention() {
 }
 /** Where the next session is, by swipe or by key: what is new, else down the list of those that need them. */
 export function upNext() {
-  const rows = sessions.value.filter((s) => homeSection(s) === "needs-you");
+  const rows = homeRows(sessions.value).filter((s) => homeSection(s) === "needs-you");
   const next = nextAttention() ?? rows[(rows.findIndex((s) => s.id === selectedId.value) + 1) % rows.length];
   return next && next.id !== selectedId.value ? next : null;
 }

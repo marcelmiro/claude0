@@ -88,6 +88,12 @@ export function TranscriptImage({ src }) {
   </div>`;
 }
 
+/** What went with a message: its images side by side, then its files. @param {{ images: unknown[], files: string[] }} props */
+export const Attached = ({ images, files }) => html`
+  ${images.length > 0 && html`<div class=${`atts${images.length === 4 ? " four" : images.length > 1 ? " many" : ""}`}>${images}</div>`}
+  ${files.length > 0 && html`<div class="atts">${files.map((n) => html`<${FileMark} key=${n} name=${n} />`)}</div>`}
+`;
+
 /** A file that went with a message, by its name. @param {{ name: string, children?: unknown }} props */
 export const FileMark = ({ name, children }) =>
   html`<div class="imgmark"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5.3 5.3 0 0 1-7.5-7.5L12.7 3.8a3.5 3.5 0 0 1 5 5l-8.3 8.3a1.8 1.8 0 0 1-2.5-2.5L14.5 7" /></svg>${name}${children}</div>`;
