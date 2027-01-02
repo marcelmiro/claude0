@@ -21,7 +21,7 @@ const EDGE_PX = 28;
 export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Where it has been pulled or has slid to. @param {Element} el */
-export const placeOf = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform);
+const placeOf = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform);
 /** Out of the document an element forgets how far it was scrolled. @param {Element} root @returns {[Element, number, number][]} */
 const scrollsIn = (root) =>
   [root, ...root.querySelectorAll("*")].flatMap((el) => (el.scrollTop || el.scrollLeft ? [[el, el.scrollTop, el.scrollLeft]] : []));
