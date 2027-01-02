@@ -226,6 +226,8 @@ export interface HookEvent {
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
   context_window?: { context_window_size?: number }; // tool, Stop and SubagentStop events
+  model?: string; // the same events: the full id, "claude-opus-5-6"
+  effort?: { level?: string }; // the same events
   notification_type?: "permission_prompt" | "idle_prompt";
   prompt?: string; // UserPromptSubmit
   prompt_id?: string; // UserPromptSubmit: one per turn
@@ -637,12 +639,12 @@ export interface ContextUsage {
   tokens: number; // input + cache_creation + cache_read of the last assistant turn; a newer compaction's postTokens
 }
 
-/** Scraped from the Claude pane. */
+/** Scraped from the Claude pane; the model and effort come from the hook log when it doesn't show them. */
 export interface PaneStatusline {
   statusline?: string; // the user's custom statusline text (tokens • branch • model (effort))
   mode?: string; // e.g. "⏵⏵ auto mode on", "⏸ plan mode on"
-  model?: string; // current model as an arg key (opus/sonnet/…), parsed from the statusline
-  effort?: string; // current reasoning effort (low/…/ultracode), when the statusline renders it
+  model?: string; // current model as an arg key (opus/sonnet/…), or an older Opus's full id
+  effort?: string; // current reasoning effort (low/…/ultracode)
 }
 
 /** `cursor` is the selected option's index, -1 for none. `clipped`: its top is off the pane (a permission prompt taller than it). `switchTo`: the model it asks to switch to, set by the bridge for its card. */

@@ -29,7 +29,7 @@ import { liveDialog, switchTarget, promptIsFor, answerDialog } from "../core/dia
 import { interruptSession } from "../core/interrupt";
 import { createSession, restoreState, restoreSession, forkSession } from "../core/launch-session";
 import { userEnqueueAfter, rememberQueuedSend, transcriptMark } from "../core/message-queue";
-import { readPaneStatusline, contextWindow, setSessionModelEffort, isModelArg, isEffortArg } from "../core/model-effort";
+import { readPaneStatusline, stepModelEffort, contextWindow, setSessionModelEffort, isModelArg, isEffortArg } from "../core/model-effort";
 import { pageOpenLine } from "../core/page-builds";
 import { resolveSessionPane } from "../core/pane-session";
 import { isRewinding, rewindSession } from "../core/rewind";
@@ -113,6 +113,9 @@ import {
   namingSource,
 } from "../core/names";
 import { buildSessionLabel, disambiguateByRepo, snippet } from "../core/session-label";
+import { attentionNow } from "../core/attention";
+import { classifyTransition } from "../core/notifications";
+import { liveScriptTasks } from "../core/script-wait";
 import { loadState, markRead, updateState } from "../core/state";
 import { InboxStore } from "../core/inbox-store";
 import { decideHandoff, pendingHandoff } from "../core/handoff";
@@ -769,18 +772,26 @@ function projectSession(
   };
 }
 
-/** Pane ids: those with the monitor's ⚡, those whose turn-end alert it holds, and since when. */
-async function attentionPanes(): Promise<{ unread: Set<string>; held: Set<string>; since: Map<string, number> }> {
+/** Pane ids: those that want their owner, those whose turn-end alert the monitor holds, and since when. */
+async function attentionPanes(sessions: Session[]): Promise<{ unread: Set<string>; held: Set<string>; since: Map<string, number> }> {
   const state = await loadState();
+  let probed: ReturnType<typeof liveScriptTasks> | undefined;
+  const scripts = () => (probed ??= liveScriptTasks(sessions.filter((s) => s.status === "ready").map((s) => s.id)));
   const unread = new Set<string>();
   const held = new Set<string>();
   const since = new Map<string, number>();
-  for (const [paneId, st] of Object.entries(state.sessions)) {
-    if (st.needsAttention) unread.add(paneId);
-    if (st.held) held.add(paneId);
-    const at = st.held?.since ?? st.lastTransition;
-    if (at !== undefined) since.set(paneId, at);
-  }
+  await Promise.all(
+    sessions.map(async ({ id, status, tmuxPane }) => {
+      if (!tmuxPane) return;
+      const { paneId } = tmuxPane;
+      const st = state.sessions[paneId];
+      const wants = await attentionNow(st, { id, paneId, status }, scripts);
+      if (wants !== null) unread.add(paneId);
+      if (st?.held) held.add(paneId);
+      const at = st?.held?.since ?? wants ?? st?.lastTransition;
+      if (at !== undefined) since.set(paneId, at);
+    }),
+  );
   return { unread, held, since };
 }
 
@@ -793,9 +804,14 @@ async function markSessionRead(sessionId: string): Promise<void> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return;
   let cleared = false;
-  updateState(({ sessions }) => (cleared = markRead(sessions[paneId])));
-  if (!cleared) return;
-  kickSessionsPush(sessionId);
+  // Read before the monitor's tick raised it, clearing nothing would leave that tick to alert about it.
+  for (const until = Date.now() + 5000; ; await Bun.sleep(200)) {
+    const state = updateState(({ sessions }) => (cleared = markRead(sessions[paneId])));
+    if (cleared) return kickSessionsPush(sessionId);
+    const seen = (state ?? (await loadState())).sessions[paneId];
+    const status = lastDiscovered?.find((s) => s.id === sessionId)?.status;
+    if (!seen || !status || classifyTransition(seen.status, status) === "none" || Date.now() > until) return;
+  }
 }
 
 // Reads the last discovery: repo membership changes on human timescales, so no sweep of its own.
@@ -1211,9 +1227,9 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   const { sessions } = await discover({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
   lastDiscovered = sessions;
   const approvalIds = new Set(listPendingApprovals().map((a) => a.sessionId));
-  const { unread, held, since } = await attentionPanes();
   const tracked = sessions.filter((s) => s.id); // untracked panes (no id) are unaddressable
   for (const s of tracked) if (s.status === "waiting" && isRewinding(s.id)) s.status = "idle";
+  const { unread, held, since } = await attentionPanes(tracked);
   // Parent session id → its live parked job's id. The job's hook state and scripts are recorded
   // under the job's id, while the phone lists the parent.
   const parkedJobs = await parkedJobSessions();
@@ -1732,7 +1748,7 @@ async function liveState(
   const pt = pendingToolCall(txId);
   const approval = resolveApproval(txId, id, pt, pane, capture);
   // Only the pane shows the user's custom statusline and the auto/plan mode.
-  const statusline = pane ? await readPaneStatusline(pane, capture) : {};
+  const statusline = pane ? { ...stepModelEffort(txId), ...(await readPaneStatusline(pane, capture)) } : {};
   return {
     ...pendingToolFields(pt),
     pendingScripts: scripts?.length ? withScreenTotals(scripts, capture) : undefined,

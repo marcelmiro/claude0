@@ -132,6 +132,19 @@ test("overlayAttention: a live row takes the monitor's flag, a row with no pane 
   const row = (unread: boolean | undefined, paneId?: string) =>
     sess({ unread, real: paneId ? { paneId, target: "main:1", status: "ready" } : undefined });
   const rows = [row(false, "%1"), row(true, "%2"), row(true, "%3"), row(true), row(undefined)];
-  overlayAttention(rows, { "%1": { needsAttention: true }, "%2": { needsAttention: false } });
+  overlayAttention(rows, { "%1": { needsAttention: true, status: "ready" }, "%2": { needsAttention: false, status: "ready" } });
   expect(rows.map((r) => r.unread)).toEqual([true, undefined, undefined, true, undefined]);
+});
+
+test("overlayAttention: before the monitor has seen a row's status, the row says it", () => {
+  const row = (unread: boolean | undefined, unreadAhead: boolean | undefined, status: "ready" | "running") =>
+    sess({ unread, unreadAhead, real: { paneId: `%${status}`, target: "main:1", status } });
+  const rows = [
+    row(true, true, "ready"),
+    row(undefined, undefined, "ready"),
+    row(undefined, undefined, "running"),
+    row(true, undefined, "ready"), // raised, then answered: the monitor is a step ahead of the row
+  ];
+  overlayAttention(rows, { "%ready": { needsAttention: false, status: "running" }, "%running": { needsAttention: true, status: "ready" } });
+  expect(rows.map((r) => r.unread)).toEqual([true, undefined, undefined, undefined]);
 });

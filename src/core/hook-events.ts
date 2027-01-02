@@ -40,24 +40,28 @@ export function* eventsNewestFirst(sessionId: string): Generator<HookEvent> {
   }
 }
 
-/**
- * Tokens, from Claude Code's newest main-thread tool or Stop event; other events never carry
- * the window. No other file records it: the transcript's model id reads the same at 200k and
- * 1M. Null when that event lacks it, so a Claude Code that stops sending it falls back to the
- * statusline, not to an older value.
- */
-export function contextWindowSize(sessionId: string): number | null {
+/** Claude Code's newest main-thread tool or Stop event: no other carries the model, the effort or the context window. */
+export function newestStep(sessionId: string): HookEvent | null {
   for (const path of [eventLogPath(sessionId), `${eventLogPath(sessionId)}.old`]) {
     for (const line of linesNewestFirst(path)) {
       if (!/"hook_event_name"\s*:\s*"(?:PreToolUse|PostToolUse|Stop)"/.test(line)) continue;
       const e = parseHookEvent(line);
       // No logged_at: a line claude0 wrote itself (logQuestionClosed), not Claude Code's input.
       if (!e || e.agent_id || e.logged_at === undefined) continue;
-      const size = e.context_window?.context_window_size;
-      return typeof size === "number" && size > 0 ? size : null;
+      return e;
     }
   }
   return null;
+}
+
+/**
+ * Tokens. No other file records it: the transcript's model id reads the same at 200k and 1M. Null
+ * when the newest step lacks it, so a Claude Code that stops sending it falls back to the
+ * statusline, not to an older value.
+ */
+export function contextWindowSize(sessionId: string): number | null {
+  const size = newestStep(sessionId)?.context_window?.context_window_size;
+  return typeof size === "number" && size > 0 ? size : null;
 }
 
 /**

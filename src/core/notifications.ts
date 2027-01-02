@@ -89,7 +89,7 @@ export function detectTransitions(previousStatuses: Map<string, SessionStatus>, 
   return events;
 }
 
-function classifyTransition(prev: string, current: string): "blocked" | "turnComplete" | "none" {
+export function classifyTransition(prev: string, current: string): "blocked" | "turnComplete" | "none" {
   if (prev === "running" && current === "waiting") return "blocked";
   if (prev === "ready" && current === "waiting") return "blocked";
   if (prev === "running" && current === "ready") return "turnComplete";

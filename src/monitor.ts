@@ -8,7 +8,6 @@ import { mostActiveClient, tmuxRows } from "./core/tmux-rows";
 import { findClaudeProcesses } from "./core/process";
 import { claudePanes, paneSessionId, paneStatus, type ClaudePane } from "./core/pane-session";
 import { recordTick } from "./core/monitor-gate";
-import { hasParkedJob, liveProcessStartedAt } from "./core/session-state";
 import { reapDeadSessionFiles } from "./core/approval";
 import { loadConfig, configCache, PATHS } from "./core/config";
 import { debugLog, traceCatch } from "./core/debug";
@@ -40,8 +39,8 @@ import {
 import { classifyActivity } from "./core/presence";
 import { loadViewing, nextViewing, READ_DWELL_MS, saveViewing } from "./core/viewing";
 import { liveScriptTasks, waitKind, type ScriptWait, type ScriptWaitEntry } from "./core/script-wait";
-import { hasOwnWait, holdsAlert, readTurnEnd, stepHold, stillHolds } from "./core/turn-hold";
-import { resolveTranscriptPath } from "./core/last-turn";
+import { holdsTurnEnd, ownWait, readTurn } from "./core/attention";
+import { stepHold, stillHolds } from "./core/turn-hold";
 import { getBaseRepoPath } from "./core/git";
 import { repoNameFromPath } from "./core/sessions";
 import {
@@ -259,17 +258,6 @@ async function main(): Promise<void> {
   if (scriptWaitIds.size > 0) {
     await debugLog(`script-wait: ${[...scriptWaitIds.keys()].join(", ")}`);
   }
-  const ownWait = async (sid: string): Promise<boolean> => {
-    const live = liveTasks.get(sid);
-    return !!live && hasOwnWait(live, await liveProcessStartedAt(sid));
-  };
-  const readTurn = async (sid: string) => {
-    const path = await resolveTranscriptPath(sid);
-    return path ? await readTurnEnd(path) : null;
-  };
-  // A parked job's turn is in the job's transcript, not the parent's: never hold there.
-  const holdsTurnEnd = async (sid: string): Promise<boolean> =>
-    (await ownWait(sid)) && !(await hasParkedJob(sid)) && holdsAlert(await readTurn(sid), true);
 
   const needsAttention = new Set<string>();
   const attentionTypes = new Map<string, "blocked" | "turnComplete">();
@@ -308,7 +296,7 @@ async function main(): Promise<void> {
         sessionId: s ? sidOf(s) : undefined,
         status: s?.status,
         viewed: terminalFocused && key === viewedPaneId,
-        ownWait: s?.status === "ready" ? await ownWait(sidOf(s)) : false,
+        ownWait: s?.status === "ready" ? await ownWait(sidOf(s), liveTasks.get(sidOf(s))) : false,
         turnHolds: s?.status === "ready" ? stillHolds(await readTurn(sidOf(s))) : false,
       },
       now,
@@ -331,7 +319,7 @@ async function main(): Promise<void> {
   const raised = new Set<string>();
   for (const event of notable) {
     if (event.classification === "none") continue; // filtered out above
-    if (event.classification === "turnComplete" && (await holdsTurnEnd(sidOf(event.session)))) {
+    if (event.classification === "turnComplete" && (await holdsTurnEnd(sidOf(event.session), liveTasks.get(sidOf(event.session))))) {
       await debugLog(`hold ${event.sessionKey}: turn end held`);
       holds.set(event.sessionKey, { since: now, sessionId: sidOf(event.session) });
       continue;

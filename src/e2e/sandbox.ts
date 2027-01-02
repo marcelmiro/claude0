@@ -3,11 +3,11 @@
  * real hooks, all under a temp home. `claude` in its panes is fake-claude.ts, or the installed Claude
  * when CLAUDE0_E2E_REAL is set (`bun run test:claude`), which uses quota.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { traceCatch } from "../core/debug";
-import { isRecord } from "../core/parse";
+import { isRecord, parseJson } from "../core/parse";
 import { loadNativeStatuses } from "../core/session-state";
 import { buildSandbox, sandboxPaths } from "../dev/sandbox";
 import { installStandIn } from "../dev/stand-in";
@@ -119,6 +119,11 @@ export async function startSandbox() {
     return (await res.json()) satisfies unknown;
   }
 
+  const flagsOf = (): Record<string, unknown> => {
+    const file = join(paths.c0, "state.json");
+    const state = existsSync(file) ? parseJson(readFileSync(file, "utf8")) : null;
+    return isRecord(state) && isRecord(state.sessions) ? state.sessions : {};
+  };
   const read = async (path: string): Promise<Record<string, unknown>> => {
     const body = await (await fetch(url + path)).json();
     return isRecord(body) ? body : {};
@@ -172,6 +177,16 @@ export async function startSandbox() {
         // Claude's picker lists the commands sent since too.
         const since = (Array.isArray(turns) ? turns.filter(isRecord) : []).filter((t) => t.command && String(t.at) > at).length;
         return post(id, "rewind", { upCount: 1 + since, at, text: expected, mode: "conversation" });
+      },
+      /** What a tick of the monitor, which the sandbox has none of, saved for the pane. */
+      monitorSaw(status: string, needsAttention = false) {
+        const state = flagsOf();
+        state[pane] = { status, needsAttention, lastTransition: Date.now() };
+        writeFileSync(join(paths.c0, "state.json"), JSON.stringify({ sessions: state }));
+      },
+      flagged(): boolean {
+        const seen = flagsOf()[pane];
+        return isRecord(seen) && seen.needsAttention === true;
       },
       transcript: () => read(`/sessions/${id}/transcript`),
       /** The session's row in the phone's list. */

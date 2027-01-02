@@ -2,7 +2,7 @@
 
 How portkey's `Model · Effort` picker reads and changes a session's model and reasoning
 effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
-`core/model-effort.ts` (`MODEL_ARGS`, `EFFORT_ARGS`, `parseStatusline`,
+`core/model-effort.ts` (`MODEL_ARGS`, `EFFORT_ARGS`, `parseStatusline`, `stepModelEffort`,
 `setSessionModelEffort`, `commandConfirmation`), `bridge/public/session-menu.js` (the menu's model page), `bridge/public/sheets.js` (`configLabel`). Mechanics are guarded by
 `src/e2e/sessions.test.ts` ([testing](testing.md)).
 
@@ -13,7 +13,7 @@ effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
   both open it. One tap applies one change and the page stays; a pick by key closes it. The config route
   (`POST /sessions/:id/config`) takes a single field per request.
 - The ⋯ session menu has a "Model and effort" row with the current values at its right (`Opus 5.6 · High`). It renders only for the open conversation with a live pane, because the values
-  come from the loaded transcript's pane scrape, and not while Claude waits for an answer, when it takes no command. An unparsed value is left out.
+  come with the loaded transcript, and not while Claude waits for an answer, when it takes no command. An unparsed value is left out.
 - Ultracode is a switch beside the effort level since 2.1.358, on for this session only. `/effort
 ultracode` turns it on; only the slider at the Mac (`/effort`, then Tab) turns it off, and the
   menu doesn't show whether it is on.
@@ -24,9 +24,10 @@ ultracode` turns it on; only the slider at the Mac (`/effort`, then Tab) turns i
 
 - Current _effort_ depends on the user's `~/.claude/statusline.sh` rendering
   `.effort.level` as the final word of some `•`-delimited segment, bare or parenthesized
-  (`• Opus 5.5 (high)`). Without that statusline edit the switcher still works; the menu
-  just can't pre-mark the active level. No structured source exists: the native
-  `~/.claude/sessions/<pid>.json` carries no model or effort field.
+  (`• Opus 5.5 (high)`).
+- A statusline that doesn't show the model or effort, such as one a narrow pane cuts off at "…",
+  leaves it to the newest tool or Stop event in the hook log (`stepModelEffort`; 2.1.358). That one
+  knows a `/model` or `/effort` only from Claude's next step, so the statusline comes first.
 - Token-scan rules and Opus version mapping (the current Opus marks the `opus[1m]` row; an
   older Opus keeps its full id and marks none): `parseStatusline`'s docblock.
 - Family aliases are version-free, so a version bump is one edit in `shared/models.js`: the

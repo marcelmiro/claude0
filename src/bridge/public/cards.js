@@ -224,9 +224,10 @@ export function ApprovalCard({ approval, onResize }) {
   const input = approval.input || {};
   // Set for a snooze-self call: the bridge parses the command.
   const snooze = approval.snooze;
-  const command = !snooze && typeof input.command === "string" ? input.command : "";
-  const path = snooze ? "" : relPath(editedPath(input), transcript.value?.cwd);
-  const plan = typeof input.plan === "string" ? input.plan : "";
+  const own = !snooze && !approval.tool.startsWith("mcp__"); // only of Claude's own tools is it known which input matters
+  const command = own && typeof input.command === "string" ? input.command : "";
+  const path = own ? relPath(editedPath(input), transcript.value?.cwd) : "";
+  const plan = own && typeof input.plan === "string" ? input.plan : "";
   // Any other tool shows what it was given, whole: leaving some out would hide what a write sends. Text
   // stays as it is: a `message` is Slack's markdown, not ours.
   const args =
