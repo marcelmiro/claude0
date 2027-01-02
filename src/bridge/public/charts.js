@@ -221,11 +221,14 @@ function chartHtml(s, w) {
   // chartSpecs caps a chart at the palette's four series.
   const series = s.series.map((x, i) => ({ ...x, color: SERIES[i] ?? "currentColor" }));
   const only = series.length === 1 ? series[0] : undefined;
-  // The legend doubles as the readout of hidden values (`showValues`).
+  const body = s.type === "hbar" ? hbar(s, series, w) : s.type === "line" ? line(s, series, w) : bar(s, series, w);
+  // The legend doubles as the readout of hidden values (`showValues`), with room kept for them: one that wrapped as
+  // they came in would push the chart from under the finger.
+  const room = (/** @type {Series} */ x) =>
+    body.includes("data-v") ? ` style="min-width:${Math.ceil(Math.max(...x.values.map((v) => textW(fmt(v, s.unit), 12, 600))))}px"` : "";
   const head = only
     ? `<div class="ch-title">${esc(only.name)}</div>`
-    : `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b></b></span>`).join("")}</div>`;
-  const body = s.type === "hbar" ? hbar(s, series, w) : s.type === "line" ? line(s, series, w) : bar(s, series, w);
+    : `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b${room(x)}></b></span>`).join("")}</div>`;
   return head + body;
 }
 

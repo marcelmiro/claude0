@@ -189,6 +189,9 @@ test("values show where they fit, and only a chart that holds some back can be p
   const close = rows("Week | Organic | Paid", ["W1 | 120 | 80", "W2 | 130 | 128", "W3 | 150 | 200"]);
   expect(draw("line", close, 900)).toContain('data-v="130|128"');
   expect(draw("line", close.replace("128", "60"), 900)).not.toContain("data-v");
+  // The legend keeps room for what it will read out, or it would wrap under the finger.
+  expect(draw("line", close, 900).match(/<b style="min-width:\d+px">/g)).toHaveLength(2);
+  expect(draw("line", close.replace("128", "60"), 900)).not.toContain("min-width");
   // A stack shows its totals, so its parts are what is held back.
   expect(draw("bar stacked", close, 900)).toContain('data-v="120|80"');
 });
