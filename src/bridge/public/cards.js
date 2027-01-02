@@ -340,8 +340,8 @@ export function DialogCard({ dialog }) {
     });
     setTimeout(clear, 5000);
   }
-  // A prompt taller than the pane has its header (the title) off screen.
-  const [title, ...rest] = dialog.clipped ? ["… its top is off the terminal screen", ...dialog.text] : dialog.text;
+  // A prompt taller than the pane has its header (the title) off screen: what it asks last is the title then.
+  const [title, ...rest] = dialog.clipped ? [dialog.text.at(-1), ...dialog.text.slice(0, -1)] : dialog.text;
   // A permission prompt raised by a subagent lands here with its command among the lines.
   const risks = risksOf(rest.join("\n"));
   const risky = risks.length > 0;
@@ -362,6 +362,7 @@ export function DialogCard({ dialog }) {
   return html`
     <section class="decision dialog">
       <${DecisionHeading} label="Answer needed" title=${title ?? ""} />
+      ${dialog.clipped && html`<div class="dialog-text">The start doesn't fit Claude's terminal, so this is the rest of it.</div>`}
       ${rest.length > 0 && html`<div class="dialog-text">${rest.map((line) => html`<div>${line}</div>`)}</div>`}
       ${risky && html`<${Warning} risks=${risks} hold=${said && "Hold its number until it fills."} />`}
       ${dialog.options.map(
