@@ -9,10 +9,13 @@ import type { PaneDialog, SendResult, SessionStatus } from "../types";
 
 export const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
+const SWITCHES = /^Yes, switch to (.+?)(?: \(default\))?$/;
 /** Its cursor must sit on "Yes, switch to …", the option Enter picks. */
 export function isModelSwitchConfirm(dialog: PaneDialog): boolean {
-  return dialog.cursor >= 0 && dialog.options[dialog.cursor]!.startsWith("Yes, switch to ");
+  return SWITCHES.test(dialog.options[dialog.cursor] ?? "");
 }
+/** The model the first of its two options switches to, undefined for any other dialog. */
+export const switchTarget = ({ options }: PaneDialog) => (options.length === 2 ? SWITCHES.exec(options[0] ?? "")?.[1] : undefined);
 
 const DIALOG_BORDER = /^\s*▔{3,}/;
 const DIALOG_RULE = /^[─╌]{2,}/; // the input box's own rule is always `─` (TOP_RULE)

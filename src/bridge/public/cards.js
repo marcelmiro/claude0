@@ -350,7 +350,7 @@ export function DialogCard({ dialog }) {
   const risky = risks.length > 0;
   const [said, setSaid] = useState(false);
   // Claude Code explains its cache; what it comes to is one line.
-  const model = dialog.options.length === 2 && /^Yes, switch to (.+?)(?: \(default\))?$/.exec(dialog.options[0] ?? "")?.[1];
+  const model = dialog.switchTo;
   if (model)
     return html`
       <section class="decision dialog">

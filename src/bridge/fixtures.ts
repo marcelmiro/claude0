@@ -664,6 +664,7 @@ const FIXTURE_DIALOG: PaneDialog = {
     "This conversation is cached for the current model. Switching to Opus 5.5 (default) means the full history gets re-read on your next message.",
   ],
   options: ["Yes, switch to Opus 5.5 (default)", "No, go back"],
+  switchTo: "Opus 5.5",
   cursor: 0,
 };
 

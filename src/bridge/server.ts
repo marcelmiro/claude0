@@ -25,7 +25,7 @@ import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import { discoverSessions, readNamingExtras } from "../core/sessions";
 import { answerSessionQuestion, clarifySessionQuestion, decideSessionApproval } from "../core/answers";
-import { liveDialog, promptIsFor, answerDialog } from "../core/dialogs";
+import { liveDialog, switchTarget, promptIsFor, answerDialog } from "../core/dialogs";
 import { interruptSession } from "../core/interrupt";
 import { createSession, restoreState, restoreSession, forkSession } from "../core/launch-session";
 import { userEnqueueAfter, rememberQueuedSend, transcriptMark } from "../core/message-queue";
@@ -1704,7 +1704,8 @@ function isAttachedApproval(txId: string, pt: ReturnType<typeof pendingToolCall>
 // those have their own cards.
 function resolveDialog(status: SessionStatus | null, approval: unknown, pt: ReturnType<typeof pendingToolCall>, capture: string) {
   if (approval || (pt?.name === "AskUserQuestion" && pt.question)) return null;
-  return liveDialog(status, capture);
+  const dialog = liveDialog(status, capture);
+  return dialog && { ...dialog, switchTo: switchTarget(dialog) };
 }
 
 // The transcript shows nothing of a compaction until it ends. Sent only while true: an omitted
