@@ -11,13 +11,13 @@ test("a drawing is an image with its height known, its colours inside it and its
   expect(html).toContain('width="342" height="120" alt="R&amp;D spend"');
   expect(html).not.toContain("<svg");
   const file = imageIn(html);
-  expect(file).toStartWith('<svg xmlns="http://www.w3.org/2000/svg" width="342" height="120" viewBox="0 0 342 120"><style>:root{--fg:#fff');
+  expect(file).toStartWith('<svg xmlns="http://www.w3.org/2000/svg" width="684" height="240" viewBox="0 0 342 120"><style>:root{--fg:#fff');
   expect(file).toContain("R&amp;D spend"); // a bare & would break the whole file
 });
 
-test("its viewBox decides its size, whatever size it gives itself", () => {
+test("its viewBox decides its size, doubled for the full-screen viewer, whatever size it gives itself", () => {
   const file = imageIn(drawingHtml(`<svg width="100%" height='900' xmlns="x" viewBox="0,0 342 90.5"><g stroke-width="2"/></svg>`) ?? "");
-  expect(file).toContain('width="342" height="90.5"');
+  expect(file).toContain('width="684" height="181"');
   expect(file).not.toMatch(/100%|900|"x"/);
   expect(file).toContain('stroke-width="2"');
 });

@@ -28,10 +28,10 @@ export function drawingHtml(source) {
   const box = open?.match(/\bviewBox=["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']/);
   const [w, h] = [Number(box?.[1]), Number(box?.[2])];
   if (!open || !(w > 0 && h > 0)) return null;
-  // Its own size would beat the viewBox's.
+  // Its own size would beat the viewBox's. Twice that, since the full-screen viewer never shows an image larger than it is.
   const root = open
     .replace(/\s(?:width|height|xmlns)=(?:"[^"]*"|'[^']*')/g, "")
-    .replace(/^<svg/, `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"`);
+    .replace(/^<svg/, `<svg xmlns="http://www.w3.org/2000/svg" width="${2 * w}" height="${2 * h}"`);
   const file = `${root}<style>${THEME}</style>${svg.slice(open.length)}`;
   if (typeof DOMParser !== "undefined" && new DOMParser().parseFromString(file, "image/svg+xml").querySelector("parsererror")) return null;
   const words = svg

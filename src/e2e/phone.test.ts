@@ -865,10 +865,11 @@ scenario("a drawing in a reply is shown as a picture, and a tap opens it full si
   await s.says(`assistant: ${text}`);
   const p = await openOn(s);
   await p.sees(REPLY, "The queue grew.");
-  await until("the drawing to be drawn", () => p.run(`document.querySelector(".drawing img")?.naturalWidth === 342`));
+  await until("the drawing to be drawn", () => p.run(`document.querySelector(".drawing img")?.naturalWidth === 684`));
   expect(await p.text(REPLY)).not.toContain("svg");
   await p.tap(".drawing img");
   await p.sees(".lightbox img");
+  expect(await p.run(`document.querySelector(".lightbox img").offsetWidth > 350`)).toBe(true); // as wide as the screen, past the drawing's own 342
 });
 
 scenario("a message longer than its box fades where it goes on, and a short one after it is clear", async () => {
