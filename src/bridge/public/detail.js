@@ -238,7 +238,7 @@ export function Detail() {
     skip.to = Math.min(skip.to, turns.length - THREAD_WINDOW);
     while (skip.from < skip.to && !startsAt(skip.from)) skip.from++;
     while (skip.to > skip.from && !startsAt(skip.to)) skip.to--;
-    if (skip.to <= skip.from || !hit || hit.index >= skip.from) gap.current = null;
+    if (skip.to <= skip.from || !hit || (hit.index >= skip.from && hit.index < skip.to)) gap.current = null;
   }
   function fillGap() {
     const el = scrollRef.current;
