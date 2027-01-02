@@ -115,16 +115,21 @@ const openByKey = new Map();
 const readWhole = new Set();
 const reportFold = (/** @type {string} */ k) => `${k}:report`;
 overReload("folds", () => [...[...openByKey].flatMap(([key, open]) => (open ? [key] : [])), ...[...readWhole].map(reportFold)]);
-/** Opened by Find, and closed again as it moves on. @type {Set<string>} */
+/** What Find opened stays open while it looks, or the row a match is in would be gone at the next. @type {Set<string>} */
 const byFind = new Set();
-leftFind.keep = () => byFind.forEach((key) => openByKey.set(key, true));
+/** Those of its match now. @type {Set<string>} */
+const atFind = new Set();
+leftFind.fold = (keep) => {
+  if (keep) atFind.forEach((key) => openByKey.set(key, true));
+  byFind.clear();
+};
 function useOpen(/** @type {string} */ key, /** @type {Hit} */ reveal) {
   const [override, set] = useState(/** @type {boolean | null} */ (null));
   const found = !!reveal && "found" in reveal;
-  if (found) byFind.add(key);
-  else byFind.delete(key);
+  if (found) (byFind.add(key), atFind.add(key));
+  else atFind.delete(key);
   useLayoutEffect(() => set((was) => (found && was === false ? null : was)), [found && reveal]); // folded by hand before
-  const open = override ?? (!!reveal || openByKey.get(key) || false);
+  const open = override ?? (!!reveal || byFind.has(key) || openByKey.get(key) || false);
   return /** @type {const} */ ([open, (/** @type {boolean} */ v) => (openByKey.set(key, v), set(v))]);
 }
 

@@ -1640,9 +1640,9 @@ describe("the keyboard, on a Mac", () => {
     await p.is("on screen", `(() => { const r = ${lit}.getBoundingClientRect(); return r.top > 60 && r.bottom < innerHeight - 80; })()`);
     await p.press("Enter");
     await p.sees(".find-at", "1 of 2");
-    await p.is("its report folded as Find moves on", `!document.querySelector(".report.open")`);
+    await p.is("the report before it still open", `!!document.querySelector(".report.open")`);
     await p.press("Shift+Enter");
-    await p.is("open again", `!!${lit}?.startContainer.parentElement.closest(".report.open")`);
+    await p.is("lit in it again", `${lit}?.toString() === "FIRST row 20" && !!${lit}.startContainer.parentElement.closest(".report.open")`);
     await p.press("Escape");
     await p.gone(".findcard");
     await p.is("the mark where the match was", `document.querySelector("[data-cur]")?.textContent.includes("FIRST row 20")`);
@@ -1696,9 +1696,10 @@ describe("the keyboard, on a Mac", () => {
     await p.press("Shift+Enter");
     await p.sees(".find-at", "3 of 3");
     await litIn("the agent's report", ".tm-body");
-    await p.is("the work folded again", `!document.querySelector(".tool.open")`);
+    await p.is("the command's still open", `!!document.querySelector(".tool.open")`);
     await Bun.sleep(700); // the match is held in place for a moment, against the scroll this click starts with
     await p.click(".wfold");
+    await p.is("folded", `!document.querySelector(".wfold-wrap.open")`);
     await p.is("the fold is opened or closed by hand", `!!document.querySelector(".findcard")`);
     await p.is("the cursor still in it", `document.activeElement === document.querySelector(".findcard input")`);
     await p.press("Enter");
@@ -1706,6 +1707,7 @@ describe("the keyboard, on a Mac", () => {
     await p.press("Escape");
     await p.gone(".findcard");
     await litIn("still lit, its folds open", ".tool.open .tdetail");
+    await p.is("the agent's report folded", `!document.querySelector(".tm-body")`);
     await p.press("k");
     await p.is("no longer", `!CSS.highlights.has("found-now")`);
   });
