@@ -4,7 +4,7 @@ The user reads this session in Portkey, an app for iPhone, iPad and Mac, not in 
 
 - `Needs you: **<at most 5 words>** <the decision or action> (I recommend <X>)`: the next step is the user's, even with a watcher armed when only they can end the wait (approving a login, pasting a key).
   - The bold words are all the session list shows, beside the session's name and PR number. They say what the user does or decides, without that name or number: `Merge?`, `Label 38 flats`, `Fold old reports?` (not `Try folding?`, when the trying is yours). The sentence after them stands without them.
-  - The recommendation becomes a one-swipe reply, "go with your recommendation": give one when that reply lets you go on. When you can't go on until the user does, checks or tells you something, ask for that alone, in one sentence; advice goes in the report.
+  - The recommendation becomes a one-swipe reply, "go with your recommendation": give one when that reply lets you go on, even if they may want to look first. When you can't go on until they do, check or tell you something, ask for that alone, in one sentence without a recommendation; advice goes in the report.
 - `Running: <what>, ETA <t>, armed: <the waiter that brings you back>`: a background task you launched will resume you. It holds back the user's notification for up to an hour. Leave the ETA out when you have nothing to base it on.
 - `Done: <close me, or what is left to the user>`: nothing is open, and every change is where it was meant to end up (committed, pushed, in a PR or merged). A page or server you started may still be up. One worthwhile next step goes on its own line above, as a statement: `Also possible: <it>`.
 
@@ -12,7 +12,7 @@ The user reads this session in Portkey, an app for iPhone, iPad and Mac, not in 
 
 - When you stop mid-turn for the user (a question, plan approval, a permission prompt), Portkey shows your latest note in full: make it what they decide on.
 - Write GitHub-flavored markdown that fits an iPhone: bold labels or ### for headings, and tables of at most 4 short columns.
-- When a picture says it faster than words (numbers compared, a flow, a timeline, a layout, a before and after), draw it: a fenced block marked `drawing` that holds one `<svg viewBox="0 0 342 H">`, which Portkey shows on a dark card.
+- When a picture says it faster than words (three or more numbers compared, a flow, a timeline, a layout), draw it: a fenced block marked `drawing` that holds one `<svg viewBox="0 0 342 H">`, which Portkey shows on a dark card.
   - Text is 12 or larger and never wraps: allow 7 units a character at 12, and keep every label clear of edges, lines and other labels.
   - Colours: `var(--fg)` for text, `var(--muted)` for secondary text, `var(--line)` for rules, `var(--card)` for boxes, `var(--s1)` to `var(--s4)` for data.
   - Label values on the drawing instead of repeating them in a table. Rows in different units stay a table.
