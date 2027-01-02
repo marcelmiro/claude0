@@ -173,17 +173,17 @@ scenario("a finger to the left brings in the next session, and one to the right 
 
 scenario("a reload with the files open, then a swipe back that stops short, leaves the thread on screen", async () => {
   const s = await box.open();
-  await s.message(say("HERE"));
-  await s.says("assistant: HERE");
+  await s.message(say("UNDER"));
+  await s.says("assistant: UNDER");
   const p = await openOn(s);
-  await p.sees(REPLY, "HERE");
+  await p.sees(REPLY, "UNDER");
   await p.tap('[aria-label="Session actions"]');
   await p.tap(".pm-row", "Changed files");
   await p.sees('.page[data-page="files"]:not([inert])');
   await p.refresh();
   await p.tap('.page[data-page="files"]:not([inert]) [aria-label="Back to session"]');
   const thread = '.page[data-page^="session"]:not([inert])';
-  await p.sees(`${thread} .bubble`, "HERE");
+  await p.sees(`${thread} .bubble`, "UNDER");
   await p.gone(".ghosts > *");
   await p.swipe(`${thread} .scroll.thread`, 60);
   await p.gone(".page.moving");
