@@ -361,6 +361,19 @@ scenario("a question is answered on its card", async () => {
   await s.says("assistant: Green");
 });
 
+scenario("an approval for a connected app's tool shows all it was given, whatever the names", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.send("Run exactly this Bash command: touch unseen && echo made");
+  await p.sees(".btn-allow");
+  const given = { plan: "tidy up", command: "sync", file_path: "/srv/notes", target: "everyone" };
+  await p.run(`import("/state.js").then(({ transcript }) => {
+    const t = transcript.value;
+    transcript.value = { ...t, approval: { ...t.approval, tool_use_id: "app", tool: "mcp__files__sync", input: ${JSON.stringify(given)} } };
+  })`);
+  for (const value of Object.values(given)) await p.sees(".approval .given", value);
+});
+
 scenario("an approval that comes while reading further up says so where the message box was, and a tap goes to it", async () => {
   const s = await box.open();
   await s.message(`${Array.from({ length: 60 }, (_, i) => `row ${i}`).join("\n")}\n${say("LONG")}`);
