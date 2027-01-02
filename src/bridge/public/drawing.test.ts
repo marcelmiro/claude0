@@ -38,5 +38,6 @@ test("what wouldn't draw, and an svg that is quoted as code, shows as code", () 
 
 test("a comment renders as nothing, and other raw HTML as its own text", () => {
   expect(md("<!-- note -->\n| a | b |\n|---|---|\n| 1 | 2 |")).not.toContain("note");
+  expect(md("<!-- a --> kept <!-- b -->")).toContain("kept");
   expect(md("<b onclick=x>hi</b>")).toContain("&lt;b onclick=x&gt;");
 });

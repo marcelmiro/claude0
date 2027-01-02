@@ -67,7 +67,7 @@ marked.use({
       (lang === DRAWING && drawingHtml(code)) || codeBlock(code.replace(/\n$/, "")),
     html: (/** @type {string | { text: string }} */ token) => {
       const t = typeof token === "string" ? token : token.text;
-      return /^\s*<!--[\s\S]*-->\s*$/.test(t) ? "" : escapeHtml(t);
+      return escapeHtml(t.replace(/<!--[\s\S]*?-->/g, ""));
     },
   },
 });
