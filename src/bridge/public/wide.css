@@ -951,7 +951,7 @@ html:not(.wide) .detail > .navbar {
 }
 .navbar > .swipe-acts {
   top: auto;
-  height: var(--head);
+  height: calc(var(--head) + var(--lift));
 }
 .swipe-acts button {
   position: absolute;
@@ -1935,10 +1935,13 @@ html:not(.wide) #app > .pages > .page > .screen {
   margin: 0 auto;
 }
 html:not(.wide) :is(.fbar, .detail > .navbar, .subagent-head) {
-  --head: 52px;
+  /* iOS starts the page 11px under the Dynamic Island: the words sit near the bar's top, which is their air */
+  --head: 42px;
+  --lift: 4px;
   flex: none;
   box-sizing: content-box;
   height: var(--head);
+  padding-bottom: var(--lift);
   border-bottom: 1px solid var(--border);
 }
 .iphone-pwa #app > .pages > .page > .screen > :is(.fbar, .navbar):first-child {
@@ -1948,7 +1951,7 @@ html:not(.wide) :is(.fbar, .detail > .navbar, .subagent-head) {
 html:not(.wide) .detail > .navbar {
   gap: 4px;
   margin: 0;
-  padding: 0 4px;
+  padding: 0 4px var(--lift);
 }
 /* on to the next session: how many have something new, in the colour of what waits on the owner */
 .onward {
