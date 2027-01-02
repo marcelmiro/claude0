@@ -67,9 +67,10 @@ export async function startSandbox() {
   await tmux("set-option", "-g", "default-shell", "/bin/sh");
   await tmux("set-option", "-g", "focus-events", "on"); // else Claude's footer nags about it
 
-  /** One of claude0's own processes, inside the sandbox: `<command>.log` holds what it writes to stderr. */
+  let started = 0;
+  /** One of claude0's own processes, inside the sandbox. `log`: what it writes to stderr, in a file of its own. */
   function claude0(command: "bridge" | "daemon", port = "0") {
-    const logFile = join(dir, `${command}.log`);
+    const logFile = join(dir, `${command}-${++started}.log`);
     const child = Bun.spawn([process.execPath, join(REPO, "bin/claude0.ts"), command], {
       env: {
         ...outside,
@@ -86,16 +87,22 @@ export async function startSandbox() {
     whenGone(dir, ["tmux", "-S", paths.socket, "kill-server"], ["kill", String(child.pid)]);
     return { child, log: () => (existsSync(logFile) ? readFileSync(logFile, "utf8") : "") };
   }
-  const { child, log } = claude0("bridge");
-  let bridge = child;
-  const listening = () => until("the bridge", () => log().match(/listening on (\S+)/)?.[1], log);
+  let bridge = claude0("bridge");
+  const bridges = [bridge];
+  const listening = () =>
+    until(
+      "the bridge",
+      () => bridge.log().match(/listening on (\S+)/)?.[1],
+      () => bridge.log(),
+    );
   const url = await listening();
   /** The bridge stopped, and back on its port after `down` ms. */
   async function restartBridge(down = 0) {
-    bridge.kill();
-    await bridge.exited;
+    bridge.child.kill();
+    await bridge.child.exited;
     await Bun.sleep(down);
-    bridge = claude0("bridge", new URL(url).port).child; // its log starts over
+    bridge = claude0("bridge", new URL(url).port);
+    bridges.push(bridge);
     await listening();
   }
 
@@ -200,12 +207,13 @@ export async function startSandbox() {
     open,
     restartBridge,
     watch,
-    log,
+    /** What every bridge so far wrote, those a restart ended included. */
+    log: () => bridges.map((b) => b.log()).join(""),
     files: (path: string) => (existsSync(path) ? readdirSync(path) : []),
     async stop() {
-      bridge.kill();
+      bridge.child.kill();
       await tmux("kill-server");
-      await bridge.exited;
+      await bridge.child.exited;
       rmSync(dir, { recursive: true, force: true });
     },
   };
