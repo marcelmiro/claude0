@@ -4,6 +4,7 @@ import htm from "htm";
 import { Marked } from "marked";
 import { sizedTables } from "./table-layout.js";
 import { HINT, chartedTables } from "./charts.js";
+import { DRAWING, drawingHtml } from "./drawing.js";
 
 export const html = htm.bind(h);
 /**
@@ -63,7 +64,8 @@ function inColumns(source) {
 export const marked = new Marked({ gfm: true, breaks: true });
 marked.use({
   renderer: {
-    code: (/** @type {string} */ code) => codeBlock(code.replace(/\n$/, "")),
+    code: (/** @type {string} */ code, /** @type {string | undefined} */ lang) =>
+      (lang === DRAWING && drawingHtml(code)) || codeBlock(code.replace(/\n$/, "")),
     html: (/** @type {string | { text: string }} */ token) => {
       const t = typeof token === "string" ? token : token.text;
       return HINT.test(t) ? "" : escapeHtml(t);

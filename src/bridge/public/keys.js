@@ -404,7 +404,7 @@ const headOf = (el) =>
 /** To the next piece of code, link or image inside the block stood on. @param {number} dir @returns {boolean} false when there is none that way */
 function moveInside(dir) {
   const el = marked();
-  if (!el || el.matches(`${FOLDS}, pre, .chart`)) return false;
+  if (!el || el.matches(`${FOLDS}, pre, .chart, .drawing`)) return false;
   const inside = all("a[href], code, img", el).filter((x) => x.offsetParent && !x.parentElement?.closest("a[href], pre, button"));
   const at = aimed ? inside.indexOf(aimed) : -1;
   if (dir < 0 && at < 0) return false;

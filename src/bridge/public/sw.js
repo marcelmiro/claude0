@@ -46,6 +46,7 @@ const SHELL_PATHS = [
   "/markup.js",
   "/table-layout.js",
   "/charts.js",
+  "/drawing.js",
   "/state.js",
   "/bridge-json.js",
   "/request.js",

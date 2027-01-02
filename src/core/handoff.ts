@@ -189,7 +189,7 @@ function launchReport(task: string, repo: string, launch: Launch, handback: bool
         : `The window opened in tmux pane ${launch.pane}, but Claude hasn’t registered yet.`;
     return `Launched “${task}”, unconfirmed. ${why} Don't retry: check the pane first.`;
   }
-  return `Started “${task}” in ${repo} as a linked session (tmux pane ${launch.pane}).${handback ? " It reports back here when done." : ""}`;
+  return `Started “${task}” in ${repo} as a linked session (tmux pane ${launch.pane}).${handback ? " It reports back here when done: relay that to the user in a line, and act on it only where it touches this session's own work." : ""}`;
 }
 
 // Keep the Origin section in the /handoff helper's format: readDocument parses both.
@@ -233,7 +233,14 @@ export async function spawnSession(args: string[]) {
       !process.env.TMUX_PANE
     ) {
       throw new Error(
-        `Usage in a tmux Claude session: claude0 spawn <project-dir> "<short task>" --because "<the user's words>" <<'KICKOFF' … KICKOFF`,
+        `Usage in a tmux Claude session, as a foreground Bash call of its own:
+
+claude0 spawn <project-dir> "<short task>" --because "<the user's words>" <<'KICKOFF'
+<the kickoff, in Markdown>
+KICKOFF
+
+--because quotes the user's latest message, word for word, where it asks for separate sessions.
+The kickoff holds everything the new session needs: it sees none of this conversation.`,
       );
     }
     const context = (await Bun.stdin.text()).trim();

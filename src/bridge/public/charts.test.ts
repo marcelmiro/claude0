@@ -139,11 +139,82 @@ test("gridlines land on round steps", () => {
   expect(scale(0.005).ticks).toEqual([0, 0.002, 0.004, 0.006]);
 });
 
-test("value labels stay exact to 99,999; axis ticks abbreviate", () => {
+test("value labels keep a decimal below 100 and every digit to 99,999; axis ticks abbreviate", () => {
   expect(fmt(1290)).toBe("1,290");
   expect(fmt(1290, "", true)).toBe("1.3k");
   expect(fmt(22431)).toBe("22,431");
   expect(fmt(120000)).toBe("120k");
   expect(fmt(0.005)).toBe("0.005");
+  expect(fmt(13.5)).toBe("13.5");
   expect(fmt(12, "%")).toBe("12%");
+});
+
+const rows = (header: string, cells: string[]) =>
+  `| ${header} |\n|${"---|".repeat(header.split("|").length)}\n${cells.map((c) => `| ${c} |`).join("\n")}`;
+/** What a chart shows before anyone points at it, and what it holds back. */
+const values = (html: string) => {
+  const marks = [...html.matchAll(/class="(val|val tap)"[^>]*>([^<]*)</g)];
+  return { shown: marks.filter((m) => m[1] === "val").map((m) => m[2]), hidden: marks.filter((m) => m[1] !== "val").map((m) => m[2]) };
+};
+
+test("a timeline carries each name and length over its bar, in the start column's unit", () => {
+  const src = rows("Step | Start (min after 22:04) | End (min)", ["Queue | 0 | 4", "Tests | 4 | 17.5", "Push | 17.5 | 18"]);
+  const html = render(`<!-- chart: timeline -->\n${src}`);
+  expect(values(html)).toEqual({ shown: ["4 min", "13.5 min", "0.5 min"], hidden: [] });
+  expect(html).not.toContain("data-v");
+  const clock = rows("Step | Start (ns) | End", [
+    "Queue | 1735689600000000000 | 1735689600000000100",
+    "Push | 1735689600000000100 | 1735689600000000300",
+  ]);
+  expect(render(`<!-- chart: timeline -->\n${clock}`)).toContain("<figure"); // drawn at all: its ticks once never ended
+  // What its 0 is, when the header says.
+  expect(html).toContain('<div class="ch-title">min after 22:04</div>');
+  expect(render(`<!-- chart: timeline -->\n${src.replace(" after 22:04", "")}`)).not.toContain("ch-title");
+  for (const [name, bad] of [
+    ["a clock time", "Push | 22:20 | 22:30"],
+    ["an end before its start", "Push | 9 | 4"],
+    ["no end", "Push | 9"],
+  ] as const) {
+    const plain = rows("Step | Start | End", ["Queue | 0 | 4", "Tests | 4 | 9", bad]);
+    expect(render(`<!-- chart: timeline -->\n${plain}`), name).not.toContain("<figure");
+  }
+});
+
+const draw = (type: string, src: string, width: number) => render(`<!-- chart: ${type} -->\n${src}`, width);
+
+test("values show where they fit, and only a place that holds some back can be pointed at", () => {
+  const days = (n: number, v = (i: number) => 1200 + i) => Array.from({ length: n }, (_, i) => `${i + 1} | ${v(i)}`);
+  for (const type of ["bar", "line"]) {
+    const few = draw(type, rows("Day | Runs", days(4)), 340);
+    expect(values(few).shown.toSorted(), type).toEqual(["1,200", "1,201", "1,202", "1,203"]);
+    expect(few, type).not.toContain("data-v");
+    const many = rows(
+      "Day | Runs",
+      days(12, (i) => (i === 5 ? 1300 : 1200 + i)),
+    );
+    expect(draw(type, many, 340), type).toContain('data-v="1,204"');
+    expect(values(draw(type, many, 340)).shown.toSorted(), `${type}: the peak and the latest`).toEqual(["1,211", "1,300"]);
+    expect(draw(type, many, 900), `${type}, on a wide screen`).not.toContain("data-v");
+  }
+});
+
+test("lines that run close show one value over and one under; a third between them waits for a tap", () => {
+  const two = rows("Week | Organic | Paid", ["W1 | 120 | 80", "W2 | 130 | 128", "W3 | 150 | 200"]);
+  const html = draw("line", two, 340);
+  expect(html).not.toContain("data-v");
+  const y = (v: string) => Number(html.match(new RegExp(` y="([\\d.]+)"[^>]*>${v}<`))?.[1]);
+  expect(y("128") - y("130")).toBeGreaterThan(20);
+  const three = rows("Week | A | B | C", ["W1 | 120 | 80 | 20", "W2 | 130 | 128 | 126", "W3 | 150 | 200 | 50"]);
+  expect(draw("line", three, 900).match(/data-v="[^"]+"/g)).toEqual(['data-v="130|128|126"']);
+  // The legend keeps room for what it will read out, or it would wrap under the finger.
+  expect(draw("line", three, 900).match(/<b style="min-width:\d+px">/g)).toHaveLength(3);
+  expect(html).not.toContain("min-width");
+});
+
+test("a stack names its parts inside them, and one too thin for its value waits for a tap", () => {
+  const html = draw("bar stacked", rows("Month | Compute ($) | Network ($)", ["Oct | 400 | 200", "Nov | 500 | 20"]), 340);
+  expect([...html.matchAll(/class="part"[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(["400", "200", "500"]);
+  expect(html.match(/data-v="[^"]+"/g)).toEqual(['data-v="500|20"']);
+  expect(html).toContain("<span>in $</span>"); // once, not beside each name
+  expect(html).not.toContain("Compute ($)</span>");
 });

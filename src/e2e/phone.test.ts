@@ -741,7 +741,8 @@ scenario("a long note opened in the Worked row keeps its toggle at the top while
   await p.run(`import("/state.js").then(({ transcript }) => {
     const t = transcript.value;
     const at = t.turns[1].at;
-    const text = Array.from({ length: 60 }, (_, i) => "Line " + i + " of the note.").join("\\n\\n");
+    const text = Array.from({ length: 60 }, (_, i) => "Line " + i + " of the note.").join("\\n\\n") +
+      "\\n\\n<!-- chart: bar -->\\n| Day | Runs |\\n|---|---|\\n| Mon | 4 |\\n| Tue | 7 |\\n| Wed | 5 |";
     const call = { type: "tool_use", id: "x1", name: "Bash", input: { command: "true" }, result: { ok: true, head: "", lines: 0 } };
     transcript.value = { ...t, turns: [t.turns[0], { role: "assistant", at, content: [{ type: "text", text }, call] }, ...t.turns.slice(1)] };
   })`);
@@ -749,6 +750,8 @@ scenario("a long note opened in the Worked row keeps its toggle at the top while
   await p.sees(".step");
   await p.run(`document.querySelector(".step:not(.open) .step-head")?.click()`);
   await p.sees(".step.open .step-doc", "Line 59");
+  await p.tap(".step-doc .ch-table summary");
+  await p.sees(".step.open .ch-table[open] td", "Tue"); // the table under its chart, and the step still open
   const middle = `(() => { const t = document.querySelector(".scroll.thread"); t.scrollTop += document.querySelector(".step-doc").getBoundingClientRect().top + 900 - t.getBoundingClientRect().top; })()`;
   await p.run(middle);
   await p.sees(".step-pin.on", "Line 0");
@@ -928,6 +931,47 @@ scenario("Find is in the session's menu, and its keyboard stays up from match to
   await touch("pointerdown", 300);
   await touch("pointerup", 302);
   await p.gone(".findcard");
+});
+
+scenario("a drawing in a reply is shown as a picture, and a tap opens it full size", async () => {
+  const s = await box.open();
+  const text = `The queue grew.\n\n\`\`\`drawing\n<svg viewBox="0 0 342 60" fill="none"><rect width="200" height="20" stroke="var(--s1)"/><text x="8" y="50">Queued 200</text></svg>\n\`\`\`\n\n\`\`\`drawing\n<svg viewBox="0 0 9 9"/>\n<svg viewBox="0 0 9 9"/>\n\`\`\`\n\nDone: close me`;
+  await s.message(`Reply with exactly this text:\n${text}`);
+  await s.says(`assistant: ${text}`);
+  const p = await openOn(s);
+  await p.sees(REPLY, "The queue grew.");
+  await until("the drawing to be drawn", () => p.run(`document.querySelector(".drawing img")?.naturalWidth === 684`));
+  // What the drawing turns off for all of it stays off: the box is an outline, its middle clear.
+  const ink = (x: number, y: number, w: number, h: number) =>
+    p.run(`(() => { const c = document.createElement("canvas"); c.width = 684; c.height = 120; const g = c.getContext("2d");
+      g.drawImage(document.querySelector(".drawing img"), 0, 0); return g.getImageData(${x}, ${y}, ${w}, ${h}).data.some((v) => v > 0); })()`);
+  expect(await ink(100, 10, 100, 20)).toBe(false);
+  expect(await ink(16, 76, 120, 30)).toBe(true); // and its label still shows
+  // Two drawings in one block would cover each other, so they stay code.
+  expect(await p.run(`[document.querySelectorAll(".drawing").length, document.querySelectorAll("pre").length]`)).toEqual([1, 1]);
+  expect(await p.text(REPLY)).not.toContain("Queued 200");
+  await p.tap(".drawing img");
+  await p.sees(".lightbox img");
+  expect(await p.run(`document.querySelector(".lightbox img").offsetWidth > 350`)).toBe(true); // as wide as the screen, past the drawing's own 342
+});
+
+scenario("a tap on a chart shows a value it had no room for, and the next one hides it", async () => {
+  const s = await box.open();
+  const text = `Runs grew.\n\n<!-- chart: bar -->\n| Day | Runs |\n|---|---|\n${Array.from({ length: 14 }, (_, i) => `| Oct ${i + 1} | ${1200 + i} |`).join("\n")}\n\nDone: close me`;
+  await s.message(`Reply with exactly this text:\n${text}`);
+  await s.says(`assistant: ${text}`);
+  const p = await openOn(s);
+  await p.sees(".chart g.b");
+  const shown = (kind = "val") =>
+    p.run(
+      `[...document.querySelectorAll(".chart text.${kind}")].filter((t) => getComputedStyle(t).display !== "none").map((t) => t.textContent)`,
+    );
+  expect(await shown()).toEqual(["1,213"]);
+  await p.tap('.chart g.b[data-v="1,206"] rect');
+  await until("that day's value", async () => JSON.stringify(await shown()) === '["1,206","1,213"]');
+  expect(await shown("x")).toEqual(["Oct 7"]); // its label, which had no room beside the others
+  await p.tap('.chart g.b[data-v="1,206"] rect');
+  await until("it to go again", async () => JSON.stringify(await shown()) === '["1,213"]');
 });
 
 scenario("a message longer than its box fades where it goes on, and a short one after it is clear", async () => {

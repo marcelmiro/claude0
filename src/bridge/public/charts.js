@@ -1,7 +1,7 @@
 // docs/portkey.md § Charts. Claude learns the hint from the SessionStart hook (src/session-context.md).
 import { browserMetrics, isTable, tableHtml } from "./table-layout.js";
 
-export const HINT = /^\s*<!--\s*chart:\s*(bar|hbar|line)\b([^>]*)-->\s*$/i;
+export const HINT = /^\s*<!--\s*chart:\s*(bar|hbar|line|timeline)\b([^>]*)-->\s*$/i;
 
 const esc = (/** @type {unknown} */ t) =>
   String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -51,12 +51,12 @@ export function chartedTables(width, metrics = browserMetrics) {
 const SERIES = ["#338ced", "#e24d8b", "#d28e05", "#9887ef"];
 
 /**
- * Round steps (1/2/5 × 10^k), about three of them.
+ * Round steps (1/2/5 × 10^k), at most `steps` of them.
  * @param {number} max
  */
-export function scale(max) {
+export function scale(max, steps = 3) {
   if (!(max > 0)) return { max: 1, ticks: [0, 1] };
-  const raw = max / 3,
+  const raw = max / steps,
     p = Math.pow(10, Math.floor(Math.log10(raw)));
   // p ≤ raw < 10p, so a step always fits.
   const step = [1, 2, 5, 10].map((m) => m * p).find((v) => v >= raw) ?? 10 * p;
@@ -67,7 +67,7 @@ export function scale(max) {
 }
 
 /**
- * Value labels stay exact up to 99,999; axis ticks abbreviate to fit a 34px gutter.
+ * Value labels keep a decimal below 100 and every digit up to 99,999; axis ticks abbreviate to fit a 34px gutter.
  * @param {number} v
  */
 export function fmt(v, unit = "", tick = false) {
@@ -78,7 +78,7 @@ export function fmt(v, unit = "", tick = false) {
   else if (tick && a >= 1e3) s = `${+(v / 1e3).toFixed(1)}k`;
   else if (a >= 1e3) s = String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   else if (a > 0 && a < 1) s = `${+v.toPrecision(2)}`;
-  else s = `${+v.toFixed(a < 10 && a % 1 ? 1 : 0)}`;
+  else s = `${+v.toFixed(a < 100 ? 1 : 0)}`;
   return s + unit;
 }
 
@@ -87,11 +87,11 @@ const FONT = '-apple-system, BlinkMacSystemFont, "Inter", sans-serif';
 /** @type {CanvasRenderingContext2D | null} */
 let ctx2d = null;
 /** @param {string} t @param {number} px */
-function textW(t, px) {
+function textW(t, px, weight = 400) {
   if (typeof document === "undefined") return t.length * px * 0.55;
   ctx2d ||= document.createElement("canvas").getContext("2d");
   if (!ctx2d) return t.length * px * 0.55;
-  ctx2d.font = `${px}px ${FONT}`;
+  ctx2d.font = `${weight} ${px}px ${FONT}`;
   return ctx2d.measureText(t).width;
 }
 /** A path keeps its tail (the file name); anything else keeps its start. @param {string} t @param {number} w @param {number} px */
@@ -182,6 +182,28 @@ export function chartSpecs(token, hint) {
   return groups.map((g) => ({ type: hint.type, stacked: stacked && oneScale && g.length > 1, x, series: g, unit: g[0]?.pct ? "%" : "" }));
 }
 
+/** @typedef {{ name: string, from: number, to: number }} Span */
+/**
+ * Null when the rows aren't spans: two number columns after the label, none ending before it starts.
+ * @param {import("marked").Tokens.Table} token
+ * @returns {{ spans: Span[], unit: string, title: string } | null}
+ */
+function timelineSpec(token) {
+  const spans = token.rows.map((r) => {
+    const [from, to] = [num(cellText(r[1])), num(cellText(r[2]))];
+    return from && to && to.v >= from.v ? { name: cellText(r[0]), from: from.v, to: to.v } : null;
+  });
+  const drawn = spans.filter((s) => s !== null);
+  if (drawn.length < 2 || drawn.length < spans.length || !drawn.some((s) => s.to > s.from)) return null;
+  // "Start (min after 22:04)": a length is in min, and the rest says when it started.
+  const title =
+    cellText(token.header[1])
+      .match(/\(([^()]+)\)\s*$/)?.[1]
+      ?.trim() ?? "";
+  const unit = title.split(/\s/)[0] ?? "";
+  return { spans: drawn, unit, title: title === unit ? "" : title };
+}
+
 /**
  * @param {import("marked").Tokens.Table} token
  * @param {{ type: string, stacked: boolean }} hint
@@ -191,24 +213,33 @@ export function chartSpecs(token, hint) {
  * @returns {string | false}
  */
 function tableChart(token, hint, W, inline, metrics) {
-  const specs = chartSpecs(token, hint);
-  if (!specs) return false;
   const w = Math.max(240, W - 24); // figure padding
+  const charts = hint.type === "timeline" ? timelineSvg(timelineSpec(token), w) : chartSpecs(token, hint)?.map((s) => chartHtml(s, w));
+  if (!charts) return false;
   const table = tableHtml(token, inline, Math.max(200, W - 24), metrics) || "";
-  const charts = specs.map((s) => chartHtml(s, w)).join('<div class="ch-split"></div>');
-  return `<figure class="chart">${charts}<details class="ch-table"><summary>Table</summary>${table}</details></figure>\n`;
+  return `<figure class="chart">${[charts].flat().join('<div class="ch-split"></div>')}<details class="ch-table"><summary>Table</summary>${table}</details></figure>\n`;
 }
 
 /** @param {Spec} s @param {number} w */
 function chartHtml(s, w) {
+  // A unit every column repeats is said once.
+  const units = new Set(s.series.map((x) => x.name.match(/\(([^()]+)\)$/)?.[1]));
+  const shared = s.series.length > 1 && units.size === 1 ? ([...units][0] ?? "") : "";
   // chartSpecs caps a chart at the palette's four series.
-  const series = s.series.map((x, i) => ({ ...x, color: SERIES[i] ?? "currentColor" }));
+  const series = s.series.map((x, i) => ({
+    ...x,
+    name: shared ? x.name.replace(/\s*\([^()]+\)$/, "") : x.name,
+    color: SERIES[i] ?? "currentColor",
+  }));
   const only = series.length === 1 ? series[0] : undefined;
-  // The legend doubles as the tap readout (`chartTap`).
+  const body = s.type === "hbar" ? hbar(s, series, w) : s.type === "line" ? line(s, series, w) : bar(s, series, w);
+  // The legend doubles as the readout of hidden values (`showValues`), with room kept for them: one that wrapped as
+  // they came in would push the chart from under the finger.
+  const room = (/** @type {Series} */ x) =>
+    body.includes("data-v") ? ` style="min-width:${Math.ceil(Math.max(...x.values.map((v) => textW(fmt(v, s.unit), 12, 600))))}px"` : "";
   const head = only
     ? `<div class="ch-title">${esc(only.name)}</div>`
-    : `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b></b></span>`).join("")}</div>`;
-  const body = s.type === "hbar" ? hbar(s, series, w) : s.type === "line" ? line(s, series, w) : bar(s, series, w);
+    : `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b${room(x)}></b></span>`).join("")}${shared && `<span>in ${esc(shared)}</span>`}</div>`;
   return head + body;
 }
 
@@ -241,19 +272,23 @@ function bar(s, series, W) {
   );
   const { max, ticks } = scale(Math.max(...totals));
   const y = (/** @type {number} */ v) => top + ph - (v / max) * ph;
-  let g = "";
-  for (const t of ticks)
-    g +=
-      `<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit, true), "end", "tick");
+  let g = grid(ticks, y, left, W, unit);
   const slot = pw / n,
-    bw = Math.min(40, slot - Math.max(2, Math.min(10, slot * 0.25)));
+    side = s.stacked ? 1 : series.length, // bars beside each other
+    bw = Math.min(40 * side, slot - Math.max(2, Math.min(10, slot * 0.25))),
+    sw = bw / side;
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(pw / (Math.max(...s.x.map((l) => textW(l, 11))) + 12)))));
-  // Labelled without a tap: the peak and the latest bar.
-  const keep = new Set([totals.indexOf(Math.max(...totals)), n - 1]);
+  // A stack of percentages always adds up to 100, so it has no totals to show.
   const pctStack = s.stacked && unit === "%";
+  const values = s.stacked ? totals : series.flatMap((x) => x.values);
+  const fits = Math.max(...values.map((v) => textW(fmt(v, unit), 11, 600))) + 3 <= (side > 1 ? sw : slot);
+  // Where a value or a label has no room, the peak and the latest keep theirs and the rest show when pointed at.
+  const keep = new Set([totals.indexOf(Math.max(...totals)), n - 1]);
   s.x.forEach((lab, i) => {
     const x0 = left + i * slot + (slot - bw) / 2;
+    const shown = fits || (side === 1 && keep.has(i)) ? "val" : "val tap";
     let marks = "";
+    let hides = !(fits || pctStack) || labelEvery > 1;
     if (s.stacked) {
       let acc = 0;
       const last = series.reduce((k, x, j) => ((x.values[i] || 0) > 0 ? j : k), -1);
@@ -266,28 +301,45 @@ function bar(s, series, W) {
             j === last
               ? `<path d="${topRounded(x0, y(acc + v), bw, h, 4)}" fill="${x.color}"/>`
               : `<rect x="${x0}" y="${y(acc + v) + 2}" width="${bw}" height="${h}" fill="${x.color}"/>`;
+        if (h >= 11 && textW(fmt(v, unit), 11, 600) + 4 <= bw) marks += T(x0 + bw / 2, y(acc + v / 2) + 4, fmt(v, unit), "middle", "part");
+        else hides ||= v > 0;
         acc += v;
       });
-      if (!pctStack) marks += T(x0 + bw / 2, y(acc) - 5, fmt(acc, unit), "middle", keep.has(i) ? "val" : "val tap");
+      if (!pctStack) marks += T(x0 + bw / 2, y(acc) - 5, fmt(acc, unit), "middle", shown);
     } else {
-      const sw = bw / series.length;
       series.forEach((x, k) => {
         const v = x.values[i] || 0;
         const h = y(0) - y(v);
-        if (h > 0)
-          marks += `<path d="${topRounded(x0 + k * sw, y(v), Math.max(1, sw - (series.length > 1 ? 2 : 0)), h, 4)}" fill="${x.color}"/>`;
-        marks += T(x0 + k * sw + sw / 2, y(v) - 5, fmt(v, unit), "middle", keep.has(i) && series.length === 1 ? "val" : "val tap");
+        if (h > 0) marks += `<path d="${topRounded(x0 + k * sw, y(v), Math.max(1, sw - (side > 1 ? 2 : 0)), h, 4)}" fill="${x.color}"/>`;
+        marks += T(x0 + k * sw + sw / 2, y(v) - 5, fmt(v, unit), "middle", shown);
       });
     }
-    // The x label sits in the bar's group, so selecting a bar also shows a label skipped for room.
     // One that would run past the figure's 12px padding ends there instead of centring.
     const cx = x0 + bw / 2,
       past = cx + textW(lab, 11) / 2 > W + 12;
-    const xl = T(past ? W + 12 : cx, H - 6, lab, past ? "end" : "middle", (n - 1 - i) % labelEvery === 0 ? "tick x" : "tick x tap");
-    const vals = esc(series.map((x) => fmt(x.values[i] || 0, unit)).join("|"));
-    g += `<g class="b" data-v="${vals}"><rect x="${left + i * slot}" y="${top}" width="${slot}" height="${ph}" fill="transparent"/>${marks}${xl}</g>`;
+    marks += T(past ? W + 12 : cx, H - 6, lab, past ? "end" : "middle", (n - 1 - i) % labelEvery === 0 ? "tick x" : "tick x tap");
+    g += hides ? pointable(series, i, unit, left + i * slot, top, slot, ph, marks) : `<g>${marks}</g>`;
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
+}
+
+/** @param {number[]} ticks @param {(v: number) => number} y @param {number} left @param {number} right @param {string} unit */
+const grid = (ticks, y, left, right, unit) =>
+  ticks
+    .map(
+      (t) =>
+        `<line x1="${left}" x2="${right}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` +
+        T(left - 6, y(t) + 3.5, fmt(t, unit, true), "end", "tick"),
+    )
+    .join("");
+
+/**
+ * One place along a chart with something hidden, which `showValues` shows: as wide and high as it can be pointed at.
+ * @param {Series[]} series @param {number} i @param {string} unit @param {number} x @param {number} y @param {number} w @param {number} h @param {string} marks
+ */
+function pointable(series, i, unit, x, y, w, h, marks) {
+  const values = esc(series.map((sr) => fmt(sr.values[i] || 0, unit)).join("|"));
+  return `<g class="b" data-v="${values}"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="transparent"/>${marks}</g>`;
 }
 
 /** @param {Spec} s @param {Required<Series>[]} series @param {number} W */
@@ -327,21 +379,16 @@ function line(s, series, W) {
   const { max, ticks } = scale(Math.max(...series.flatMap((x) => x.values)));
   const y = (/** @type {number} */ v) => top + ph - (v / max) * ph;
   const x = (/** @type {number} */ i) => left + (n > 1 ? (i / (n - 1)) * pw : pw / 2);
-  let g = "";
-  for (const t of ticks)
-    g +=
-      `<line x1="${left}" x2="${W - right}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` +
-      T(left - 6, y(t) + 3.5, fmt(t, unit, true), "end", "tick");
-  /** @type {{ y: number, v: number, li: number }[]} */
+  let g = grid(ticks, y, left, W - right, unit);
+  /** @type {{ y: number, v: number }[]} */
   const ends = [];
   for (const sr of series) {
     const pts = sr.values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
     g += `<polyline points="${pts}" fill="none" stroke="${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-    const li = sr.values.length - 1;
-    const v = sr.values[li];
+    const v = sr.values[n - 1];
     if (v !== undefined) {
-      g += `<circle cx="${x(li)}" cy="${y(v)}" r="3" fill="${sr.color}"/>`;
-      ends.push({ y: y(v) + 4, v, li });
+      g += `<circle cx="${x(n - 1)}" cy="${y(v)}" r="3" fill="${sr.color}"/>`;
+      ends.push({ y: y(v) + 4, v });
     }
   }
   // Push apart the labels of series that end close together.
@@ -350,28 +397,130 @@ function line(s, series, W) {
     const prev = ends[i - 1];
     if (prev && e.y - prev.y < 12) e.y = prev.y + 12;
   });
-  for (const e of ends) g += T(x(e.li) + 6, e.y, fmt(e.v, unit), "start", "val");
-  for (const i of [...new Set([0, Math.floor((n - 1) / 2), n - 1])])
-    g += T(x(i), H - 6, s.x[i] ?? "", i === 0 ? "start" : i === n - 1 ? "end" : "middle", "tick");
+  for (const e of ends) g += T(x(n - 1) + 6, e.y, fmt(e.v, unit), "start", "val");
+  const slot = pw / Math.max(1, n - 1);
+  const widest = (/** @type {string[]} */ texts, weight = 400) => Math.max(...texts.map((t) => textW(t, 11, weight)));
+  const everyLabel = widest(s.x) + 12 <= slot;
+  const labelled = new Set([0, Math.floor((n - 1) / 2), n - 1]);
+  const value = (/** @type {Series} */ sr, /** @type {number} */ i) => sr.values[i] || 0;
+  const texts = series.flatMap((sr) => sr.values.map((v) => fmt(v, unit)));
+  // Less room beside it and a steep line would cross a value.
+  const roomy = widest(texts, 600) + 24 <= slot;
+  const only = series.length === 1 ? series[0] : undefined;
+  const peak = only ? only.values.indexOf(Math.max(...only.values)) : -1;
+  /**
+   * The baseline of each value at one place: the highest goes over its point, the lowest under its own, and one
+   * between them over its own where the next leaves it room. Null when one of them has none.
+   * @param {number} i
+   */
+  const baselines = (i) => {
+    const down = [...series].sort((a, b) => value(b, i) - value(a, i));
+    const at = down.map((sr, k) => {
+      const here = y(value(sr, i));
+      const under = k > 0 && k === down.length - 1 && here + 17 <= top + ph;
+      if (under) return here + 16;
+      const above = down[k - 1];
+      return !above || here - y(value(above, i)) >= 22 ? Math.max(11, here - 9) : null;
+    });
+    return at.includes(null) ? null : new Map(down.map((sr, k) => [sr, at[k] ?? 0]));
+  };
+  s.x.forEach((lab, i) => {
+    // At an edge the text grows inward, so it stays on the figure.
+    const inward = (/** @type {number} */ w) => (x(i) - w / 2 < 0 ? "start" : x(i) + w / 2 > W ? "end" : "middle");
+    const last = i === n - 1; // its values stand at the end of the lines
+    const places = last ? null : baselines(i);
+    const shown = last || (!!places && (roomy || i === peak));
+    const hides = !shown || !(everyLabel || labelled.has(i));
+    let marks = hides ? `<line x1="${x(i)}" x2="${x(i)}" y1="${top}" y2="${top + ph}" class="grid tap"/>` : "";
+    for (const sr of series) {
+      const v = value(sr, i);
+      marks += `<circle cx="${x(i)}" cy="${y(v)}" r="${shown ? 3 : 4}" fill="${sr.color}" class="${shown ? "" : "tap"}"/>`;
+      // Where several have no room, the legend reads them out.
+      const base = places?.get(sr) ?? (only && Math.max(11, y(v) - 9));
+      if (!last && base && (shown || only))
+        marks += T(x(i), base, fmt(v, unit), inward(textW(fmt(v, unit), 11, 600)), shown ? "val" : "val tap");
+    }
+    marks += T(x(i), H - 6, lab, inward(textW(lab, 11)), everyLabel || labelled.has(i) ? "tick x" : "tick x tap");
+    g += hides ? pointable(series, i, unit, x(i) - slot / 2, top, slot, ph, marks) : `<g>${marks}</g>`;
+  });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
 }
 
 /**
- * True when the tap was on a bar.
- * @param {MouseEvent} e
+ * When each thing ran, its name and how long over its bar.
+ * @param {ReturnType<typeof timelineSpec>} spec
+ * @param {number} W
  */
-export function chartTap(e) {
-  const b = e.target instanceof Element ? e.target.closest("g.b") : null;
-  const svg = b && b.closest("svg");
-  if (!b || !svg) return false;
-  const on = !b.classList.contains("on");
-  for (const x of svg.querySelectorAll("g.b.on")) x.classList.remove("on");
-  if (on) b.classList.add("on");
-  const leg = svg.previousElementSibling;
-  if (leg && leg.classList.contains("ch-legend")) {
-    const vals = on ? (b.getAttribute("data-v") || "").split("|") : [];
-    leg.querySelectorAll("b").forEach((el, k) => (el.textContent = vals[k] || ""));
+function timelineSvg(spec, W) {
+  if (!spec) return null;
+  const { spans, unit, title } = spec;
+  const end = Math.max(...spans.map((s) => s.to)),
+    start = Math.min(...spans.map((s) => s.from));
+  const { ticks: steps } = scale(end - start, 4);
+  const step = steps[1] ?? 1;
+  const from = Math.floor(start / step) * step;
+  const x = (/** @type {number} */ v) => ((v - from) / (end - from)) * W;
+  const rowH = 34,
+    H = spans.length * rowH + 20;
+  const u = unit ? ` ${unit}` : "";
+  let g = "";
+  // Counted, not added up: on a start as large as a nanosecond clock, v + step is v, and the loop would never end.
+  for (let k = 0; k * step <= (end - from) * (1 + 1e-9); k++) {
+    const v = from + k * step;
+    const text = `${+v.toPrecision(12)}${v === from ? u : ""}`;
+    g += `<line x1="${x(v)}" x2="${x(v)}" y1="0" y2="${H - 20}" class="grid"/>`;
+    g += T(x(v), H - 4, text, v === from ? "start" : x(v) + textW(text, 11) / 2 > W ? "end" : "middle", "tick");
   }
+  spans.forEach((s, i) => {
+    const y0 = i * rowH;
+    const long = `${fmt(+(s.to - s.from).toPrecision(12))}${u}`;
+    const room = textW(long, 12.5, 600) + 6;
+    const name = fitText(s.name, W - room, 12.5);
+    const past = x(s.from) + textW(name, 12.5) + room > W;
+    g += `<text x="${past ? W : x(s.from)}" y="${y0 + 12}" text-anchor="${past ? "end" : "start"}" class="lab">${esc(name)}<tspan class="val" dx="6">${esc(long)}</tspan></text>`;
+    g += `<rect x="${x(s.from)}" y="${y0 + 17}" width="${Math.max(2, x(s.to) - x(s.from))}" height="10" fill="${SERIES[0]}" rx="4"/>`;
+  });
+  const head = title ? `<div class="ch-title">${esc(title)}</div>` : "";
+  return `${head}<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
+}
+
+/** @param {EventTarget | null} at @returns {Element | null} */
+const pointed = (at) => (at instanceof Element ? at.closest(".chart g.b") : null);
+
+/** Shows the values hidden at one place along a chart, or hides them again. @param {Element} place @param {boolean} on */
+function showValues(place, on) {
+  const svg = place.closest("svg");
+  if (!svg) return;
+  for (const x of svg.querySelectorAll("g.b.on")) x.classList.remove("on");
+  if (on) place.classList.add("on");
+  const legend = svg.previousElementSibling;
+  if (!legend?.classList.contains("ch-legend")) return;
+  const values = on ? (place.getAttribute("data-v") || "").split("|") : [];
+  legend.querySelectorAll("b").forEach((el, k) => (el.textContent = values[k] || ""));
+}
+
+/** What the mouse is over, which a click then leaves shown. @type {Element | null} */
+let hovered = null;
+
+/** A mouse shows hidden values as it passes: for `pointerover`, and `pointerleave` with nothing under it. @param {PointerEvent} e */
+export function chartHover(e) {
+  if (e.pointerType !== "mouse") return;
+  const place = e.type === "pointerleave" ? null : pointed(e.target);
+  if (place === hovered) return;
+  if (hovered) showValues(hovered, false);
+  if (place) showValues(place, true);
+  hovered = place;
+}
+
+/** True when the tap showed or hid values. @param {MouseEvent} e */
+export function chartTap(e) {
+  const place = pointed(e.target);
+  if (!place) {
+    const on = e.target instanceof Element ? e.target.closest(".chart svg")?.querySelector("g.b.on") : null;
+    if (on) showValues(on, false);
+    return !!on;
+  }
+  if (place !== hovered) showValues(place, !place.classList.contains("on"));
   return true;
 }
 

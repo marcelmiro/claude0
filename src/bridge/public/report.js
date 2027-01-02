@@ -273,7 +273,8 @@ function Step({ st, k, searchHit, running }) {
     return () => root.removeEventListener("scroll", check);
   }, [open]);
   const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
-    if (e.defaultPrevented) return; // the note's own tap: a chart bar read out, a code block or quote copied
+    if (e.defaultPrevented) return; // the note's own tap: a chart bar read out, a drawing opened, a code block or quote copied
+    if (e.target instanceof Element && e.target.closest(".ch-table")) return; // a chart's table, which the browser opens by itself
     // Closing from the pinned bar anchors the step's own head. A step that started open lands
     // where the bar was.
     const at = e.currentTarget;
