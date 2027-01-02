@@ -83,8 +83,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     let since = !p ? (s.lastTurnAt ? +s.lastTurnAt : now) : statusChanged ? now : p.since;
     // Released by the cap or by what the turn said: the turn ended when the wait began.
     if (statusChanged && waitSince !== undefined && eff === "ready") since = waitSince;
-    if (eff === "running" && statusChanged && p?.real?.status === "waiting" && p.runFrom !== undefined) {
-      since = p.runFrom; // an approval or an answer resumes the run it paused
+    const resumed = eff === "running" && p?.real?.status === "waiting" && p.runFrom !== undefined;
+    if (resumed) {
+      since = p.runFrom ?? since; // an approval or an answer resumes the run it paused
     } else if (eff === "running" && (!p || (statusChanged && p.real?.status !== "running"))) {
       try {
         const path = await resolveTranscriptPath(s.id);
@@ -96,7 +97,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     }
     // A prompt typed within what reads as one running stretch restarts its age: the status
     // sources can miss the idle stretch before it, which once aged a fresh run from 3.7 days back.
-    if (p && eff === "running" && !statusChanged) {
+    if (p && eff === "running" && (!statusChanged || resumed)) {
       const typed = typedPromptAfter(s.id, since);
       if (typed !== null && typed > since) since = typed;
     }
@@ -116,7 +117,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       since,
       script: scriptWait ? true : undefined,
       scriptSince: undefined, // set below while a wait is live
-      runFrom: eff === "running" ? since : eff === "waiting" ? p?.runFrom : undefined,
+      runFrom: eff === "running" ? (p?.runFrom ?? since) : eff === "waiting" ? p?.runFrom : undefined,
       fromSnooze: p?.fromSnooze,
       unread: state.sessions[s.tmuxPane.paneId]?.needsAttention || undefined,
       real: {

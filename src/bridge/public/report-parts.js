@@ -3,6 +3,8 @@
 import { lexer } from "./vendor/marked.mjs";
 
 export const REPORT_ID = /^[\w-]{22}$/;
+/** px: as wide as a figure is drawn on any device, times its pixel density. What the bridge sends for `?small`. */
+export const SMALL_IMAGE_WIDTH = 1400;
 
 /** A reply split around its figures: prose, or the caption of figure `number`. @typedef {{ number?: number, text: string }} ReportPart */
 

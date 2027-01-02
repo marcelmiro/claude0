@@ -4,7 +4,7 @@ import { stripAttachmentPrefix } from "/message-text.js";
 import { html } from "./markup.js";
 import { lightbox, pendingImageSends, pendingSends, sendOrder, sentBangs } from "./state.js";
 import { bangKey, commandBody, isSlashCommand, sendLanded } from "./transcript.js";
-import { FileMark } from "./images.js";
+import { Attached } from "./images.js";
 import { lpProps, lpStartCopyOnly } from "./press.js";
 import { QueuedTag, RunningTag } from "./waiting.js";
 
@@ -117,8 +117,10 @@ export function Outgoing({ sends }) {
         const isQueued = sends.captionQueued(entry.text) || !entry.fresh;
         const tag = isQueued && html`<${QueuedTag} />`;
         return html`<div class=${`turn ${isQueued ? "" : "sending"}`} key=${`pi${i}`}>
-          ${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = { src: u })} /></div>`)}
-          ${(entry.files || []).map((n) => html`<${FileMark} key=${n} name=${n} />`)}
+          <${Attached}
+            images=${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = { src: u })} /></div>`)}
+            files=${entry.files || []}
+          />
           ${
             words
               ? html`<div class=${`bubble user ${isQueued ? "queued" : ""}`} ...${lpProps(lpStartCopyOnly(entry.text))}>${words}${tag}</div>`

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { PATHS } from "./config";
 import { bridgePort, portkeyOrigin, probe } from "./doctor";
 import { isValidSessionId } from "./last-turn";
-import { REPORT_ID } from "../bridge/public/report-parts.js";
+import { REPORT_ID, SMALL_IMAGE_WIDTH } from "../bridge/public/report-parts.js";
 import type { ReportImage } from "../types";
 import { has, isRecord } from "./parse";
 import { traceCatch } from "./debug";
@@ -76,11 +76,28 @@ export async function readReport(id: string): Promise<Report | null> {
   }
 }
 
-export async function reportImage(id: string, n: number) {
+export async function reportImage(id: string, n: number, small = false) {
   const image = (await readReport(id))?.images[n - 1];
   if (!image) return null;
   const file = Bun.file(`${DIR}/${id}/${n}`);
-  return (await file.exists()) ? { file, type: image.type } : null;
+  if (!(await file.exists())) return null;
+  return (small && (await smaller(file, image))) || { body: file, type: image.type };
+}
+
+/**
+ * The image as the thread draws it: screenshots come as PNGs of up to several MB, which take long over a phone's relayed
+ * connection. Made for each request (about 0.1s, off the main thread), since a device asks for one once and keeps it.
+ */
+async function smaller(file: Bun.BunFile, { width }: ReportImage) {
+  try {
+    const image = new Bun.Image(await file.bytes());
+    const body = await (width > SMALL_IMAGE_WIDTH ? image.resize(SMALL_IMAGE_WIDTH) : image).webp({ quality: 80 }).blob();
+    // At its own width it can already be the smaller one. Above it, the page counts on the width it asked for.
+    return width > SMALL_IMAGE_WIDTH || body.size < file.size ? { body, type: "image/webp" } : null;
+  } catch (err) {
+    traceCatch(err);
+    return null;
+  }
 }
 
 export async function pruneReports() {

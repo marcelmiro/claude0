@@ -9,7 +9,7 @@ import { commandBody, EDIT_TOOLS, turnMarkerText } from "./transcript.js";
 import { plural } from "./session-format.js";
 import { openAgent } from "./data.js";
 import { assistantTap, lpProps, lpStart, lpStartAsst, lpStartCopyOnly } from "./press.js";
-import { FileMark, imageSrc, TranscriptImage } from "./images.js";
+import { Attached, imageSrc, TranscriptImage } from "./images.js";
 import { traceCatch } from "./trace.js";
 import { sendingLabel } from "/wait-state.js";
 
@@ -227,25 +227,24 @@ export function Turn({ turn, upCount, canCode, stamp = false, said }) {
 
   const role = turn.role === "user" ? "user" : "assistant";
   const els = [];
-  // Claude Code records a user turn's caption before its images; an attachment send shows its
-  // images first while it's sending, so landing keeps that order.
   const blocks = turn.content || [];
   const images = blocks.flatMap((b) => (b.type === "image" && b.ref ? [imageSrc(b.ref)] : []));
-  const ordered = role === "user" ? [...blocks.filter((b) => b.type === "image"), ...blocks.filter((b) => b.type !== "image")] : blocks;
-  for (const b of ordered) {
+  const drawn = (/** @type {{ ref?: string }} */ b) =>
+    b.ref ? html`<${TranscriptImage} key=${imageSrc(b.ref)} src=${imageSrc(b.ref)} />` : html`<div class="imgmark">Image unavailable</div>`;
+  // Claude Code records a user turn's caption before its images; an attachment send shows its
+  // images first while it's sending, so landing keeps that order.
+  if (role === "user") {
+    const images = blocks.flatMap((b) => (b.type === "image" ? [drawn(b)] : []));
+    const files = blocks.flatMap((b) => (b.type === "text" ? attachedFiles(b.text).map(({ name }) => name) : []));
+    if (images.length || files.length) els.push(html`<${Attached} images=${images} files=${files} />`);
+  }
+  for (const b of blocks) {
     if (b.type === "image") {
-      els.push(
-        b.ref
-          ? html`<${TranscriptImage} key=${imageSrc(b.ref)} src=${imageSrc(b.ref)} />`
-          : html`<div class="imgmark">Image unavailable</div>`,
-      );
+      if (role === "assistant") els.push(drawn(b));
       continue;
     }
     // Captions arrive prefixed with "[Image #N]" and "[File: <path>]": strip them for display only,
     // long-press and rewind need the raw text.
-    if (b.type === "text" && role === "user") {
-      for (const { name } of attachedFiles(b.text)) els.push(html`<${FileMark} name=${name} />`);
-    }
     const shown = b.type === "text" ? (role === "user" ? stripAttachmentPrefix(b.text) : b.text) : "";
     if (b.type === "text" && shown && shown.trim()) {
       // User text stays literal: it's what you typed.

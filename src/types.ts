@@ -723,6 +723,8 @@ export interface InboxRowMeta {
    * anchors, so the two surfaces show the same number.
    */
   since: number;
+  /** When it went to Running, its place there (`InboxSession.runFrom`); kept through a question or an approval. */
+  runFrom?: number;
   /** Snoozed-and-not-yet-due rows only. */
   wakeAt?: number;
   /** What a snoozed session is sent when it wakes, if it set one: an Undo has to give it back. */

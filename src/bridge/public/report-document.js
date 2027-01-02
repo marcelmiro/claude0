@@ -6,7 +6,7 @@ import { html, md } from "./markup.js";
 import { alignNumbers, chartTap } from "./charts.js";
 import { FigureCaption, Lightbox } from "./lightbox.js";
 import { lightbox, transcript } from "./state.js";
-import { REPORT_ID, reportParts } from "./report-parts.js";
+import { REPORT_ID, reportParts, SMALL_IMAGE_WIDTH } from "./report-parts.js";
 import { bridgeJson } from "./bridge-json.js";
 import { noteTraceHeader, sendCaughtWith, traceCatch } from "./trace.js";
 
@@ -28,6 +28,12 @@ const seen = new Set();
 function Figure({ src, number, image, caption }) {
   const [state, setState] = useState(/** @returns {"loading" | "ready" | "failed"} */ () => (seen.has(src) ? "ready" : "loading"));
   const [known] = useState(state === "ready");
+  const small = `${src}?small`;
+  // Its density makes it as large as the whole image, so swapping them moves nothing.
+  const open = () => {
+    const density = Math.min(1, SMALL_IMAGE_WIDTH / (image?.width ?? SMALL_IMAGE_WIDTH));
+    lightbox.value = { src, small: `${small} ${density}x`, figure: { number, caption } };
+  };
   return html`<figure>
     ${
       !image
@@ -35,8 +41,8 @@ function Figure({ src, number, image, caption }) {
         : state === "failed"
           ? html`<span class="imgmark">Image unavailable</span>`
           : html`
-      <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${() => (lightbox.value = { src, figure: { number, caption } })}>
-        <img loading=${known ? "eager" : "lazy"} decoding=${known ? "sync" : "auto"} src=${src} width=${image.width} height=${image.height}
+      <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${open}>
+        <img fetchpriority="low" decoding=${known ? "sync" : "auto"} src=${small} width=${image.width} height=${image.height}
           alt=${caption || `Figure ${number}`} onLoad=${() => (seen.add(src), setState("ready"))} onError=${() => setState("failed")} />
       </button>`
     }

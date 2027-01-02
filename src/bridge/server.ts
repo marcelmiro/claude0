@@ -2333,11 +2333,11 @@ const PATTERN_ROUTES: { method: "GET"; path: RegExp; handle: (parts: PathParts, 
     handle: async ([id, imageNumber], { url }) => {
       const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
       if (imageNumber) {
-        const image = await reportImage(id, Number(imageNumber));
+        const image = await reportImage(id, Number(imageNumber), url.searchParams.has("small"));
         if (!image) return json({ ok: false }, 404, headers);
         // A saved image never changes; the phone keeps it as long as it can be here (`pruneReports`).
         const kept = "private, max-age=7776000, immutable";
-        return new Response(image.file, { headers: { ...headers, "cache-control": kept, "content-type": image.type } });
+        return new Response(image.body, { headers: { ...headers, "cache-control": kept, "content-type": image.type } });
       }
       const saved = await readReport(id);
       if (!saved) return json({ ok: false }, 404, headers);

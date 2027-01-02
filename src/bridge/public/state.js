@@ -138,7 +138,7 @@ export const transcriptFresh = signal(false);
 /** The thread whose end is on screen, or "": `<session> <its newest turn's time>`. */
 export const endInView = signal("");
 
-export const lightbox = signal(/** @type {{ src: string, figure?: { number: number, caption: string } } | null} */ (null)); // the image shown full-screen
+export const lightbox = signal(/** @type {{ src: string, small?: string, figure?: { number: number, caption: string } } | null} */ (null)); // the image shown full-screen; `small`: a `srcset` at hand already, shown until `src` has come
 
 // A fold toggle holds its header's screen position through the next resize, instead of the
 // thread's pin throwing the reader to the end.
